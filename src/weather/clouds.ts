@@ -15,13 +15,13 @@ import type { WorkerPool } from '../world/pool';
 import { BASE_M, BASE_N, DETAIL_M, DETAIL_N, MAP_M, MAP_N, equalise } from './cloudnoise';
 import type { Weather } from './environment';
 
-const EARTH = 6.371e6, SHADOW = 2048, TILES = 8, CIRRUS = 10200, PANELS = 3;
+const EARTH = 6.371e6, SHADOW = 2048, TILES = 8, CIRRUS = 10200, PANELS = 3, SHORT = 0.24, ROUGH = 0.7, BULK = 0.7, EROSION = 1.3, CRISP = 3.4;
 export interface CloudData { map: Uint8Array; base: Uint8Array; detail: Uint8Array; }
 
 export class Clouds {
   private readonly cover = uniform(0.3); private readonly base = uniform(1200); private readonly top = uniform(2700); private readonly sigma = uniform(0.045);
   private readonly cirrus = uniform(0.3); private readonly off = uniform(new THREE.Vector2()); private readonly lift = uniform(0); private readonly drift: [number, number] = [0, 0]; private rise = 0;
-  private readonly steps = uniform(64, 'int'); private readonly stepMin = uniform(46); private readonly jit = uniform(new THREE.Vector2()); private readonly phase = uniform(0); private readonly blend = uniform(0.1);
+  private readonly steps = uniform(64, 'int'); private readonly stepMin = uniform(46); private readonly stepK = uniform(0.018); private readonly jit = uniform(new THREE.Vector2()); private readonly phase = uniform(0); private readonly blend = uniform(0.1);
   private readonly pCam = uniform(new THREE.Vector3()); private readonly pR = uniform(new THREE.Vector3()); private readonly pU = uniform(new THREE.Vector3()); private readonly pF = uniform(new THREE.Vector3()); private readonly pCamAbs: V3 = [0, 0, 0];
   private readonly mapT: THREE.DataTexture; private readonly baseT: THREE.Data3DTexture; private readonly detT: THREE.Data3DTexture;
   private readonly trace = makeTarget(4, 4, { count: 2, name: 'cloudTrace' }); private readonly hist = [0, 1].map((k) => makeTarget(4, 4, { count: 2, name: 'cloudHist' + k }));
@@ -52,10 +52,11 @@ export class Clouds {
   /** x: how much cloud forms in this column, y: height of its top as a share of the layer. */
   private column(m: N): N { const w = texture(this.mapT, m.div(MAP_M)).level(0).xy.toVar(), k = saturate(w.x.sub(this.cover.oneMinus()).mul(3.4)).toVar(); return vec2(k, w.y.mul(k.mul(0.62).add(0.38))); }
   private density(m: N, alt: N, col: N, fine: boolean): N {
-    const t = alt.sub(this.base).div(this.top.sub(this.base)).toVar(), v = t.div(max(col.y, 0.05)), g = smoothstep(0, 0.09, t).mul(smoothstep(1, 0.42, v)), C = pow(col.x, 0.55).mul(g).toVar();
-    const q = vec3(m.x, alt.add(this.lift), m.y).div(BASE_M).toVar(), n = texture3D(this.baseT, q).level(0).r, d = saturate(n.sub(C.oneMinus()).div(max(C, 0.08))).toVar();
-    if (fine) { const e = texture3D(this.detT, q.mul(BASE_M / DETAIL_M)).level(0).r, k = mix(float(0.62), float(0.34), saturate(t.mul(3))).mul(d.oneMinus().mul(0.75).add(0.25)); d.assign(saturate(d.sub(e.mul(k)).div(k.oneMinus()))); }
-    return d.mul(saturate(t).mul(0.9).add(0.5)).mul(select(C.greaterThan(0.001), float(1), float(0)));
+    const t = alt.sub(this.base).div(this.top.sub(this.base)).toVar(), v = t.div(max(col.y, 0.05)), g = smoothstep(0, 0.07, t).mul(smoothstep(1, 0.42, v)), C = pow(col.x, 0.55).mul(g).toVar();
+    const w = vec3(m.x, alt.add(this.lift), m.y).toVar(), n = texture3D(this.baseT, w.div(BASE_M)).level(0).r.sub(0.5).mul(ROUGH).add(BULK), d = saturate(n.sub(C.oneMinus()).div(max(C, 0.08))).toVar(), k = float(0.5).toVar();
+    // the fine noise hollows out the underside in wisps and bulges out the rest in billows
+    if (fine) { const e = texture3D(this.detT, vec3(dot(w, vec3(1, 2, 2)), dot(w, vec3(2, 1, -2)), dot(w, vec3(2, -2, 1))).div(DETAIL_M)).level(0).r; k.assign(mix(e, e.oneMinus(), saturate(t.mul(5)))); }
+    return saturate(d.sub(k.mul(EROSION).mul(d.oneMinus())).mul(CRISP)).mul(saturate(t).mul(0.9).add(0.5)).mul(select(C.greaterThan(0.001), float(1), float(0)));
   }
 
   /** Integrate along a ray from the camera. Everything returned is a shader variable. */
@@ -68,26 +69,29 @@ export class Clouds {
     const T = float(1).toVar(), L = vec3(0).toVar(), wsum = float(0).toVar(), tsum = float(0).toVar(), first = float(-1).toVar(), last = float(0).toVar();
     const sun = light.dir, cs = dot(dir, sun).toVar(), hg = (g: number, c: N) => float((1 - g * g) / (4 * Math.PI)).div(pow(max(float(1 + g * g).sub(c.mul(2 * g)), 1e-3), 1.5));
     const P0 = hg(0.82, cs).mul(0.5).add(hg(0.4, cs).mul(0.28)).add(hg(-0.25, cs).mul(0.22)).toVar(), P1 = hg(0.42, cs).mul(0.7).add(hg(-0.1, cs).mul(0.3)).toVar();
-    const skyT = light.skyDiffuse(vec3(0, 1, 0)).toVar(), skyB = light.skyDiffuse(vec3(0, -1, 0)).toVar(), size = (t: N) => max(this.stepMin, t.mul(0.021));
+    const skyT = light.skyDiffuse(vec3(0, 1, 0)).toVar(), skyB = light.skyDiffuse(vec3(0, -1, 0)).toVar(), size = (t: N) => max(this.stepMin, t.mul(this.stepK));
     If(hits.greaterThan(0.5), () => {
-      const t = t0.add(size(t0).mul(jitter)).toVar();
+      // Clear air is crossed in strides. On meeting cloud the ray returns to its last clear point and walks in with short steps:
+      // edges are then found to a fraction of a stride, and small clouds are neither missed nor sliced into layers.
+      const t = t0.add(size(t0).mul(jitter)).toVar(), clear = float(-1).toVar(), walk = float(0).toVar();
       Loop({ start: int(0), end: typeof steps === 'number' ? int(steps) : steps, type: 'int', condition: '<' }, () => {
         If(t.greaterThan(t1).or(T.lessThan(0.012)), () => { Break(); });
-        const ds = size(t).toVar(), h = dir.xz.mul(t).toVar(), alt = alt0.add(b.mul(t)).add(a.mul(t).mul(t)).toVar(), m = F.camPos.xz.add(h).add(this.off).toVar(), col = this.column(m).toVar();
-        If(col.x.lessThan(0.004), () => { t.addAssign(ds.mul(2.3)); }).Else(() => {
-          const d = this.density(m, alt, col, fine).toVar();
-          If(d.lessThan(0.004), () => { t.addAssign(ds); }).Else(() => {
-            // optical depth towards the light, in steps that grow with distance
-            const tau = float(0).toVar(), ls = float(fine ? 24 : 90).toVar(), q = vec3(m.x, alt, m.y).toVar();
-            Loop({ start: int(0), end: int(lightSteps), type: 'int', condition: '<' }, () => { q.addAssign(sun.mul(ls)); const c = this.column(q.xz).toVar(); tau.addAssign(this.density(q.xz, q.y, c, false).mul(ls)); ls.mulAssign(1.85); });
-            tau.mulAssign(this.sigma);
-            const mu = sun.y.add(dot(h, sun.xz).div(EARTH)), E = light.E.mul(atm.lightT(max(alt, 0).div(1000), mu)), rel = alt.sub(this.base).div(this.top.sub(this.base)), cap = max(col.y.sub(rel), 0).mul(this.top.sub(this.base)).mul(this.sigma).mul(col.x);
-            // direct light: single scattering and two octaves standing in for light scattered many times
-            const S = E.mul(P0.mul(exp(tau.negate())).add(P1.mul(0.85).mul(exp(tau.mul(-0.27)))).add(exp(tau.mul(-0.055)).mul(0.135))).toVar();
-            S.addAssign(skyT.mul(exp(cap.mul(-0.05)).mul(0.36).add(0.12)).add(skyB.mul(exp(max(rel, 0).mul(-3)).mul(0.3).add(0.1))));
-            const st = exp(d.mul(this.sigma).mul(ds).negate()).toVar(), w = T.mul(st.oneMinus()).toVar(); L.addAssign(S.mul(w)); wsum.addAssign(w); tsum.addAssign(w.mul(t)); If(first.lessThan(0), () => { first.assign(t.sub(ds.mul(0.5))); });
-            T.mulAssign(st); t.addAssign(ds); last.assign(t);
-          });
+        const S0 = size(t).toVar(), ds = S0.mul(select(walk.greaterThan(0), float(SHORT), float(1))).toVar(), h = dir.xz.mul(t).toVar(), alt = alt0.add(b.mul(t)).add(a.mul(t).mul(t)).toVar(), m = F.camPos.xz.add(h).add(this.off).toVar(), col = this.column(m).toVar(), d = float(0).toVar();
+        If(col.x.greaterThan(0.004), () => { d.assign(this.density(m, alt, col, fine)); });
+        If(d.lessThan(0.004), () => { clear.assign(select(walk.greaterThan(0), float(-1), t)); walk.subAssign(1); t.addAssign(ds); })
+        .ElseIf(clear.greaterThan(0), () => { t.assign(clear.add(S0.mul(SHORT))); clear.assign(-1); walk.assign(6); })
+        .Else(() => {
+          walk.assign(5);
+          // optical depth towards the light, in steps that grow with distance
+          const tau = float(0).toVar(), q = vec3(m.x, alt, m.y).toVar();
+          for (let i = 0, l = fine ? 22 : 90; i < lightSteps; i++, l *= 1.85) { q.addAssign(sun.mul(l)); const c = this.column(q.xz).toVar(); tau.addAssign(this.density(q.xz, q.y, c, fine && i < 3).mul(l)); }
+          tau.mulAssign(this.sigma);
+          const mu = sun.y.add(dot(h, sun.xz).div(EARTH)), E = light.E.mul(atm.lightT(max(alt, 0).div(1000), mu)), rel = alt.sub(this.base).div(this.top.sub(this.base)), cap = max(col.y.sub(rel), 0).mul(this.top.sub(this.base)).mul(this.sigma).mul(col.x);
+          // direct light: single scattering and two octaves standing in for light scattered many times
+          const S = E.mul(P0.mul(exp(tau.negate())).add(P1.mul(0.85).mul(exp(tau.mul(-0.27)))).add(exp(tau.mul(-0.055)).mul(0.135))).toVar();
+          S.addAssign(skyT.mul(exp(cap.mul(-0.05)).mul(0.36).add(0.12)).add(skyB.mul(exp(max(rel, 0).mul(-3)).mul(0.3).add(0.1))));
+          const st = exp(d.mul(this.sigma).mul(ds).negate()).toVar(), w = T.mul(st.oneMinus()).toVar(); L.addAssign(S.mul(w)); wsum.addAssign(w); tsum.addAssign(w.mul(t)); If(first.lessThan(0), () => { first.assign(t.sub(ds.mul(0.5))); });
+          T.mulAssign(st); t.addAssign(ds); last.assign(t);
         });
       });
     });
@@ -114,7 +118,7 @@ export class Clouds {
       m1.divAssign(9); m2.divAssign(9); const sd = sqrt(max(m2.sub(m1.mul(m1)), 0)).mul(1.25).add(m1.mul(0.02)).toVar();
       const dir = normalize(atm.viewRay(vec2(q.x.mul(2).sub(1), q.y.mul(-2).add(1)))), P = F.camPos.add(dir.mul(z.y.mul(1000))).sub(this.pCam).toVar(), w = dot(P, this.pF).toVar(), nx = dot(P, this.pR).div(max(w, 1e-3)).div(dot(this.pR, this.pR)), ny = dot(P, this.pU).div(max(w, 1e-3)).div(dot(this.pU, this.pU)), h = vec2(nx.mul(0.5).add(0.5), ny.mul(-0.5).add(0.5)).toVar();
       const inside = select(w.greaterThan(0).and(abs(nx).lessThan(1)).and(abs(ny).lessThan(1)), float(1), float(0)), near = smoothstep(1.6, 0.15, z.y), k = mix(float(1), max(this.blend, near.mul(0.45)), inside).toVar();
-      const old = clampN(ha.sample(h).level(0), m1.sub(sd), m1.add(sd)); return [mix(old, c, k), mix(hb.sample(h).level(0), z, max(k, 0.3))];
+      const old = clampN(ha.sample(h).level(0), m1.sub(sd), m1.add(sd)); return [mix(old, mix(c, m1, 0.6), k), mix(hb.sample(h).level(0), z, max(k, 0.3))];
     });
   }
   private px!: N; private readonly histA = texture(this.hist[0].textures[0]); private readonly histB = texture(this.hist[0].textures[1]); private readonly packA = texture(this.hist[1].textures[0]); private readonly packB = texture(this.hist[1].textures[1]);
@@ -197,8 +201,8 @@ export class Clouds {
   private cpu(mx: number, alt: number, mz: number): number {
     const n = this.now, t = (alt - n.base) / (n.top - n.base); if (t <= 0 || t >= 1 || n.cover <= 0.001) return 0;
     const M = MAP_N, u = (((mx / MAP_M) % 1) + 1) % 1 * M - 0.5, v = (((mz / MAP_M) % 1) + 1) % 1 * M - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, g = (x: number, y: number, c: number) => this.d.map[(((y + M) % M) * M + ((x + M) % M)) * 2 + c] / 255, bl = (c: number) => (g(i, j, c) * (1 - a) + g(i + 1, j, c) * a) * (1 - b) + (g(i, j + 1, c) * (1 - a) + g(i + 1, j + 1, c) * a) * b;
-    const k = clamp((bl(0) - 1 + n.cover) * 3.4, 0, 1); if (k <= 0) return 0; const H = bl(1) * (k * 0.62 + 0.38), C = k ** 0.55 * smooth(0, 0.09, t) * smooth(1, 0.42, t / Math.max(H, 0.05)); if (C <= 0.001) return 0;
-    return clamp((this.vol(mx / BASE_M, (alt + this.rise) / BASE_M, mz / BASE_M) - 1 + C) / Math.max(C, 0.08), 0, 1) * (0.5 + 0.9 * t);
+    const k = clamp((bl(0) - 1 + n.cover) * 3.4, 0, 1); if (k <= 0) return 0; const H = bl(1) * (k * 0.62 + 0.38), C = k ** 0.55 * smooth(0, 0.07, t) * smooth(1, 0.42, t / Math.max(H, 0.05)); if (C <= 0.001) return 0;
+    const d = clamp(((this.vol(mx / BASE_M, (alt + this.rise) / BASE_M, mz / BASE_M) - 0.5) * ROUGH + BULK - 1 + C) / Math.max(C, 0.08), 0, 1); return clamp((d - 0.5 * EROSION * (1 - d)) * CRISP, 0, 1) * (0.5 + 0.9 * t);
   }
   private vol(x: number, y: number, z: number) {
     const n = BASE_N, w = n - 1, u = x * n - 0.5, v = y * n - 0.5, q = z * n - 0.5, i = Math.floor(u), j = Math.floor(v), k = Math.floor(q), a = u - i, b = v - j, c = q - k, d = this.d.base, g = (X: number, Y: number, Z: number) => d[(((Z & w) * n) + (Y & w)) * n + (X & w)];

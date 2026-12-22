@@ -33,5 +33,8 @@ function watchGpu(s: Session, boot: BootScreen, game: Game) {
   const lost = (why: string) => { game.saveState(); const now = Date.now(), n = JSON.parse(sessionStorage.getItem('raptor.lost') ?? '[]').filter((x: number) => now - x < 90000) as number[]; n.push(now); sessionStorage.setItem('raptor.lost', JSON.stringify(n)); if (n.length > 2) boot.fail(why); else if (document.hidden) document.addEventListener('visibilitychange', () => location.reload(), { once: true }); else location.reload(); };
   const d = (s.e.renderer.backend as unknown as { device?: GPUDevice }).device; if (d?.lost) void d.lost.then((i) => { if (i.reason !== 'destroyed') lost(i.message || 'GPU device lost'); }); s.e.renderer.domElement.addEventListener('webglcontextlost', () => lost('WebGL context lost'));
 }
-function restore(): { preset: PresetId; o: StartOptions } | null { try { const r = sessionStorage.getItem(RESTORE_KEY); sessionStorage.removeItem(RESTORE_KEY); return r && sessionStorage.getItem('raptor.lost') ? JSON.parse(r) : null; } catch { return null; } }
+/** The flight to go on with: after a lost GPU, or when the system closed the page while it was in the background. A reload by the player starts at the menu. */
+function restore(): { preset: PresetId; o: StartOptions } | null {
+  try { const r = JSON.parse(sessionStorage.getItem(RESTORE_KEY) ?? 'null') as { preset: PresetId; o: StartOptions; hidden: boolean } | null, lost = JSON.parse(sessionStorage.getItem('raptor.lost') ?? '[]') as number[]; sessionStorage.removeItem(RESTORE_KEY); return r && (r.hidden || (lost.length > 0 && Date.now() - lost[lost.length - 1] < 60000)) ? r : null; } catch { return null; }
+}
 void main();

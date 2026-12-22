@@ -1,11 +1,13 @@
 import { MenuCamera } from '../camera/menu';
 import { SPOTS } from '../world/design';
-import { clamp, damp } from '../core/math';
+import { DEG, KT, clamp, damp } from '../core/math';
+import { F22 } from '../sim/config';
 import { Deck } from '../input/deck';
 import { CockpitTouch } from '../input/cockpit';
 import { Tilt } from '../input/gyro';
 import { PilotControls } from '../input/pilot';
 import { FrameStats, Governor } from '../perf/governor';
+import { DeviceTest } from '../perf/device';
 import { Overlay } from '../perf/overlay';
 import type { CrashReason, SimEvent } from '../sim/aircraft';
 import { CH } from '../sim/snapshot';
@@ -28,18 +30,18 @@ export const RESTORE_KEY = 'raptor.restore';
 
 /** Application state machine: menu, flight, pause, replay and loss, plus the display loop and browser lifecycle. */
 export class Game {
-  state: State = 'menu'; readonly controls: PilotControls; readonly deck: Deck; readonly tilt = new Tilt(); readonly menu: MenuUi; readonly panels: Panels; readonly settings: SettingsSheet; readonly governor = new Governor(); readonly stats = new FrameStats(); readonly overlay: Overlay; sound: Sound | null = null;
+  state: State = 'menu'; readonly controls: PilotControls; readonly deck: Deck; readonly tilt = new Tilt(); readonly menu: MenuUi; readonly panels: Panels; readonly settings: SettingsSheet; readonly governor = new Governor(); readonly stats = new FrameStats(); readonly overlay: Overlay; readonly device: DeviceTest; sound: Sound | null = null;
   /** external clock for automated tests; the display loop stands still while it is set */
   manual = false;
   /** skip drawing while everything else runs, for tests on machines without a GPU */
   blind = false; private last = 0; private drift = 0; private readonly cam = new MenuCamera(); private readonly pick: CockpitTouch; private preset: Preset = PRESETS[1]; private options: StartOptions = {}; private lookHeld = false; private lookT = 9; private lostT = -1; private lock: WakeLockSentinel | null = null; private infoT = 0; private fade = 0; private fadeTo = 1; private job = 0; private settingsFrom: 'menu' | 'paused' = 'menu'; private saveT = 0;
 
   constructor(readonly s: Session, readonly set: SettingsStore, readonly ui: HTMLElement) {
-    const v = set.v; this.controls = new PilotControls(v); this.menu = new MenuUi(set); this.settings = new SettingsSheet(set); this.deck = new Deck(ui, this.controls, v); this.overlay = new Overlay(this);
+    const v = set.v; this.controls = new PilotControls(v); this.menu = new MenuUi(set); this.settings = new SettingsSheet(set); this.deck = new Deck(ui, this.controls, v); this.overlay = new Overlay(this); this.device = new DeviceTest(this);
     this.panels = new Panels(s, { resume: () => this.resume(), restart: () => void this.start(this.preset.id, this.options), replay: () => this.startReplay(), settings: () => this.openSettings('paused'), menu: () => void this.toMenu(), exitReplay: () => this.endReplay(), camera: () => this.nextCamera(this.state === 'paused'), hud: () => this.cycleHud(), gear: () => this.toggleGear() });
-    this.panels.attach(ui); ui.append(this.menu.main, this.menu.fly, this.menu.about, this.settings.root, this.overlay.el, this.panels.curtain, this.panels.toastEl);
+    this.panels.attach(ui); ui.append(this.menu.main, this.menu.fly, this.menu.about, this.settings.root, this.device.root, this.overlay.el, this.device.bar, this.panels.curtain, this.panels.toastEl);
     this.pick = new CockpitTouch(s); this.pick.onGear = () => this.toggleGear(); this.pick.onHud = () => this.cycleHud();
-    this.menu.onStart = (id, o) => void this.start(id, o); this.menu.onSettings = () => this.openSettings('menu'); this.settings.onBack = () => { show(this.settings.root, false); if (this.settingsFrom === 'menu') this.menu.open('main'); else show(this.panels.pause, true); }; this.settings.onTilt = async (on) => { if (!on) { this.tilt.disable(); return true; } return this.tilt.enable(); }; this.settings.onRecentre = () => this.tilt.recentre(); this.settings.onNotice = (k) => this.panels.toast(t(k));
+    this.menu.onStart = (id, o) => void this.start(id, o); this.menu.onSettings = () => this.openSettings('menu'); this.settings.onBack = () => { show(this.settings.root, false); if (this.settingsFrom === 'menu') this.menu.open('main'); else show(this.panels.pause, true); }; this.settings.onTilt = async (on) => { if (!on) { this.tilt.disable(); return true; } return this.tilt.enable(); }; this.settings.onRecentre = () => this.tilt.recentre(); this.settings.onDiagnostics = () => { show(this.settings.root, false); this.device.open(); }; this.device.onBack = () => { show(this.device.root, false); if (this.state === 'menu') this.settingsFrom = 'menu'; show(this.settings.root, true); }; this.settings.onNotice = (k) => this.panels.toast(t(k));
     const d = this.deck; d.onButton = (b) => { this.sound?.tick('tap'); if (b === 'pause') this.pause(); else if (b === 'camera') this.nextCamera(); else if (b === 'gear') this.toggleGear(); else if (b === 'airbrake') this.controls.airbrake = !this.controls.airbrake; else if (b === 'systems') this.panels.toggleSide(); else this.toggleAutopilot(); };
     d.onLook = (dx, dy) => { const k = (this.s.rig.fov / 50) * 0.0052; this.s.rig.drag(dx * k * (this.s.rig.inside ? -1 : -1), dy * k); }; d.onLookHeld = (h) => { this.lookHeld = h; this.lookT = 0; }; d.onPinch = (k) => this.s.rig.pinch(k); d.onDoubleTap = () => { this.lookT = 99; this.s.rig.lookYaw = this.s.rig.lookPitch = 0; this.s.rig.orbitYaw = this.s.rig.orbitPitch = 0; }; d.onTap = (x, y) => { if (this.panels.sideOpen) { this.panels.toggleSide(false); return; } if (this.state === 'flight' && this.pick.tap(x, y, innerWidth, innerHeight)) this.sound?.tick('switch'); };
     s.onEvent = (e) => this.event(e); this.cam.onFade = (f) => { this.fade = f; }; this.cam.onCut = () => s.e.cut(); set.on((_s, k) => this.applySettings(k)); this.governor.onChange = () => this.resize();
@@ -55,10 +57,10 @@ export class Game {
   async toMenu(first = false) {
     const id = ++this.job, { s } = this; if (!first) { this.fadeTo = 0; await wait(420); if (id !== this.job) return; } this.closeAll(); this.state = 'menu'; s.replay.playing = false; s.paused = true; const p = PRESETS[0]; s.lamps.flood = { at: [-25, 15, -33], cd: 3.2e6 }; await s.start({ ...p, ...SPOTS.stage, camera: 'chase' }, { time: 16.95, weather: 'fair', fuel: 1 }); s.env.tune({ cover: 0.22, cirrus: 0.4, mie: 2.6 }); s.env.soaked = 0.6; s.env.holdWet = true; if (s.clouds) { s.clouds.set(s.env.now, s.quality.clouds); s.clouds.part([SPOTS.stage.x * 1000, 6, SPOTS.stage.z * 1000]); } const sys = s.sim.ac.sys; sys.sw.canopy = false; sys.canopy = 0; s.sim.sync(); s.showHud = false; s.rig.script = this.cam.run; this.cam.reset(); await this.stream(id, 9000); if (id !== this.job) return; this.fadeTo = 1; this.menu.open('main'); this.infoT = 0; void this.lock?.release().catch(() => {}); this.lock = null;
   }
-  private closeAll() { const p = this.panels; for (const e of [p.pause, p.lost, p.rep, p.travel, this.settings.root]) show(e, false); p.toggleSide(false); p.hint(''); this.menu.open('none'); this.deck.mode('off'); this.lostT = -1; }
+  private closeAll() { const p = this.panels; for (const e of [p.pause, p.lost, p.rep, p.travel, this.settings.root, this.device.root]) show(e, false); p.toggleSide(false); p.hint(''); this.menu.open('none'); this.deck.mode('off'); this.lostT = -1; }
   /** Start a flight. The travel screen stays up until the terrain around the start point has arrived. */
   async start(id: PresetId, o: StartOptions = {}) {
-    const job = ++this.job, p = PRESETS.find((x) => x.id === id)!, { s, panels } = this; this.preset = p; this.options = o; this.closeAll(); panels.startTravel(p); this.state = 'travel'; await wait(430); if (job !== this.job) return; this.fadeTo = this.fade = 1; s.rig.script = null; s.lamps.flood = null; s.replay.playing = false; s.paused = true; s.showHud = true; await s.start(p, o); if (job !== this.job) return; s.paused = true; s.sim.ac.sys.sw.kn_hud = this.set.v.hudBright; this.controls.sync(s.sim); s.e.post.fade.value = 1;
+    const job = ++this.job, p = { ...PRESETS.find((x) => x.id === id)!, ...o.at }, { s, panels } = this; o = { ...o, at: undefined }; this.preset = p; this.options = o; this.closeAll(); panels.startTravel(p); this.state = 'travel'; await wait(430); if (job !== this.job) return; this.fadeTo = this.fade = 1; s.rig.script = null; s.lamps.flood = null; s.replay.playing = false; s.paused = true; s.showHud = true; await s.start(p, o); if (job !== this.job) return; s.paused = true; s.sim.ac.sys.sw.kn_hud = this.set.v.hudBright; this.controls.sync(s.sim); s.e.post.fade.value = 1;
     await this.stream(job, 25000); if (job !== this.job) return; this.begin(); const h: Key | null = p.id === 'cold' ? 'h.cold' : p.id === 'takeoff' ? 'h.takeoff' : p.id === 'landing' ? 'h.landing' : 'h.look'; await wait(900); if (job === this.job && (this.state as State) === 'flight') panels.hint(t(h), 9);
   }
   private async stream(job: number, limit: number) {
@@ -82,7 +84,7 @@ export class Game {
   private async wake() { try { if (!this.lock && this.state === 'flight' && !document.hidden) { this.lock = await navigator.wakeLock.request('screen'); this.lock.addEventListener('release', () => (this.lock = null)); } } catch { /* the screen may dim; nothing else depends on it */ } }
 
   /** Everything needed to rebuild this flight if the browser drops the page or the GPU. */
-  saveState() { if (this.state === 'menu' || this.state === 'travel') { sessionStorage.removeItem(RESTORE_KEY); return; } const a = this.s.sim.ac; if (a.crashed) return; try { sessionStorage.setItem(RESTORE_KEY, JSON.stringify({ preset: this.preset.id, o: { time: this.s.env.hours, weather: this.s.env.id, fuel: a.fuel / 8165 }, x: a.pos[0], y: a.pos[1], z: a.pos[2], hdg: a.psi, cas: a.cas, gear: this.s.sim.input.gearDown, wow: a.wow, cam: this.s.rig.mode })); } catch { /* storage may be unavailable */ } }
+  saveState() { if (this.state === 'menu' || this.state === 'travel') { sessionStorage.removeItem(RESTORE_KEY); return; } const a = this.s.sim.ac; if (a.crashed) return; try { sessionStorage.setItem(RESTORE_KEY, JSON.stringify({ preset: this.preset.id, hidden: document.hidden, o: { time: this.s.env.hours, weather: this.s.env.id, fuel: a.fuel / F22.fuelMax, at: a.wow ? undefined : { x: a.pos[0] / 1000, z: a.pos[2] / 1000, alt: a.pos[1], agl: false, hdg: a.psi / DEG, speed: Math.max(140, a.cas / KT), gamma: 0, gear: this.s.sim.input.gearDown, camera: this.s.rig.mode } } })); } catch { /* storage may be unavailable */ } }
 
   // ---------------------------------------------------------------- display loop
   run() { const loop = (now: number) => { requestAnimationFrame(loop); if (!this.manual) this.frame(now); }; requestAnimationFrame(loop); }

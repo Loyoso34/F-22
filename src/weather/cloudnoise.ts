@@ -3,8 +3,12 @@ import { clamp, smooth } from '../core/math';
 import { Rng } from '../core/rng';
 
 export const BASE_N = 128, DETAIL_N = 64, MAP_N = 1024;
-/** Metres covered by one repeat of the cloud map, the shape volume and the detail volume. Each divides the previous one. */
-export const MAP_M = 131072, BASE_M = 4096, DETAIL_M = 512;
+/**
+ * Metres covered by one repeat of the cloud map and the shape volume, and the divisor of the detail volume. The detail is
+ * looked up along axes turned by a matrix of whole numbers that lengthens every vector three times: it still repeats exactly,
+ * but its layers no longer lie flat, where level sight lines would average them into stripes.
+ */
+export const MAP_M = 131072, BASE_M = 4096, DETAIL_M = 2048;
 
 /** Inverted distance to the nearest of one random point per cell, tiling after `f` cells; adds weight * value for slices z0..z1. */
 function worley(out: Float32Array, n: number, z0: number, z1: number, f: number, seed: number, weight: number) {
@@ -39,13 +43,13 @@ function perlin(out: Float32Array, n: number, z0: number, z1: number, f: number,
 /** Shape volume slices: billows (cellular) joined up by smooth noise. Returned as 16-bit values, equalised once complete. */
 export function baseSlices(z0: number, z1: number): Uint16Array {
   const n = BASE_N, len = n * n * (z1 - z0), W = new Float32Array(len), S = new Float32Array(len), D = new Float32Array(len);
-  worley(W, n, z0, z1, 6, 11, 0.62); worley(W, n, z0, z1, 12, 12, 0.26); worley(W, n, z0, z1, 24, 13, 0.12);
+  worley(W, n, z0, z1, 6, 11, 0.50); worley(W, n, z0, z1, 12, 12, 0.32); worley(W, n, z0, z1, 24, 13, 0.18);
   perlin(S, n, z0, z1, 4, 21, 0.62); perlin(S, n, z0, z1, 8, 22, 0.30); perlin(S, n, z0, z1, 16, 23, 0.14);
-  const o = new Uint16Array(len); for (let i = 0; i < len; i++) o[i] = clamp((W[i] * 0.72 + (S[i] * 1.2 + 0.5) * 0.42) * 52000, 0, 65535); void D; return o;
+  const o = new Uint16Array(len); for (let i = 0; i < len; i++) o[i] = clamp((W[i] * 0.72 + (S[i] * 1.2 + 0.5) * 0.32) * 52000, 0, 65535); void D; return o;
 }
 /** Fine erosion volume. */
 export function detailVolume(): Uint16Array {
-  const n = DETAIL_N, len = n ** 3, W = new Float32Array(len); worley(W, n, 0, n, 4, 31, 0.56); worley(W, n, 0, n, 8, 32, 0.29); worley(W, n, 0, n, 16, 33, 0.15);
+  const n = DETAIL_N, len = n ** 3, W = new Float32Array(len); worley(W, n, 0, n, 4, 31, 0.44); worley(W, n, 0, n, 8, 32, 0.33); worley(W, n, 0, n, 16, 33, 0.23);
   const o = new Uint16Array(len); for (let i = 0; i < len; i++) o[i] = clamp(W[i] * 65535, 0, 65535); return o;
 }
 /** Replace every value by its rank: afterwards a threshold t selects exactly the share 1 - t of all samples. */
@@ -56,17 +60,17 @@ export function equalise(a: Uint16Array): Uint8Array {
 }
 /**
  * Regional map, two channels: R says how readily cloud forms (equalised, so the cover fraction is a plain threshold),
- * G how tall a column can grow. Cumulus come as clusters of thermals with a wide range of sizes.
+ * G how tall a column can grow. Cumulus come as clusters of thermals with a wide range of sizes; small ones stay low.
  */
 export function cloudMap(): Uint8Array {
   const n = MAP_N, r = new Rng(77), v = new Float32Array(n * n), tall = new Float32Array(n * n), low = field(n, 6, 5, r), mid = field(n, 26, 4, r);
   for (let k = 0; k < 15000; k++) {
     const x = r.next() * n, y = r.next() * n, L = low[(y | 0) * n + (x | 0)]; if (r.next() > smooth(-0.35, 0.5, L) * 0.95 + 0.05) continue;
-    const big = r.next() ** 5, rad = 2.2 + 13 * big + 2.5 * Math.max(0, L), amp = 0.45 + 0.55 * r.next(), h = 0.38 + 0.62 * Math.min(1, big * 1.6 + r.next() * 0.35), x0 = Math.floor(x - rad), y0 = Math.floor(y - rad), m = Math.ceil(rad * 2) + 1, asp = 0.75 + 0.5 * r.next();
+    const big = r.next() ** 5, rad = 2.2 + 13 * big + 2.5 * Math.max(0, L), amp = 0.45 + 0.55 * r.next(), h = Math.min(1, (0.12 + rad * 0.075) * (0.75 + 0.5 * r.next())), x0 = Math.floor(x - rad), y0 = Math.floor(y - rad), m = Math.ceil(rad * 2) + 1, asp = 0.75 + 0.5 * r.next();
     for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) { const X = x0 + i, Y = y0 + j, d = Math.hypot((X - x) * asp, (Y - y) / asp) / rad; if (d >= 1) continue; const e = (1 - d * d) ** 1.5 * amp, q = ((Y + n) % n) * n + ((X + n) % n); if (e > v[q]) { v[q] = e; } const t = h * Math.min(1, (1 - d) * 3); if (t > tall[q]) tall[q] = t; }
   }
-  const u = new Uint16Array(n * n); for (let i = 0; i < u.length; i++) u[i] = clamp((v[i] * 0.55 + (mid[i] * 0.5 + 0.5) * 0.16 + (low[i] * 0.5 + 0.5) * 0.29) * 60000, 0, 65535);
-  const R = equalise(u), o = new Uint8Array(n * n * 2); for (let i = 0; i < u.length; i++) { o[i * 2] = R[i]; o[i * 2 + 1] = clamp(0.34 + 0.66 * tall[i] * (0.8 + 0.25 * mid[i]), 0.2, 1) * 255; } return o;
+  const u = new Uint16Array(n * n); for (let i = 0; i < u.length; i++) u[i] = clamp((v[i] * 0.66 + (mid[i] * 0.5 + 0.5) * 0.16 + (low[i] * 0.5 + 0.5) * 0.18) * 60000, 0, 65535);
+  const R = equalise(u), o = new Uint8Array(n * n * 2); for (let i = 0; i < u.length; i++) { o[i * 2] = R[i]; o[i * 2 + 1] = clamp(0.2 + 0.8 * tall[i] * (0.85 + 0.25 * mid[i]), 0.18, 1) * 255; } return o;
 }
 /** Tiling value noise with a few octaves, roughly -1..1. */
 function field(n: number, f0: number, oct: number, r: Rng): Float32Array {

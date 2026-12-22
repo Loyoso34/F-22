@@ -3,123 +3,21 @@ Path-traces the loading picture from the first menu viewpoint: the F-22 of this 
 Input: stage.* (tools/ui/stage.ts), scene.json, noise.raw, plate.*, c0..c4.* (tools/ui/plate.mjs), the aircraft asset and its skin maps.
 usage: python tools/ui/hero.py <dir> <out.npy> [width] [samples] [x0,x1,y0,y1 crop in 0..1]
 """
-import sys, os, json, math, time, hashlib, tempfile
+import sys, os, json, math, time
 import numpy as np
-import bpy, _cycles
-from mathutils import Matrix, Vector
+import bpy
+from mathutils import Matrix, Quaternion, Vector
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import tracer
+from tracer import B, COMMON, S, TMP, aircraft, image, material, mesh, render, script, soft
 
-HERE = os.path.dirname(os.path.abspath(__file__)); AIR = os.path.join(HERE, '..', 'aircraft', 'out')
 IN, OUT = sys.argv[1], sys.argv[2]; WIDTH = int(sys.argv[3]) if len(sys.argv) > 3 else 956; SPP = int(sys.argv[4]) if len(sys.argv) > 4 else 48
 CROP = [float(v) for v in sys.argv[5].split(',')] if len(sys.argv) > 5 else None
 scene = json.load(open(f'{IN}/scene.json')); stage = json.load(open(f'{IN}/stage.json')); plate = json.load(open(f'{IN}/plate.json'))
 SX, SZ = 10528.0, -11195.0; NIT = 2.0e-4 * scene['pre']                # stage point in world metres; radiance units per candela per square metre
 ORG, OM = scene['origin'], scene['originMod']
-
-bpy.ops.wm.read_factory_settings(use_empty=True)
-S = bpy.context.scene; S.render.engine = 'CYCLES'; S.cycles.device = 'CPU'; S.cycles.shading_system = True
-TMP = tempfile.mkdtemp()
-
-
-def B(p):
-    """engine axes (x east, y up, z south) to Blender axes"""
-    p = np.asarray(p, float); return np.stack([p[..., 0], -p[..., 2], p[..., 1]], -1)
-
-
-def script(nt, src, outs, ins=()):
-    h = hashlib.md5(src.encode()).hexdigest(); a = f'{TMP}/{h}.osl'; o = f'{TMP}/{h}.oso'; open(a, 'w').write(src)
-    if not _cycles.osl_compile(a, o): raise SystemExit('shader does not compile')
-    n = nt.nodes.new('ShaderNodeScript'); n.mode = 'INTERNAL'; code = open(o).read(); n.bytecode = code; n.bytecode_hash = hashlib.md5(code.encode()).hexdigest()
-    for k, t in ins: n.inputs.new(type='NodeSocket' + t, name=k, identifier=k)
-    for k, t in outs: n.outputs.new(type='NodeSocket' + t, name=k, identifier=k)
-    return n
-
-
-def image(name, a, mode=None):
-    from PIL import Image
-    p = f'{TMP}/{name}.png'; Image.fromarray(a, mode).save(p); return p
-
-
-def material(name, src, attrs, principled=True, extra=()):
-    m = bpy.data.materials.new(name); m.use_nodes = True; nt = m.node_tree; P = nt.nodes['Principled BSDF']; out = nt.nodes['Material Output']
-    outs = [('Col', 'Color'), ('Rough', 'Float'), ('Metal', 'Float'), ('Nor', 'Vector'), ('Emit', 'Color'), ('Coat', 'Float')] if principled else [('Mir', 'Color'), ('Thru', 'Color'), ('Rough', 'Float')]
-    n = script(nt, src, outs, [(a, 'Vector') for a in attrs])
-    for a in attrs:
-        q = nt.nodes.new('ShaderNodeAttribute'); q.attribute_name = a; nt.links.new(q.outputs['Vector'], n.inputs[a])
-    if principled:
-        L = nt.links.new; L(n.outputs['Col'], P.inputs['Base Color']); L(n.outputs['Rough'], P.inputs['Roughness']); L(n.outputs['Metal'], P.inputs['Metallic']); L(n.outputs['Nor'], P.inputs['Normal']); L(n.outputs['Emit'], P.inputs['Emission Color']); P.inputs['Emission Strength'].default_value = 1
-        L(n.outputs['Coat'], P.inputs['Coat Weight']); P.inputs['Coat Roughness'].default_value = 0.03
-        for k, v in extra: P.inputs[k].default_value = v
-    else:
-        g, t, a = nt.nodes.new('ShaderNodeBsdfGlossy'), nt.nodes.new('ShaderNodeBsdfTransparent'), nt.nodes.new('ShaderNodeAddShader'); L = nt.links.new; L(n.outputs['Mir'], g.inputs['Color']); L(n.outputs['Rough'], g.inputs['Roughness']); L(n.outputs['Thru'], t.inputs['Color']); L(g.outputs[0], a.inputs[0]); L(t.outputs[0], a.inputs[1]); L(a.outputs[0], out.inputs['Surface'])
-    return m
-
-
-def mesh(name, P, N, I, attrs, mat):
-    me = bpy.data.meshes.new(name); n, t = len(P), len(I) // 3
-    me.vertices.add(n); me.vertices.foreach_set('co', np.asarray(P, np.float32).ravel()); me.loops.add(t * 3); me.loops.foreach_set('vertex_index', np.asarray(I, np.int32)); me.polygons.add(t); me.polygons.foreach_set('loop_start', np.arange(0, t * 3, 3, dtype=np.int32))
-    me.update(calc_edges=True); me.polygons.foreach_set('use_smooth', np.ones(t, bool)); me.materials.append(mat)
-    for k, v in attrs.items():
-        a = me.attributes.new(k, 'FLOAT_VECTOR', 'POINT'); a.data.foreach_set('vector', np.asarray(v, np.float32).ravel())
-    if N is not None: me.normals_split_custom_set_from_vertices(np.asarray(N, float).tolist())
-    o = bpy.data.objects.new(name, me); S.collection.objects.link(o); return o
-
-
-COMMON = '''
-float ss(float a, float b, float x) { float t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }
-float hash21(float x, float y) { vector q = vector(mod(x * 0.1031, 1), mod(y * 0.1030, 1), mod(x * 0.0973, 1)); q += dot(q, vector(q[1], q[2], q[0]) + 33.33); return mod((q[0] + q[1]) * q[2], 1); }
-color nz(string f, float u, float v) { return (color) texture(f, u - floor(u), 1 - (v - floor(v)), "interp", "cubic"); }
-float line(float x, float w) { float f = mod(x, 1); return min(f, 1 - f) < w * 0.5 ? 1 : 0; }
-'''
-NOISE = image('noise', np.fromfile(f'{IN}/noise.raw', np.uint8).reshape(scene['noiseN'], scene['noiseN'], 4)[..., :3])
-
-# ------------------------------------------------------------------ aircraft
-man = json.load(open(f'{AIR}/aircraft.json')); raw = open(f'{AIR}/aircraft.bin', 'rb').read(); rows = np.array(scene['rows'], float).reshape(-1, 3, 4); root = np.array(scene['root'], float).reshape(4, 4).T
-matA, matB = np.array(scene['matA']), np.array(scene['matB'])
-
-
-def group(name):
-    g = man['groups'][name]; n, o = g['verts'], g['offset']; r = {}
-    for k, c, t in (('pos', 3, np.float32), ('nrm', 3, np.float32), ('uv', 2, np.float32), ('uv1', 2, np.float32), ('id', 4, np.uint8)):
-        r[k] = np.frombuffer(raw, t, n * c, o).reshape(n, c).astype(float if t is np.float32 else int); o += n * c * np.dtype(t).itemsize; o = (o + 3) & ~3
-    r['idx'] = np.frombuffer(raw, np.uint32, g['tris'] * 3, o); return r
-
-
-def posed(g):
-    R = rows[g['id'][:, 0]]; p = np.einsum('nij,nj->ni', R[:, :, :3], g['pos']) + R[:, :, 3]; n = np.einsum('nij,nj->ni', R[:, :, :3], g['nrm']); w = p @ root[:3, :3].T + root[:3, 3] + np.array(ORG) - np.array([SX, 0, SZ])
-    n = n @ root[:3, :3].T; return B(w), B(n / np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-9))
-
-
-def attributes(g):
-    m = g['id'][:, 1]; ao = g['id'][:, 2] / 255
-    return {'a_uv': np.stack([g['uv'][:, 0], g['uv'][:, 1], ao], 1), 'a_uv1': np.stack([g['uv1'][:, 0], g['uv1'][:, 1], ao * 0], 1), 'a_raw': g['pos'], 'a_base': matA[m, :3], 'a_prm': np.stack([matA[m, 3], matB[m, 0], matB[m, 1]], 1)}
-
-
-ATTR = ['a_uv', 'a_uv1', 'a_raw', 'a_base', 'a_prm']; HEAD = 'vector a_uv = 0, vector a_uv1 = 0, vector a_raw = 0, vector a_base = 0, vector a_prm = 0, output color Col = 0, output float Rough = 0.5, output float Metal = 0, output normal Nor = N, output color Emit = 0, output float Coat = 0'
-SKIN = COMMON + f'''shader skin({HEAD}) {{
-  string LN = "{AIR}/skin_lines.png", MK = "{AIR}/skin_mask.png", NZ = "{NOISE}"; float x = a_raw[0], y = a_raw[1], z = a_raw[2], kind = a_prm[2];
-  color nT = nz(NZ, x * 0.31 + y * 0.17, z * 0.31 + y * 0.17), nF = nz(NZ, x * 2.7 + y * 1.9, z * 2.7 + y * 1.3), nG = nz(NZ, x * 11.3 + y * 7.1, z * 10.7 - y * 6.3);
-  float isS = fabs(kind - 1) < 0.5 ? 1 : 0, isN = fabs(kind - 2) < 0.5 ? 1 : 0, painted = max(isS, isN), ma = 0; float d = (float) texture(LN, a_uv[0], 1 - a_uv[1], "interp", "linear") * 24, dec = (float) texture(LN, a_uv1[0], 1 - a_uv1[1], "interp", "cubic"); color mk = (color) texture(MK, a_uv[0], 1 - a_uv[1], "interp", "linear", "alpha", ma);
-  float seam = clamp((1.75 - d) / 0.5, 0, 1) * painted, lip = ss(9, 2, 9) * 0 + (1 - ss(2, 9, d)) * painted, tone = clamp(mk[0] + (nT[0] - 0.5) * 0.14, 0, 1);
-  color p = mix(color(0.232, 0.242, 0.252), color(0.104, 0.110, 0.117), tone); p *= (nF[1] - 0.5) * 0.16 + (nG[0] - 0.5) * 0.07 + 1; p *= mk[1] * 0.13 + 0.97; p = mix(p, color(0.070, 0.066, 0.060), clamp(mk[2] * 0.42 * (nF[0] * 0.7 + 0.5), 0, 1));
-  float mark = ss(0.44, 0.56, dec) * isS; p = mix(p, color(0.050, 0.053, 0.057), clamp(mark * 0.82 * (nF[0] * 0.35 + 0.75), 0, 1)); p = mix(p, color(0.012), ma * 0.9);
-  color c = mix(color(a_base), p, isS); float ex = clamp((z - 5.35) / 0.95, 0, 1); c = mix(c, mix(color(0.30, 0.285, 0.265), color(0.21, 0.165, 0.135), ss(0.1, 0.8, ex + (nT[1] - 0.5) * 0.5)) * (nF[0] * 0.4 + 0.75), isN);
-  c *= 1 - seam * 0.86; c *= 1 - lip * 0.10; Col = max(c, color(0.002));
-  Metal = mix(a_prm[1], mix(0.46, 0.2, mk[2]), isS) * (1 - seam); Rough = mix(a_prm[0], 0.36 + mk[2] * 0.20 + (nT[1] - 0.5) * 0.20 + (nF[2] - 0.5) * 0.10 + mark * 0.14, isS); Rough = clamp(mix(Rough, 1, seam * 0.5), 0.04, 1);
-  color w = nz(NZ, x * 0.83 + y * 0.6, z * 0.83 + y * 0.6); vector dn = vector(w[0] - 0.5, w[1] - 0.5, w[2] - 0.5) * 0.030 * isS; Nor = normalize(N + dn - N * dot(N, dn)); if (kind > 3.5 && kind < 4.5) Emit = color(1, 0.93, 0.82) * {2500 * NIT};
-  if (fabs(kind - 5) < 0.5) Emit = color(0.33, 1.0, 0.42) * {14 * NIT};
-}}'''
-CKPT = COMMON + f'''shader cockpit({HEAD}) {{
-  string NZ = "{NOISE}"; float kind = a_prm[2]; color n1 = nz(NZ, a_raw[0] * 3.1 + a_raw[1] * 2.3, a_raw[2] * 3.1 + a_raw[1] * 2.9), at = (color) texture("{AIR}/cockpit_atlas.png", a_uv[0], 1 - a_uv[1]); color c = color(a_base); if (fabs(kind - 6) < 0.5) c = pow(at[0], 2.2) * color(0.97, 1, 1.03);
-  Col = max(c * ((n1[1] - 0.5) * 0.3 + 1), color(0.002)); Rough = clamp(a_prm[0] + (n1[0] - 0.5) * 0.2, 0.05, 1); Metal = a_prm[1]; Coat = (kind > 8.5 && kind < 9.5) || (kind > 6.5 && kind < 7.5) ? 0.9 : 0; if (kind > 6.5 && kind < 7.5) Emit = color(0.10, 0.32, 0.20) * {60 * NIT};
-}}'''
-GLASS = COMMON + f'''shader canopy({HEAD.replace('output color Col = 0, output float Rough = 0.5, output float Metal = 0, output normal Nor = N, output color Emit = 0, output float Coat = 0', 'output color Mir = 0, output color Thru = 0, output float Rough = 0.03')}) {{
-  float nv = fabs(dot(N, I)), g = pow(1 - nv, 5), F = g * 0.93 + 0.07; color film = mix(color(1.0, 0.80, 0.47), color(1.0, 0.95, 0.86), pow(1 - nv, 3)); color sm = nz("{NOISE}", a_raw[0] * 1.9 + a_raw[1], a_raw[2] * 1.9);
-  if (backfacing()) {{ Mir = F * 0.2; Thru = (1 - F * 0.2) * color(0.965, 0.955, 0.93); }} else {{ Mir = min(F + 0.11, 1.0) * film; Thru = (1 - F) * color(0.76, 0.68, 0.54); }} Rough = 0.03 + 0.03 * sm[2];
-}}'''
-RIM = 'shader rim(output color Col = 0.02, output float Rough = 0.5, output float Metal = 0, output normal Nor = N, output color Emit = 0, output float Coat = 0) { }'
-mSkin, mCk, mGlass = material('skin', SKIN, ATTR), material('cockpit', CKPT, ATTR), material('canopy', GLASS, ATTR, principled=False)
-for k in man['groups']:
-    g = group(k); P, N = posed(g); mesh(k, P, N, g['idx'], attributes(g), mSkin if k in ('air', 'gear') else mGlass if k in ('glass', 'hudglass') else mCk)
+root = np.array(scene['root'], float).reshape(4, 4).T; SHIFT = np.array(ORG) - np.array([SX, 0, SZ])
+aircraft(IN, scene, np.array(scene['rows'], float).reshape(-1, 3, 4), root, SHIFT, NIT); NOISE = tracer.NOISE
 
 # ------------------------------------------------------------------ hangar, vehicles, masts
 sb = open(f'{IN}/stage.bin', 'rb').read(); n, m = stage['verts'], stage['idx']; o = 0
@@ -193,7 +91,7 @@ for f, (F, R, U) in enumerate([((0, 0, -1), (1, 0, 0), (0, 1, 0)), ((1, 0, 0), (
     a = np.clip((x * 0.5 + 0.5) * n - 0.5, 0, n - 1.001); b = np.clip((0.5 - y * 0.5) * n - 0.5, 0, n - 1.001); i, j = a.astype(int), b.astype(int); fa, fb = (a - i)[..., None], (b - j)[..., None]; A = faces[f]; v = (A[j, i] * (1 - fa) + A[j, i + 1] * fa) * (1 - fb) + (A[j + 1, i] * (1 - fa) + A[j + 1, i + 1] * fa) * fb; pano[ok] = v[ok]
 pano[best < 0] = pano[int(PH * 0.72):int(PH * 0.75)].mean((0, 1))
 fPano, fPlate = exr('pano', pano, 30), exr('plate', half('plate'), 60)
-qx, qy, qz, qw = plate['q']; from mathutils import Quaternion
+qx, qy, qz, qw = plate['q']
 RM = Quaternion((qw, qx, qy, qz)).to_matrix(); CR, CU, CB = [B(np.array(RM.col[i])) for i in range(3)]; CF = -CB; TY = math.tan(math.radians(plate['fov'] / 2)); TX = TY * plate['aspect']; vec = lambda q: 'vector(%.9g, %.9g, %.9g)' % tuple(q)
 SKY = f'''shader sky(output color Col = 0) {{
   vector d = normalize(P); float z = dot(d, {vec(CF)}), x = dot(d, {vec(CR)}) / max(z, 1e-4) / {TX}, y = dot(d, {vec(CU)}) / max(z, 1e-4) / {TY}; color c = (color) texture("{fPano}", atan2(d[0], d[1]) / {2 * math.pi} + 0.5, 1 - acos(clamp(d[2], -1, 1)) / {math.pi}, "interp", "linear");
@@ -204,24 +102,12 @@ W = bpy.data.worlds.new('sky'); W.use_nodes = True; nt = W.node_tree; nt.nodes.c
 
 sun = bpy.data.lights.new('sun', 'SUN'); E = np.array(scene['sunE']) * float(os.environ.get('SUN', 1)); sun.energy = float(E.max()); sun.color = (E / E.max()).tolist(); sun.angle = 0.0098; so = bpy.data.objects.new('sun', sun); S.collection.objects.link(so); so.rotation_euler = Vector(B(scene['sun'])).to_track_quat('Z', 'Y').to_euler()
 # large soft sources on the camera's side, as a photographer would bring to the ramp: they shape the shaded half of the aircraft
-R3 = root[:3, :3]; place = lambda p: R3 @ np.array(p, float) + root[:3, 3] + np.array(ORG) - np.array([SX, 0, SZ])
-
-
-def soft(name, at, to, w, h, lux, col):
-    p, t = place(at), place(to); r = np.linalg.norm(t - p); l = bpy.data.lights.new(name, 'AREA'); l.shape = 'RECTANGLE'; l.size, l.size_y = w, h; l.energy = lux * NIT * r * r * math.pi; l.color = col
-    o = bpy.data.objects.new(name, l); S.collection.objects.link(o); o.location = B(p); o.rotation_euler = Vector(B(p - t)).to_track_quat('Z', 'Y').to_euler(); o.visible_camera = False
-
-
+place = lambda p: root[:3, :3] @ np.array(p, float) + root[:3, 3] + SHIFT
 K = float(os.environ.get('FILM', 1))
-soft('key', [-34, 11, -30], [0, 0, -2], 26, 9, 5200 * K, (1.0, 0.90, 0.80)); soft('low', [-22, 0.6, -14], [0, 0, 0], 22, 3.0, 2600 * K, (0.72, 0.87, 1.0))
+soft('key', place([-34, 11, -30]), place([0, 0, -2]), 26, 9, 8800 * K * NIT, (1.0, 0.90, 0.80)); soft('low', place([-22, 0.6, -14]), place([0, 0, 0]), 22, 3.0, 4400 * K * NIT, (0.72, 0.87, 1.0))
 
 # ------------------------------------------------------------------ camera and render
 c = bpy.data.cameras.new('cam'); co = bpy.data.objects.new('cam', c); S.collection.objects.link(co); S.camera = co; pos = np.array(plate['pos']) - np.array([SX, 0, SZ])
 co.matrix_world = Matrix.Translation(B(pos).tolist()) @ Matrix((CR, CU, CB)).transposed().to_4x4(); c.sensor_fit = 'VERTICAL'; c.sensor_height = 24; c.angle_y = math.radians(plate['fov']); c.clip_start = 0.05; c.clip_end = 5000
 c.dof.use_dof = True; c.dof.focus_distance = 25.5; c.dof.aperture_fstop = 5.6; c.dof.aperture_blades = 9
-H = round(WIDTH / plate['aspect']); S.render.resolution_x = WIDTH; S.render.resolution_y = H; S.render.resolution_percentage = 100
-if CROP: S.render.use_border = True; S.render.use_crop_to_border = True; S.render.border_min_x, S.render.border_max_x, S.render.border_min_y, S.render.border_max_y = CROP
-C = S.cycles; C.samples = SPP; C.use_adaptive_sampling = True; C.adaptive_threshold = 0.012; C.use_denoising = True; C.denoiser = 'OPENIMAGEDENOISE'; C.denoising_input_passes = 'RGB_ALBEDO_NORMAL'; C.denoising_prefilter = 'ACCURATE'; C.max_bounces = 8; C.diffuse_bounces = 4; C.glossy_bounces = 5; C.transmission_bounces = 4; C.transparent_max_bounces = 12; C.sample_clamp_indirect = 8; C.sample_clamp_direct = 0; C.caustics_reflective = False; C.caustics_refractive = False; C.blur_glossy = 0.4; C.pixel_filter_type = 'BLACKMAN_HARRIS'; C.filter_width = 1.5
-S.view_settings.view_transform = 'Raw'; S.render.image_settings.file_format = 'OPEN_EXR'; S.render.image_settings.color_depth = '16'; S.render.film_transparent = False
-t0 = time.time(); S.render.filepath = f'{TMP}/out.exr'; bpy.ops.render.render(write_still=True)
-im = bpy.data.images.load(f'{TMP}/out.exr'); im.colorspace_settings.name = 'Non-Color'; w, h = im.size; a = np.empty(w * h * 4, np.float32); im.pixels.foreach_get(a); np.save(OUT, a.reshape(h, w, 4)[::-1, :, :3].astype(np.float16)); print('rendered', w, h, round(time.time() - t0, 1), 's')
+t0 = time.time(); a = render(WIDTH, round(WIDTH / plate['aspect']), SPP, CROP); np.save(OUT, a[..., :3].astype(np.float16)); print('rendered', a.shape[1], a.shape[0], round(time.time() - t0, 1), 's')

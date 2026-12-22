@@ -18,7 +18,7 @@ console.error = (...a) => { state.errors.push(a.map(String).join(' ').slice(0, 3
 addEventListener('unhandledrejection', (e) => state.errors.push('rejection ' + (e.reason?.stack ?? e.reason)));
 
 type Step = { t: number } & Partial<PilotInput>;
-interface Shot extends StartOptions { preset?: PresetId; cam?: CamMode; run?: number; script?: Step[]; look?: [number, number]; orbit?: [number, number]; zoom?: number; fov?: number; frames?: number; scale?: number; sw?: Record<string, boolean | number>; act?: string; wait?: number; auto?: number; /** free camera: x, y, z in metres, yaw and pitch in degrees, field of view */ view?: [number, number, number, number, number, number?]; }
+interface Shot extends StartOptions { preset?: PresetId; cam?: CamMode; run?: number; script?: Step[]; look?: [number, number]; orbit?: [number, number]; zoom?: number; fov?: number; frames?: number; scale?: number; sw?: Record<string, boolean | number>; act?: string; wait?: number; /** extra cloud passes before the last frame */ clouds?: number; auto?: number; /** free camera: x, y, z in metres, yaw and pitch in degrees, field of view */ view?: [number, number, number, number, number, number?]; }
 async function main() {
   const canvas = document.getElementById('c') as HTMLCanvasElement, s = await Session.create(canvas, new AssetLoader(), { shadowAir: 1024, shadowWorld: 1024, samples: +(qs.get('msaa') ?? 4), force: qs.get('gl') ? 'webgl2' : undefined }, () => {}); state.errors.push('I ' + JSON.stringify(s.e.info)); await attachFollowers(s); s.build(); s.displays.range = 2;
   async function shot(o: Shot) {
@@ -27,7 +27,8 @@ async function main() {
     s.rig.looking = true; if (o.look) { s.rig.lookYaw = o.look[0]; s.rig.lookPitch = o.look[1]; } if (o.orbit) { s.rig.orbitYaw = o.orbit[0]; s.rig.orbitPitch = o.orbit[1]; } if (o.zoom) s.rig.zoom = o.zoom;
     // freeze the simulation while tiles arrive, then draw a few frames
     s.paused = true; for (let i = 0; i < 60; i++) s.frame(1 / 30, false); const t0 = performance.now(); let q = 0; while (q < 3 && performance.now() - t0 < (o.wait ?? 22000)) { s.w.update(0.016, s.time); q = s.w.tree.loading === 0 && s.w.pool.pending === 0 ? q + 1 : 0; await new Promise((r) => setTimeout(r, 15)); }
-    s.paused = false; s.e.cut(); const n = o.frames ?? 4; for (let i = 0; i < n; i++) { s.frame(1 / 60, true); await new Promise((r) => requestAnimationFrame(r)); } s.paused = true; await (s.e.renderer.backend as unknown as { device?: GPUDevice }).device?.queue.onSubmittedWorkDone(); s.rig.looking = false;
+    s.paused = false; s.e.cut(); const n = o.frames ?? 4, gpu = (s.e.renderer.backend as unknown as { device?: GPUDevice }).device, sky = s.clouds as unknown as { render(r: THREE.WebGPURenderer, dt: number): void };
+    for (let i = 0; i < n; i++) { s.frame(1 / 60, true); await new Promise((r) => requestAnimationFrame(r)); /* clouds need many frames to settle; the rest does not */ if (i === n - 2) for (let k = 0; k < (o.clouds ?? 0); k++) { sky.render(s.e.renderer, 0); if (k % 4 === 3) await gpu?.queue.onSubmittedWorkDone(); } } s.paused = true; await (s.e.renderer.backend as unknown as { device?: GPUDevice }).device?.queue.onSubmittedWorkDone(); s.rig.looking = false;
     const v = s.view, g = (c: Channel) => +v[CH[c]].toFixed(3), i = s.e.renderer.info.render; return { ms: Math.round(performance.now() - t00), calls: i.drawCalls, tris: i.triangles, kias: Math.round(g('cas') / 0.5144), alt: Math.round(g('y')), agl: g('agl'), mach: g('mach'), nz: g('nz'), a: +(g('alpha') * 57.3).toFixed(1), thr: g('levL'), n2: g('n2L'), ab: g('abL'), crash: g('crashed'), al: s.data.alerts.map((a) => a.id).join() };
   }
   Object.assign(state, { s, shot }); state.ready = true;

@@ -39,7 +39,7 @@ import type { Preset } from './presets';
 import { LEVELS } from '../perf/governor';
 import type { Quality } from '../perf/governor';
 
-export interface StartOptions { time?: number; weather?: WeatherId; fuel?: number; }
+export interface StartOptions { time?: number; weather?: WeatherId; fuel?: number; /** where an interrupted flight goes on */ at?: Partial<Preset>; }
 /** Modules that follow the aircraft: effects, sound. They read snapshots only, so they work in replays too. */
 export interface Follower { update(v: Snapshot, s: Session, dt: number, live: boolean): void; event?(e: SimEvent, s: Session): void; reset?(s: Session): void; }
 
