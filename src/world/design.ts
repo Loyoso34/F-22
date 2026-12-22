@@ -67,7 +67,7 @@ export const SHAPES: Shape[] = [
   // meridian causeway embankments
   F(ribbon([[1.7, -4.62], [3.4, -4.6]], 0.11), 2.4, 6), F(ribbon([[4.2, -4.58], [6.2, -4.5]], 0.11), 2.4, 6),
   // barrier island yacht basins
-  C(rect(6.6, 3.05, 6.9, 3.42), 3.4, 2.5), C(rect(6.98, -4.45, 7.25, -4.2), 3.2, 2.5), C([[7.45, -6.1], [7.95, -6.18], [7.95, -6.08], [7.45, -5.98]], 3, 2.5),
+  C(rect(6.6, 3.05, 6.9, 3.42), 3.4, 2.5, 'marina'), C(rect(6.98, -4.45, 7.25, -4.2), 3.2, 2.5, 'marina'), C([[7.45, -6.1], [7.95, -6.18], [7.95, -6.08], [7.45, -5.98]], 3, 2.5),
   // jetties of the main inlet
   F(ribbon([[7.3, 5.16], [8.35, 5.24]], 0.02), 1.7, 4, 'jetty'), F(ribbon([[6.9, 5.86], [8.2, 5.92]], 0.02), 1.7, 4, 'jetty'),
   // Raptor ramp on the bay side of the air base

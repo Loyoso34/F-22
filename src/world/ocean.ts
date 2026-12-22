@@ -1,12 +1,13 @@
 import * as THREE from 'three/webgpu';
-import { Discard, Fn, dot, exp, float, length, log2, max, min, mix, normalize, pow, reflect, saturate, screenUV, sign, smoothstep, sqrt, step, texture, uniform, varyingProperty, vec2, vec3, vec4, sin, fract } from '../render/tsl';
+import { Discard, Fn, dot, exp, float, floor, length, log2, max, min, mix, normalize, pow, reflect, saturate, screenUV, sign, smoothstep, sqrt, step, texture, uniform, varyingProperty, vec2, vec3, vec4, fract } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { rawMaterial } from '../render/gpu';
 import { LAYER } from '../render/shadows';
 import { makeCurve, toClip } from '../render/space';
-import { PatchMesh, patchVertex, tileUv } from './patch';
+import { PatchMesh, morphed, patchVertex, tileHeight, tileUv } from './patch';
 import type { PatchList } from './quadtree';
 import type { SurfaceDeps } from './terrain';
+import { SURF } from './tilegen';
 import { groundLight } from './terrain';
 import { PATCH } from './waves';
 import type { Waves } from './waves';
@@ -19,21 +20,21 @@ export class Ocean {
   readonly windDir = uniform(new THREE.Vector2(1, 0)); readonly windSpeed = uniform(7);
   /** reflected light from things the sky panorama does not contain: (position, reflected direction, roughness, sky colour) => colour */
   reflections?: (p: N, r: N, rough: N, sky: N) => N;
-  constructor(readonly d: SurfaceDeps, readonly waves: Waves, list: PatchList, private readonly foamTex: THREE.Texture) {
+  constructor(readonly d: SurfaceDeps, readonly waves: Waves, list: PatchList, readonly foamTex: THREE.Texture) {
     this.patches = new PatchMesh(list, false);
     this.mesh = new THREE.Mesh(this.patches.geometry); this.mesh.frustumCulled = false; this.mesh.layers.set(LAYER.MAIN); this.mesh.renderOrder = 30; this.mesh.matrixAutoUpdate = false; this.mesh.name = 'ocean';
   }
   build() { this.mesh.material = this.material(); }
   private material() {
     const { light, atm, noise, store } = this.d, F = light.frame, curve = makeCurve(F), wv = this.waves;
-    const vP = varyingProperty('vec3', 'oP'), vA = varyingProperty('vec3', 'oA'), vB = varyingProperty('vec4', 'oB'), vH = varyingProperty('vec2', 'oH');
+    const vP = varyingProperty('vec3', 'oP'), vA = varyingProperty('vec3', 'oA'), vB = varyingProperty('vec4', 'oB'), vH = varyingProperty('vec3', 'oH');
     /** wave amplitude per cascade for an exposure (0 sheltered .. 1 open sea) and depth in metres */
     const gain = (ex: N, dep: N) => { const s = smoothstep(0.05, 2.2, dep), e = this.strength; return vec3(mix(float(0.05), float(1), ex.mul(ex)).mul(smoothstep(0.4, 9, dep)), mix(float(0.22), float(1), ex).mul(s), mix(float(0.6), float(1), ex).mul(s.mul(0.7).add(0.3))).mul(e); };
     const vertex = Fn(() => {
       const v = patchVertex(F), uvo = tileUv(v.own.xy), m = texture(store.t0, uvo).depth(v.own.z.toInt()).level(0), code = m.z.sub(0.5), dep = code.mul(code).mul(sign(code)).mul(-160).toVar();
       const w = v.p.toVar(), W = w.xz.add(F.originMod), dist = length(w.sub(F.camPos)), g = gain(m.w, dep).toVar(), off = vec3(0).toVar();
       for (let i = 0; i < 2; i++) { const L = PATCH[i], lod = log2(max(v.spacing.mul(256 / L), 1)), fade = smoothstep(L * 14, L * 5, dist); off.addAssign(texture(wv.out[i].textures[0], this.waveUv(W, i)).level(lod).xyz.mul(g[(['x', 'y'] as const)[i]]).mul(fade)); }
-      const p = w.add(off).toVar(); vP.assign(p); vH.assign(vec2(off.y, m.w)); vA.assign(vec3(uvo, v.own.z)); vB.assign(vec4(tileUv(v.par.xy), v.par.z, v.k)); return toClip(curve(p));
+      const p = w.add(off).toVar(); vP.assign(p); vH.assign(vec3(off.y, m.w, morphed(tileHeight(store, v.own), v).negate())); vA.assign(vec3(uvo, v.own.z)); vB.assign(vec4(tileUv(v.par.xy), v.par.z, v.k)); return toClip(curve(p));
     })();
     const fragment = Fn(() => {
       const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist);
@@ -49,18 +50,20 @@ export class Ocean {
       const m = wv.mss, var2 = m.element(0).mul(g.x.mul(g.x)).mul(r0.mul(r0).oneMinus()).add(m.element(1).mul(g.y.mul(g.y)).mul(gust.mul(gust)).mul(r1.mul(r1).oneMinus())).add(m.element(2).mul(g.z.mul(g.z)).mul(gust.mul(gust)).mul(r2.mul(r2).oneMinus())).add(0.00035).toVar();
       const n = normalize(vec3(sl.x.negate(), 1, sl.y.negate())).toVar();
       n.assign(normalize(n.add(V.mul(max(dot(n, V).negate().add(0.02), 0)))));
-      // --- surf: sets of waves roll in where the sea is open and shallow
-      const sets = texture(noise, W.mul(23 / 4096)).r.sub(0.5).toVar(), phase = sqrt(max(dep, 0)).mul(11).add(F.time.mul(0.78)).add(sets.mul(5)).add(big), cyc = fract(phase.div(2 * Math.PI)).toVar(), surf = smoothstep(0.10, 0.42, ex).toVar();
-      const run = sin(F.time.mul(0.62).add(sets.mul(9))).mul(0.11).mul(surf).add(0.02), edge = smoothstep(0, 0.09, dep.add(run)).toVar();
-      Discard(edge.lessThan(0.01));
-      const ft = texture(this.foamTex, W.mul(341 / 4096).add(sl.mul(0.05))).toVar(), ft2 = texture(this.foamTex, W.yx.mul(83 / 4096)).toVar(), bub = ft.a.mul(0.65).add(ft2.a.mul(0.5));
-      // a thin breaking crest with a dissolving trail, present only along parts of the beach
-      const crestLine = smoothstep(0.0, 0.05, cyc).mul(smoothstep(0.34, 0.07, cyc)), trail = smoothstep(0.0, 0.10, cyc).mul(smoothstep(1.0, 0.1, cyc)).mul(0.42), zone = smoothstep(1.9, 0.9, dep).mul(smoothstep(0.02, 0.16, dep)), part = smoothstep(-0.16, 0.14, texture(noise, W.mul(37 / 4096).add(F.time.mul(0.0012))).g.sub(0.5)).toVar();
-      const brk = max(crestLine.mul(part), trail).mul(zone).mul(surf);
-      const lace = smoothstep(0.16, 0.015, dep.add(run).sub(0.02).max(0)).mul(surf.mul(0.62).add(0.03)), caps = n0.z.mul(g.x).add(n1.z.mul(g.y).mul(0.8)).mul(r1.mul(0.6).add(0.4)).mul(smoothstep(4.5, 9, this.windSpeed));
-      const amount = saturate(brk.add(lace).add(caps)).toVar(), foam = saturate(amount.mul(1.7).sub(bub.oneMinus().mul(1.25))).mul(mix(float(1), amount, 0.45)).toVar();
-      // --- light from below the surface; near the camera the bottom shimmers with refraction
+      // --- the bottom, seen through moving water; its fourth channel holds the distance to the waterline
       const wob = sl.mul(min(dep, 6)).mul(smoothstep(260, 40, dist)).mul(-0.22 / (512 * 1.03)), cc = s(store.t1, wob).toVar(), alb = cc.rgb.mul(cc.rgb).toVar();
+      // --- surf: waves roll in parallel to the beach where the sea is open, and break where it gets shallow
+      const LW = 21, off = cc.a.mul(cc.a).mul(SURF).toVar(), sets = texture(noise, W.mul(19 / 4096)).r.sub(0.5).toVar(), beat = F.time.mul(0.135).add(sets.mul(0.9)).toVar(), torn = texture(this.foamTex, W.mul(211 / 4096)).a.sub(0.45).toVar(), wave = off.add(torn.mul(3.2)).div(LW).add(beat).toVar(), id = floor(wave).toVar(), back = wave.sub(id).mul(LW).toVar(), bed = vH.z.toVar(), surf = smoothstep(0.10, 0.42, ex).toVar();
+      const due = fract(beat).toVar(), run = smoothstep(0, 0.22, due).mul(smoothstep(1, 0.3, due)).mul(0.15).mul(surf).add(0.02), edge = smoothstep(0, 0.09, bed.add(run)).toVar();
+      Discard(edge.lessThan(0.01));
+      const ft = texture(this.foamTex, W.mul(341 / 4096).add(sl.mul(0.05))).toVar(), ft2 = texture(this.foamTex, W.yx.mul(83 / 4096)).toVar();
+      // every wave has its own height and breaks along part of the beach: a bright front, then foam that tears into lace behind it
+      const own = fract(id.mul(0.6180339)).toVar(), seg = smoothstep(-0.16, 0.10, texture(noise, W.mul(13 / 4096).add(id.mul(0.173))).level(0).g.sub(0.5)).toVar(), hb = own.mul(0.7).add(0.75), zone = smoothstep(hb, hb.mul(0.72), bed).mul(smoothstep(-0.02, 0.10, bed)), wf = bed.mul(1.1).add(1);
+      const front = smoothstep(0, 0.5, back).mul(smoothstep(wf.add(2.8), wf.mul(0.6), back)).mul(0.88), tail = exp(back.mul(-0.08)).mul(0.62).mul(smoothstep(0, 1, back));
+      const brk = mix(max(front, tail), float(0.24), smoothstep(LW * 0.12, LW * 0.45, px)).mul(zone).mul(surf).mul(seg);
+      const lace = smoothstep(0.16, 0.015, bed.add(run).sub(0.02).max(0)).mul(surf.mul(0.62).add(0.03)), caps = n0.z.mul(g.x).add(n1.z.mul(g.y).mul(0.8)).mul(r1.mul(0.6).add(0.4)).mul(smoothstep(4.5, 9, this.windSpeed));
+      const amount = saturate(brk.add(lace).add(caps)).toVar(), th = amount.oneMinus(), foam = mix(smoothstep(th.sub(0.04), th.add(0.34), ft.a.mul(0.74).add(ft2.a.mul(0.28))).mul(0.94), amount.mul(0.55), smoothstep(0.5, 3.5, px)).mul(smoothstep(0.02, 0.2, amount)).toVar();
+      // --- light from below the surface; near the camera the bottom shimmers with refraction
       const N0 = vec3(0, 1, 0), sh = groundLight(this.d, P, N0).toVar(), Lc = light.lightAt(float(1)).toVar(), sunUp = max(light.dir.y, 0);
       const caus = texture(this.foamTex, W.mul(521 / 4096).add(vec2(F.time.mul(0.02), F.time.mul(-0.013))).add(sl.mul(0.03))).r.mul(texture(this.foamTex, W.yx.mul(433 / 4096).add(F.time.mul(0.017))).r).mul(3.2).sub(0.8);
       alb.mulAssign(caus.mul(smoothstep(300, 60, dist)).mul(smoothstep(7, 1.0, dep)).mul(0.42).add(1));

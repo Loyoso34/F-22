@@ -41,7 +41,7 @@ export class Terrain {
       const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist);
       const s = (t: THREE.Texture) => mix(texture(t, vA.xy).depth(vA.z.round().toInt()), texture(t, vB.xy).depth(vB.z.round().toInt()), vB.w);
       const a = s(store.t0).toVar(), c = s(store.t1).toVar(), code = a.z.sub(0.5).toVar(), dep = code.mul(code).mul(sign(code)).mul(160).toVar();
-      const alb = c.rgb.mul(c.rgb).toVar(), m = c.a, nx = a.x.mul(2).sub(1.0039), nz = a.y.mul(2).sub(1.0039), n = vec3(nx, sqrt(max(float(1).sub(nx.mul(nx)).sub(nz.mul(nz)), 0.01)), nz).toVar();
+      const alb = c.rgb.mul(c.rgb).toVar(), m = c.a.mul(step(0, dep)).toVar(), nx = a.x.mul(2).sub(1.0039), nz = a.y.mul(2).sub(1.0039), n = vec3(nx, sqrt(max(float(1).sub(nx.mul(nx)).sub(nz.mul(nz)), 0.01)), nz).toVar();
       const N0 = normalize(n).toVar(), steep = N0.y.oneMinus().toVar();
       // --- close-range detail: two scales, projected along the dominant axis, brightness only so the mapped colour stays true
       const W = vec3(P.x.add(F.originMod.x), P.y, P.z.add(F.originMod.y)).toVar(), side = step(0.42, steep), xm = step(abs(N0.z), abs(N0.x));

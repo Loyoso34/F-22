@@ -8,6 +8,7 @@ import { corridor } from './corridor';
 import { Dice, dock, dwelling, villa } from './houses';
 import { hoods, walk } from './hoods';
 import { LANDMARKS, landmark } from './landmarks';
+import { SITES, harbour } from './harbour';
 import { GRIDS, HALVED, K, isArt, rowW, toGrid, toWorld } from './lattice';
 import type { BlockMap, Grid } from './lattice';
 import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, lotHash, place, street } from './lots';
@@ -47,6 +48,7 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
   if (level < 2) for (const h of hoods(S)) for (const l of h.lots) if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(q, S, l, cx, cz);
   if (level < 2) lanes(q, S, x0, z0, size, cx, cz);
   for (const l of LANDMARKS) if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) { b.frame(l.x - cx, S.at(l.x, l.z), l.z - cz, l.a); landmark(q, l.kind, 77 + l.x); }
+  for (const l of SITES) if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) { b.frame(l.x - cx, l.h, l.z - cz, l.a); harbour(q, l); }
   return { m: b.empty ? null : b.done(), solids: new Float32Array(q.solids), lights: q.lights.done(), cars: q.cars.done() };
 }
 

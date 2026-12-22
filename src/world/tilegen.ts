@@ -16,7 +16,7 @@ export const ALB = {
   sand: C(0.560, 0.492, 0.385), wetSand: C(0.250, 0.208, 0.155), marsh: C(0.060, 0.064, 0.028), mud: C(0.075, 0.062, 0.043), alpine: C(0.118, 0.112, 0.062),
 };
 /** Beer-Lambert attenuation of clear tropical and of silty water, per metre. */
-const K0 = [0.36, 0.078, 0.044], K1 = [0.62, 0.30, 0.42], DEEP = [0.0022, 0.0125, 0.0300], SILT = [0.030, 0.052, 0.040];
+const CORAL_SAND = [0.60, 0.59, 0.52], K0 = [0.48, 0.071, 0.046], K1 = [0.62, 0.30, 0.42], DEEP = [0.0022, 0.0125, 0.0300], SILT = [0.030, 0.052, 0.040];
 
 const M = 14;               // extra base-height cells around a tile, for slopes and sky visibility
 const B = QUADS + 1 + 2 * (BORDER + M);
@@ -43,6 +43,29 @@ function box(a: Float32Array, o: Float32Array, n: number, s: number, l: number) 
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * l + i * s; o[k] = (a[k] * 2 + a[j * l + Math.max(0, i - 1) * s] + a[j * l + Math.min(n - 1, i + 1) * s]) / 4; }
 }
 const exposure = new WeakMap<WorldShape, Exposure>();
+
+/** Distance from the waterline that surf needs, in metres. Sea texels store sqrt(distance / SURF) in the material channel. */
+export const SURF = 160;
+const SG = 150, sh0 = new Float32Array(SG * SG), spx = new Float32Array(SG * SG), spz = new Float32Array(SG * SG);
+/** Smooth distance to the waterline around a tile: nearest shore points propagated over a world-aligned grid. */
+class Shoreline {
+  private x0 = 0; private z0 = 0; private c = 16; private n = 0; on = false;
+  build(S: WorldShape, x0: number, z0: number, size: number, cell: number) {
+    const c = (this.c = Math.max(16, cell * 2)), a = (this.x0 = Math.floor((x0 - SURF) / c) * c), b = (this.z0 = Math.floor((z0 - SURF) / c) * c), n = (this.n = Math.min(SG, Math.ceil((size + 2 * SURF) / c) + 3)); this.on = false;
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) { sh0[k] = S.at(a + i * c, b + j * c) + 1e-4; if (S.inland) sh0[k] = 5; spx[k] = 1e9; spz[k] = 1e9; }
+    const seed = (k: number, x: number, z: number, i: number, j: number) => { const X = a + i * c, Z = b + j * c; if ((x - X) ** 2 + (z - Z) ** 2 < (spx[k] - X) ** 2 + (spz[k] - Z) ** 2) { spx[k] = x; spz[k] = z; } };
+    for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) {
+      const h = sh0[k]; for (const [di, dj] of [[1, 0], [0, 1]]) { if (i + di >= n || j + dj >= n) continue; const q = k + di + dj * n, g = sh0[q]; if (h < 0 === g < 0) continue; const t = h / (h - g), x = a + (i + di * t) * c, z = b + (j + dj * t) * c; seed(k, x, z, i, j); seed(q, x, z, i + di, j + dj); this.on = true; }
+    }
+    if (!this.on) return;
+    const from = (k: number, i: number, j: number, di: number, dj: number) => { const u = i + di, v = j + dj; if (u < 0 || v < 0 || u >= n || v >= n) return; const q = v * n + u; if (spx[q] < 1e8) seed(k, spx[q], spz[q], i, j); };
+    for (let j = 0; j < n; j++) { for (let i = 0; i < n; i++) { const k = j * n + i; from(k, i, j, -1, 0); from(k, i, j, 0, -1); from(k, i, j, -1, -1); from(k, i, j, 1, -1); } for (let i = n - 2; i >= 0; i--) from(j * n + i, i, j, 1, 0); }
+    for (let j = n - 1; j >= 0; j--) { for (let i = n - 1; i >= 0; i--) { const k = j * n + i; from(k, i, j, 1, 0); from(k, i, j, 0, 1); from(k, i, j, 1, 1); from(k, i, j, -1, 1); } for (let i = 1; i < n; i++) from(j * n + i, i, j, -1, 0); }
+  }
+  private node(i: number, j: number) { const k = j * this.n + i, d = Math.hypot(spx[k] - this.x0 - i * this.c, spz[k] - this.z0 - j * this.c); return sh0[k] < 0 ? d : -d; }
+  at(x: number, z: number) { const u = (x - this.x0) / this.c, v = (z - this.z0) / this.c, i = u | 0, j = v | 0, f = u - i, g = v - j; return lerp(lerp(this.node(i, j), this.node(i + 1, j), f), lerp(this.node(i, j + 1), this.node(i + 1, j + 1), f), g); }
+}
+const shore = new Shoreline();
 
 /** Build one terrain tile: corner heights (own detail level, parent's level) and two packed surface maps. */
 export function makeTile(S: WorldShape, x0: number, z0: number, size: number, painter?: Painter): Tile {
@@ -76,6 +99,7 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
   for (let j = 0; j < HN; j += 2) for (let i = 1; i < HN; i += 2) { const o = (j * HN + i) * 2 + 1; heights[o] = (heights[o - 2] + heights[o + 2]) / 2; }
   for (let j = 1; j < HN; j += 2) for (let i = 0; i < HN; i++) { const o = (j * HN + i) * 2 + 1; heights[o] = (heights[o - 2 * HN] + heights[o + 2 * HN]) / 2; }
 
+  shore.on = false; if (sea && cell < 40 && hi > -9) shore.build(S, x0, z0, size, cell);
   // --- surface maps at cell centres
   const maps = new Uint8Array(TN * TN * 8), n = TN, far = cell > 60;
   for (let j = 0, t = 0; j < n; j++) for (let i = 0; i < n; i++, t++) {
@@ -90,7 +114,7 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
     const bi = S.biome.sample(x, z), moist = bi[0], tree = bi[1], red = bi[2], wet = bi[3], murk = bi[4];
     if (dep < 0) {
       const e = inl ? 0 : ex.at(x, z); maps[t * 4 + 3] = e * 255 + 0.5;
-      seabed(x, z, -dep, inl ? Math.max(0.55, murk) : murk * smooth(70, 18, -dep), cell, t); mat[t] = 0;
+      seabed(x, z, -dep, inl ? Math.max(0.55, murk) : murk * smooth(70, 18, -dep), cell, t); mat[t] = inl ? 0 : shore.on ? Math.sqrt(clamp(shore.at(x, z) / SURF, 0, 1)) : 1;
     } else { maps[t * 4 + 3] = ao * 255 + 0.5; ground(x, z, h, inl ? h - wl : h, slope, moist, tree, red, wet, BK[k], cell, S.metro.inside(x, z), inl ? 0 : ex.at(x, z), t, far); }
   }
   painter?.paint(x0 - BORDER * cell, z0 - BORDER * cell, cell, n, rgb, mat, hc);
@@ -107,7 +131,7 @@ function seabed(x: number, z: number, d: number, murk: number, cell: number, t: 
   const grass = smooth(0.02, 0.34, p + f * 0.12) * smooth(0.8, 2.2, d) * smooth(26, 9, d) * (0.45 + 0.4 * murk), reef = smooth(0.26, 0.5, fbm2(x / 520, z / 520, cell < 30 ? 4 : 2, 97)) * smooth(2.5, 5, d) * smooth(30, 14, d) * (1 - murk);
   const s = 0.86 + 0.16 * p + 0.10 * f;
   for (let c = 0; c < 3; c++) {
-    let b = ALB.sand[c] * (0.92 - 0.35 * murk) * s; b = lerp(b, [0.030, 0.042, 0.018][c], grass * 0.88); b = lerp(b, [0.075, 0.062, 0.040][c], reef * 0.7);
+    let b = lerp(CORAL_SAND[c], ALB.sand[c], Math.max(murk, 0.25)) * (0.92 - 0.35 * murk) * s; b = lerp(b, [0.030, 0.042, 0.018][c], grass * 0.88); b = lerp(b, [0.075, 0.062, 0.040][c], reef * 0.7);
     const k = lerp(K0[c], K1[c], murk * murk), e = Math.exp(-k * (1.9 * d + 0.55));
     rgb[t * 3 + c] = b * e + lerp(DEEP[c], SILT[c], smooth(0.25, 0.95, murk)) * (1 - e);
   }
