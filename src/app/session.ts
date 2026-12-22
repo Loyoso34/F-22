@@ -11,9 +11,9 @@ import type { Forest } from '../nature/forest';
 import type { Highways } from '../city/highways';
 import type { Traffic } from '../city/traffic';
 import type { Boats } from '../city/boats';
-import { StructureKit } from '../city/material';
+import { NIT, StructureKit } from '../city/material';
 import type { AssetLoader } from '../core/assets';
-import { DEG, clamp, damp, sat } from '../core/math';
+import { DEG, clamp, damp } from '../core/math';
 import type { V3 } from '../core/math';
 import { FlightData } from '../hud/data';
 import { Hud } from '../hud/hud';
@@ -94,7 +94,7 @@ export class Session {
     const { sim, w, env } = this; this.preset = p; env.hours = o.time ?? p.time; env.set(o.weather ?? p.weather, 0); const x = p.x * 1000, z = p.z * 1000, S = w.shape, gh = Math.max(S.at(x, z), S.inland ? S.water : 0), flying = p.speed > 0, y = p.agl ? gh + (flying ? p.alt : 1.81) : p.alt, air = isa(y), v = !flying ? 0 : p.speed < 5 ? p.speed * air.a : machFromCas((p.speed * 0.514444), air.p) * air.a;
     sim.ac.tempOffset = env.now.dT; sim.ap.off(sim.ac); sim.ac.init({ pos: [x, y, z], heading: p.hdg * DEG, speed: v, gamma: (p.gamma ?? 0) * DEG, fuel: o.fuel ?? p.fuel, running: !p.cold, gearDown: p.gear ?? !flying, throttle: p.throttle }); sim.wind.reset();
     const u = sim.input; u.pitch = u.roll = u.yaw = u.brakeL = u.brakeR = u.airbrake = 0; u.gearDown = p.gear ?? !flying; u.thrL = u.thrR = sim.ac.thr[0]; if (!flying && !p.cold) sim.ac.sys.sw.pbrake = true;
-    sim.sync(); this.replay.clear(); this.view = sim.view; this.data.route = p.route; this.data.leg = 0; this.data.resetPeaks(); this.paused = false; this.rig.set(p.camera, true); this.rig.orbitYaw = this.rig.orbitPitch = 0; this.rig.zoom = 1; for (const f of this.followers) f.reset?.(this); this.e.cut(); this.clouds?.cut();
+    sim.sync(); this.replay.clear(); this.view = sim.view; this.data.route = p.route; this.data.leg = 0; this.data.resetPeaks(); this.paused = false; this.rig.set(p.camera, true); this.rig.orbitYaw = this.rig.orbitPitch = 0; this.rig.zoom = 1; for (const f of this.followers) f.reset?.(this); this.e.cut(); if (this.clouds) { this.clouds.set(env.now, this.quality.clouds); if (p.sunlit) this.clouds.part([x, y, z]); else this.clouds.cut(); }
   }
   /** Streaming state around the camera, 0..1. */
   get ready() { return this.w.tree.loading === 0 ? 1 : this.w.tree.progress; }
@@ -126,7 +126,8 @@ export class Session {
   }
   private lights(v: Snapshot, dt: number) {
     const { ac, e } = this, night = e.frame.night.value as number, main = v[CH.main] > 0.5, ess = v[CH.ess] > 0.5, sw = this.sim.ac.sys.sw;
-    (ac.heat.value as THREE.Vector4).set(sat((v[CH.egtL] - 620) / 620), sat((v[CH.egtR] - 620) / 620), v[CH.abL], v[CH.abR]);
+    // glow of the turbine end of the duct: luminance of a hot body in cd/m2, about 0.1 at 900 K and 40 at 1140 K, so it only shows in the dark
+    const pre = this.e.frame.pre.value as number, glow = (T: number) => { const x = 3e10 * Math.exp(-23200 / Math.max(300, T)) * NIT * pre; return x / (1 + x); }; (ac.heat.value as THREE.Vector4).set(glow(v[CH.egtL]), glow(v[CH.egtR]), v[CH.abL], v[CH.abR]);
     // displays keep their own brightness: bright enough by day, dimmed for the dark-adapted eye
     ac.displayGain.value = (0.15 + sw.kn_mfd) * (0.34 * (1 - night) + 0.10 * night); ac.panelLight.value = ess ? sw.kn_panel * (0.02 + 0.10 * night) : 0; ac.flood.value = main ? sw.kn_flood * 0.035 * night : 0;
     const ln = (n: string, leg: number) => { const d = leg > 0.99, m = leg > 0.01 && !d, on = ess ? 1 : 0; ac.setLamp(n, m ? 0.9 * on : 0, d ? 0.75 * on : 0, d ? 0.2 * on : 0); }; ln('lamp_gear_n', v[CH.legN]); ln('lamp_gear_l', v[CH.legL]); ln('lamp_gear_r', v[CH.legR]); const m = this.data.master, bl = (this.time * 3) % 1 < 0.6 ? 1 : 0; ac.setLamp('lamp_warning', m === 'W' ? 1.4 * bl : 0, 0.02, 0.01); ac.setLamp('lamp_caution', m === 'C' ? 1.1 : 0, m === 'C' ? 0.6 : 0, 0.01);

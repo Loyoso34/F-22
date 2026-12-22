@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Discard, Fn, dot, exp, float, floor, length, log2, max, min, mix, normalize, pow, reflect, saturate, screenUV, sign, smoothstep, sqrt, step, texture, uniform, varyingProperty, vec2, vec3, vec4, fract } from '../render/tsl';
+import { Discard, Fn, cos, dot, sin, exp, float, floor, length, log2, max, min, mix, normalize, pow, reflect, saturate, screenUV, sign, smoothstep, sqrt, step, texture, uniform, varyingProperty, vec2, vec3, vec4, fract } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { rawMaterial } from '../render/gpu';
 import { LAYER } from '../render/shadows';
@@ -12,6 +12,8 @@ import { groundLight } from './terrain';
 import { PATCH } from './waves';
 import type { Waves } from './waves';
 
+/** Turned copies of the two larger wave patches as whole periods per 4096 m along x and z: about 7.3 at 16 degrees and 43.1 at -22 degrees. */
+const TURNED = [[7, 2], [40, -16]] as const;
 /** The sea: displaced near the camera, statistically correct far away, with depth-dependent colour and surf along the coast. */
 export class Ocean {
   readonly mesh: THREE.Mesh; readonly patches: PatchMesh;
@@ -23,15 +25,24 @@ export class Ocean {
     this.mesh = new THREE.Mesh(this.patches.geometry); this.mesh.frustumCulled = false; this.mesh.layers.set(LAYER.MAIN); this.mesh.renderOrder = 30; this.mesh.matrixAutoUpdate = false; this.mesh.name = 'ocean';
   }
   build() { this.mesh.material = this.material(); }
+  /**
+   * Waves of one patch: the plain tile and a turned copy, mixed so that the variance stays the same. Which of the two leads
+   * changes over kilometres, so no repeat shows from high up. `f` picks what to read; vectors of the copy are turned back.
+   */
+  private waves2(t: THREE.Texture, W: N, i: 0 | 1, k: N, f: (n: N) => N): { a: N; b: N; turn: (v: N) => N } {
+    const [p, q] = TURNED[i], r = Math.hypot(p, q), c = p / r, s = q / r; return { a: f(texture(t, this.waveUv(W, i))).mul(k.x), b: f(texture(t, vec2(W.x.mul(p).sub(W.y.mul(q)), W.x.mul(q).add(W.y.mul(p))).div(4096).add(vec2(0.37, 0.61)))).mul(k.y), turn: (v) => vec2(v.x.mul(c).add(v.y.mul(s)), v.y.mul(c).sub(v.x.mul(s))) };
+  }
   private material() {
     const { light, atm, noise, store } = this.d, F = light.frame, curve = makeCurve(F), wv = this.waves;
     const vP = varyingProperty('vec3', 'oP'), vA = varyingProperty('vec3', 'oA'), vB = varyingProperty('vec4', 'oB'), vH = varyingProperty('vec3', 'oH');
     /** wave amplitude per cascade for an exposure (0 sheltered .. 1 open sea) and depth in metres */
     const gain = (ex: N, dep: N) => { const s = smoothstep(0.05, 2.2, dep), e = this.strength; return vec3(mix(float(0.05), float(1), ex.mul(ex)).mul(smoothstep(0.4, 9, dep)), mix(float(0.22), float(1), ex).mul(s), mix(float(0.6), float(1), ex).mul(s.mul(0.7).add(0.3))).mul(e); };
+    /** slow patches of ruffled and slick water, and the share of the two wave layers there */
+    const sea = (P: N, lod?: number) => { const km = P.xz.div(1000).add(F.originKm), at = (x: number, y: number) => { const t = texture(noise, km.div(vec2(x, y))); return lod === undefined ? t : t.level(lod); }, slow = at(19, 17).r.sub(0.5), mid = at(5.3, 4.7).g.sub(0.5), big = slow.mul(1.3).add(mid).toVar(), phi = smoothstep(-0.28, 0.28, mid.sub(slow)).mul(Math.PI / 2); return { gust: saturate(big.mul(0.9).add(1)).mul(0.55).add(0.55), share: vec2(cos(phi), sin(phi)) }; };
     const vertex = Fn(() => {
       const v = patchVertex(F), uvo = tileUv(v.own.xy), m = texture(store.t0, uvo).depth(v.own.z.toInt()).level(0), code = m.z.sub(0.5), dep = code.mul(code).mul(sign(code)).mul(-160).toVar();
-      const w = v.p.toVar(), W = w.xz.add(F.originMod), dist = length(w.sub(F.camPos)), g = gain(m.w, dep).toVar(), off = vec3(0).toVar();
-      for (let i = 0; i < 2; i++) { const L = PATCH[i], lod = log2(max(v.spacing.mul(256 / L), 1)), fade = smoothstep(L * 14, L * 5, dist); off.addAssign(texture(wv.out[i].textures[0], this.waveUv(W, i)).level(lod).xyz.mul(g[(['x', 'y'] as const)[i]]).mul(fade)); }
+      const w = v.p.toVar(), W = w.xz.add(F.originMod), dist = length(w.sub(F.camPos)), g = gain(m.w, dep).toVar(), off = vec3(0).toVar(), share = sea(w, 0).share.toVar();
+      for (const i of [0, 1] as const) { const L = PATCH[i], lod = log2(max(v.spacing.mul(256 / L), 1)), fade = smoothstep(L * 14, L * 5, dist), d = this.waves2(wv.out[i].textures[0], W, i, share, (t) => t.level(lod).xyz), b = d.b.toVar(), h = d.turn(b.xz); off.addAssign(d.a.add(vec3(h.x, b.y, h.y)).mul(g[(['x', 'y'] as const)[i]]).mul(fade)); }
       const p = w.add(off).toVar(); vP.assign(p); vH.assign(vec3(off.y, m.w, morphed(tileHeight(store, v.own), v).negate())); vA.assign(vec3(uvo, v.own.z)); vB.assign(vec4(tileUv(v.par.xy), v.par.z, v.k)); return toClip(curve(p));
     })();
     const fragment = Fn(() => {
@@ -40,10 +51,9 @@ export class Ocean {
       const a = s(store.t0).toVar(), code = a.z.sub(0.5).toVar(), dep = code.mul(code).mul(sign(code)).mul(-160).toVar(), ex = a.w.toVar();
       const W = P.xz.add(F.originMod).toVar(), g = gain(ex, dep).toVar();
       // --- waves: slopes from three cascades; what the pixel cannot resolve becomes roughness
-      const n0 = texture(wv.out[0].textures[1], this.waveUv(W, 0)).toVar(), n1 = texture(wv.out[1].textures[1], this.waveUv(W, 1)).toVar(), n2 = texture(wv.out[2].textures[1], this.waveUv(W, 2)).toVar();
+      const { gust: g0, share: sh0 } = sea(P), gust = g0.toVar(), share = sh0.toVar(), layer = (i: 0 | 1) => { const d = this.waves2(wv.out[i].textures[1], W, i, share, (t) => t.xyz), a = d.a.toVar(), b = d.b.toVar(); return vec3(a.xy.add(d.turn(b.xy)), a.z.mul(share.x).add(b.z.mul(share.y))).toVar(); };
+      const n0 = layer(0), n1 = layer(1), n2 = texture(wv.out[2].textures[1], this.waveUv(W, 2)).toVar();
       const px = dist.mul(F.pixel).div(max(sqrt(max(V.y, 0.02)), 0.14)).toVar(), res = (l: number) => smoothstep(l * 1.6, l * 0.22, px).toVar(), r0 = res(30), r1 = res(4.6), r2 = res(0.5);
-      // slow patches of ruffled and slick water break up the repeat of the largest cascade
-      const big = texture(noise, W.mul(3 / 4096)).r.sub(0.5).mul(1.5).add(texture(noise, W.mul(vec2(11, 13)).div(4096)).g.sub(0.5)).toVar(), gust = saturate(big.mul(0.9).add(1)).mul(0.55).add(0.55).toVar();
       const sl = n0.xy.mul(g.x.mul(r0)).add(n1.xy.mul(g.y.mul(r1).mul(gust))).add(n2.xy.mul(g.z.mul(r2).mul(gust))).toVar();
       const m = wv.mss, var2 = m.element(0).mul(g.x.mul(g.x)).mul(r0.mul(r0).oneMinus()).add(m.element(1).mul(g.y.mul(g.y)).mul(gust.mul(gust)).mul(r1.mul(r1).oneMinus())).add(m.element(2).mul(g.z.mul(g.z)).mul(gust.mul(gust)).mul(r2.mul(r2).oneMinus())).add(0.00035).toVar();
       const n = normalize(vec3(sl.x.negate(), 1, sl.y.negate())).toVar();

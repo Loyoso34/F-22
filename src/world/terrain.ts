@@ -3,6 +3,7 @@ import { Fn, If, abs, dFdx, dFdy, dot, float, length, max, min, mix, normalize, 
 import type { N } from '../render/tsl';
 import { dataTexture, rawMaterial } from '../render/gpu';
 import type { Mirror } from '../render/mirror';
+import { foliage, retro } from '../render/lighting';
 import type { Lighting } from '../render/lighting';
 import type { Shadows } from '../render/shadows';
 import type { Atmosphere } from '../render/atmosphere/sky';
@@ -70,11 +71,11 @@ export class Terrain {
         const sky = light.env(normalize(R), float(0.12)); out.assign(mix(up, this.d.mirror ? this.d.mirror.reflect(P, normalize(R), float(0.03), sky, screenUV, dist) : sky, fr).add(Lc.mul(sh).mul(spec).mul(fr.add(0.02))));
       }).Else(() => {
         const wet = smoothstep(0.35, 0.02, dep).mul(sand).add(F.wet.mul(0.6)).add(smoothstep(0.3, 0.1, cityR).mul(town)).toVar(); alb.mulAssign(mix(float(1), float(0.55), wet.min(1).mul(step(0.3, cityR))));
-        const nl = saturate(dot(n, light.dir)), micro = saturate(dot(N0, light.dir).mul(3)), amb = light.skyDiffuse(n);
+        const nl = saturate(dot(n, light.dir)), nl0 = saturate(dot(N0, light.dir)).toVar(), nv0 = saturate(dot(N0, V)), lv = dot(light.dir, V).toVar(), micro = saturate(nl0.mul(3)), amb = light.skyDiffuse(n);
         // vegetation and soil scatter light back towards its source; leaves also let a little through
-        const back = pow(saturate(dot(V, light.dir)), 6).mul(0.35).mul(sand.oneMinus()), thru = wood.mul(0.10).mul(saturate(dot(V, light.dir).negate()));
+        const lawn = smoothstep(0.25, 0.5, alb.g.sub(alb.b).div(alb.g.add(1e-3))).mul(smoothstep(0.8, 0.95, alb.g.div(alb.r.add(1e-3)))), green = mix(sand.oneMinus().mul(rock.oneMinus()), lawn, town).toVar(), back = pow(saturate(lv), 6).mul(0.35).mul(sand.oneMinus()), low = mix(retro(lv, nl0, nv0), foliage(lv, nl0, nv0).mul(0.36), green);
         const L0 = L.mul(0.35).add(0.93), E = Lc.mul(sh);
-        out.assign(alb.mul(E.mul(nl.mul(micro).mul(back.add(1)).add(thru)).div(Math.PI).add(amb.mul(ao).mul(L0)).add(light.ground.mul(0.35).mul(N0.y.oneMinus()).mul(ao))));
+        out.assign(alb.mul(E.mul(nl.mul(micro).mul(back.add(1)).mul(green.mul(-0.17).add(0.87)).add(low)).div(Math.PI).add(amb.mul(ao).mul(L0)).add(light.ground.mul(0.35).mul(N0.y.oneMinus()).mul(ao))));
         out.addAssign(alb.mul(light.local(P, n))); const rR = reflect(V.negate(), n), gl = pow(saturate(dot(n, V)).oneMinus(), 5); out.addAssign(light.env(normalize(vec3(rR.x, max(rR.y, 0.02), rR.z)), float(0.45)).mul(gl.mul(0.5).add(0.025)).mul(wet.mul(0.8).add(gl.mul(0.04))).mul(ao)); out.addAssign(cityE);
       });
       return vec4(atm.aerial(out, dist, screenUV), 1);

@@ -114,7 +114,7 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
     const bi = S.biome.sample(x, z), moist = bi[0], tree = bi[1], red = bi[2], wet = bi[3], murk = bi[4];
     if (dep < 0) {
       const e = inl ? 0 : ex.at(x, z); maps[t * 4 + 3] = e * 255 + 0.5;
-      seabed(x, z, -dep, inl ? Math.max(0.55, murk) : murk * smooth(70, 18, -dep), cell, t); mat[t] = inl ? 0 : shore.on ? Math.sqrt(clamp(shore.at(x, z) / SURF, 0, 1)) : 1;
+      seabed(x, z, -dep, inl ? Math.max(0.55, murk) : murk * smooth(70, 18, -dep), e, cell, t); mat[t] = inl ? 0 : shore.on ? Math.sqrt(clamp(shore.at(x, z) / SURF, 0, 1)) : 1;
     } else { maps[t * 4 + 3] = ao * 255 + 0.5; ground(x, z, h, inl ? h - wl : h, slope, moist, tree, red, wet, BK[k], cell, S.metro.inside(x, z), inl ? 0 : ex.at(x, z), t, far); }
   }
   painter?.paint(x0 - BORDER * cell, z0 - BORDER * cell, cell, n, rgb, mat, hc);
@@ -125,13 +125,14 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
 /** Share of woodland: used for the ground colour here and for planting trees. */
 export const woodland = (tree: number, river: number, h: number, slope: number, big: number, mid: number, fine: number) => smooth(0.46, 0.62, sat(tree + river * 0.5) * smooth(2350, 1950, h + big * 260) * smooth(1.15, 0.7, slope) * 0.86 + mid * 0.34 + big * 0.12 + fine * 0.05);
 
-function seabed(x: number, z: number, d: number, murk: number, cell: number, t: number) {
+function seabed(x: number, z: number, d: number, murk: number, open: number, cell: number, t: number) {
   // sand, seagrass and reef, then the light that survives the way down and back
-  const p = cell < 60 ? fbm2(x / 310, z / 310, cell < 10 ? 5 : 3, 91) : fbm2(x / 2600, z / 2600, 2, 92) * 0.6, f = cell < 12 ? noise2(x / 17, z / 17, 95) : 0;
-  const grass = smooth(0.02, 0.34, p + f * 0.12) * smooth(0.8, 2.2, d) * smooth(26, 9, d) * (0.45 + 0.4 * murk), reef = smooth(0.26, 0.5, fbm2(x / 520, z / 520, cell < 30 ? 4 : 2, 97)) * smooth(2.5, 5, d) * smooth(30, 14, d) * (1 - murk);
+  const wx = cell < 60 ? 70 * noise2(x / 140, z / 140, 93) : 0, p = cell < 60 ? fbm2((x + wx) / 330, (z - wx) / 210, cell < 10 ? 5 : 4, 91) : fbm2(x / 2600, z / 2600, 2, 92) * 0.6, f = cell < 14 ? noise2(x / 23, z / 23, 95) : 0, hole = cell < 30 ? smooth(0.10, 0.42, noise2(x / 58, z / 47, 96) + 0.35 * f) : 0.15;
+  // meadows with ragged edges and sandy blow-outs; too little light reaches the floor of the deeper channels
+  const grass = smooth(0.04, 0.30, p + f * 0.16) * (1 - 0.8 * hole) * smooth(0.8, 2.2, d) * smooth(13, 6, d) * (0.42 + 0.4 * murk), reef = smooth(0.22, 0.46, fbm2((x - wx) / 480, (z + wx) / 480, cell < 30 ? 5 : 2, 97) + f * 0.14) * smooth(0.3, 0.6, open) * smooth(2.5, 5, d) * smooth(30, 14, d) * (1 - murk);
   const s = 0.86 + 0.16 * p + 0.10 * f;
   for (let c = 0; c < 3; c++) {
-    let b = lerp(CORAL_SAND[c], ALB.sand[c], Math.max(murk, 0.25)) * (0.92 - 0.35 * murk) * s; b = lerp(b, [0.030, 0.042, 0.018][c], grass * 0.88); b = lerp(b, [0.075, 0.062, 0.040][c], reef * 0.7);
+    let b = lerp(CORAL_SAND[c], ALB.sand[c], Math.max(murk, 0.25)) * (0.92 - 0.35 * murk) * s; b = lerp(b, [0.030, 0.042, 0.018][c], grass * 0.88); b = lerp(b, [0.066, 0.074, 0.040][c], reef * (0.62 + 0.3 * f));
     const k = lerp(K0[c], K1[c], murk * murk), e = Math.exp(-k * (1.9 * d + 0.55));
     rgb[t * 3 + c] = b * e + lerp(DEEP[c], SILT[c], smooth(0.25, 0.95, murk)) * (1 - e);
   }

@@ -105,7 +105,8 @@ export class Aircraft {
     }
     qfromEuler(this.q, o.heading, gam + a, o.bank ?? 0);
     this.vel[0] = Math.sin(o.heading) * Math.cos(gam) * speed; this.vel[1] = Math.sin(gam) * speed; this.vel[2] = -Math.cos(o.heading) * Math.cos(gam) * speed;
-    this.alpha = a; this.V = speed; this.nz = 1; this.nx = this.ny = 0;
+    const still = unrotate(_b, this.q, this.vel); this.sense(-still[2], still[0], -still[1]);
+    this.nz = 1; this.nx = this.ny = 0;
     const th = o.throttle ?? (flying ? this.trimThrottle(speed, a) : 0);
     this.thr[0] = this.thr[1] = th;
     for (const e of this.eng) { if (running) e.setRunning(th); else e.setOff(this.air.T); }
@@ -130,6 +131,25 @@ export class Aircraft {
     return t > THR.MIL && t < THR.AB + 0.01 ? THR.MIL : t;
   }
 
+  /** Air data and attitude readings from the velocity through the air in body axes: forward, right, down. */
+  private sense(ub: number, vb: number, wb: number) {
+    const { vel } = this, V = Math.sqrt(ub * ub + vb * vb + wb * wb);
+    this.V = this.tas = V;
+    this.alpha = V > 1.5 ? Math.atan2(wb, ub) : 0;
+    this.beta = V > 1.5 ? Math.asin(clamp(vb / V, -1, 1)) : 0;
+    this.mach = V / this.air.a;
+    this.qbar = 0.5 * this.air.rho * V * V;
+    this.cas = casFromQc(impactPressure(Math.max(0, ub / this.air.a), this.air.p));
+    const e = eulerOf(this.q);
+    this.theta = e.pitch; this.phi = e.roll; this.psi = e.heading;
+    this.groundSpeed = Math.hypot(vel[0], vel[2]);
+    this.vs = vel[1];
+    this.gamma = Math.atan2(vel[1], this.groundSpeed);
+    this.track = Math.atan2(vel[0], -vel[2]);
+  }
+  /** Height above ground without advancing time. */
+  measureGround(world: SimWorld) { const g = world.ground(this.pos[0], this.pos[2], this.hit, this.pos[1]); this.groundH = g.h; this.agl = this.pos[1] - g.h; this.below = g.surf; }
+
   /** Advance one fixed time step. */
   step(dt: number, u: PilotInput, world: SimWorld, wind: Wind) {
     if (this.crashed) return;
@@ -140,27 +160,14 @@ export class Aircraft {
     const cgz = lerp(0.05, -0.04, this.fuel / F22.fuelMax);              // fuel burn moves the CG slightly aft
 
     // ------------------------------------------------------------------ air data
-    const g = world.ground(pos[0], pos[2], this.hit, pos[1]);
-    this.groundH = g.h; this.agl = pos[1] - g.h; this.below = g.surf;
+    this.measureGround(world);
     isa(pos[1], this.air, this.tempOffset);
     wind.step(dt, pos[1], this.agl, this.V, this.cloudiness);
     const rel = _a; rel[0] = vel[0] - wind.mean[0]; rel[1] = vel[1] - wind.mean[1]; rel[2] = vel[2] - wind.mean[2];
     const m = unrotate(_b, q, rel);
     const calm = sat(this.V / 25);
     const ub = -m[2] - wind.turb[0] * calm, vb = m[0] - wind.turb[1] * calm, wb = -m[1] - wind.turb[2] * calm;
-    const V = Math.sqrt(ub * ub + vb * vb + wb * wb);
-    this.V = this.tas = V;
-    this.alpha = V > 1.5 ? Math.atan2(wb, ub) : 0;
-    this.beta = V > 1.5 ? Math.asin(clamp(vb / V, -1, 1)) : 0;
-    this.mach = V / this.air.a;
-    this.qbar = 0.5 * this.air.rho * V * V;
-    this.cas = casFromQc(impactPressure(Math.max(0, ub / this.air.a), this.air.p));
-    const e = eulerOf(q);
-    this.theta = e.pitch; this.phi = e.roll; this.psi = e.heading;
-    this.groundSpeed = Math.hypot(vel[0], vel[2]);
-    this.vs = vel[1];
-    this.gamma = Math.atan2(vel[1], this.groundSpeed);
-    this.track = Math.atan2(vel[0], -vel[2]);
+    this.sense(ub, vb, wb); const V = this.V;
 
     // ------------------------------------------------------------------ systems, engines, fuel
     const [EL, ER] = this.eng;

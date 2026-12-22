@@ -25,7 +25,7 @@ export class Trails {
     const vertex = Fn(() => {
       const q = attribute('position', 'vec3'), i = q.x.toInt().toVar(), a = at(i, int(0)).toVar(), b = at(i, int(1)).toVar(), p = pos(i).toVar(), p0 = pos(max(i.sub(1), 0)).toVar(), p1 = pos(min(i.add(1), W - 1)).toVar(), age = max(this.now.sub(a.w), 0).toVar(), wide = float(s.w0).add(age.sqrt().mul(s.grow)).toVar();
       const T = p1.sub(p0).toVar(), V = p.sub(F.camPos).toVar(), side = cross(T, V).toVar(), L = length(side).toVar(), dist = length(V).toVar(), vis = max(wide, dist.mul(F.pixel).mul(0.8)).toVar(); side.assign(side.div(max(L, 1e-4)));
-      const P = p.add(side.mul(q.y.mul(vis)).mul(step(1e-3, L))).toVar(); vP.assign(P); const fade = smoothstep(0, s.onset, age).mul(smoothstep(1, 0.45, age.div(max(b.y, 0.05)))).mul(b.x);
+      const P = p.add(side.mul(q.y.mul(vis)).mul(step(1e-3, L))).toVar(); vP.assign(P); const fade = smoothstep(s.onset * 0.4, s.onset * 1.3, age).mul(smoothstep(1, 0.45, age.div(max(b.y, 0.05)))).mul(b.x);
       // seen along its length a trail is much deeper than across
       const along = min(float(1).div(max(L.div(max(length(T).mul(dist), 1e-3)), 0.12)), 6); vQ.assign(vec4(q.y, b.z, fade.mul(wide.div(vis)).mul(along).mul(float(s.w0).div(wide).pow(0.62)), wide));
       const c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(curve(P), 1))).toVar(); return vec4(c.xyz, mix(c.w, float(-1), step(b.x, 0).mul(step(fade, 0))));

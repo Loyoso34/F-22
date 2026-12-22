@@ -6,7 +6,7 @@ import { TOWNS } from '../world/design';
 import type { Rdt } from '../core/rdt';
 import { smooth } from '../core/math';
 
-export const K = { NONE: 0, SUBURB: 1, VERGE: 2, PARK: 3, GOLF: 4, CAMPUS: 5, VILLAGE: 6, RESORT: 7, MIXED: 8, MIDTOWN: 9, CORE: 10, FINANCE: 11, BEACH: 12, DECO: 13, STRIP: 14, INDUSTRIAL: 15, DESERT: 16, FARM: 17, BAYSIDE: 18 } as const;
+export const K = { NONE: 0, SUBURB: 1, VERGE: 2, PARK: 3, GOLF: 4, CAMPUS: 5, VILLAGE: 6, RESORT: 7, MIXED: 8, MIDTOWN: 9, CORE: 10, FINANCE: 11, BEACH: 12, DECO: 13, STRIP: 14, INDUSTRIAL: 15, DESERT: 16, FARM: 17, BAYSIDE: 18, PORT: 19 } as const;
 export const FLAG = { N: 1, S: 2, W: 4, E: 8, WATER: 16 } as const;
 
 export interface Grid {

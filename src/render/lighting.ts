@@ -3,6 +3,7 @@ import { Fn, acos, atan, clamp, dot, exp, float, max, min, mix, normalize, pow, 
 import type { N } from './tsl';
 import { Pass, makeTarget } from './gpu';
 import type { Atmosphere } from './atmosphere/sky';
+import { TOWN_COLOR } from './atmosphere/towns';
 import type { RGB } from './atmosphere/model';
 
 /** Per-frame values shared by every material. Positions are relative to the floating origin, in metres. */
@@ -22,6 +23,10 @@ export class FrameUniforms {
 
 const ENV_W = 256, ENV_H = 128;
 
+/** What a rough matt surface sends back towards the light beyond the cosine law (Oren-Nayar, slope spread 0.35 rad). `lv` is the cosine between light and view. */
+export const retro = (lv: N, nl: N, nv: N): N => max(lv.sub(nl.mul(nv)), 0).mul(nl).div(max(max(nl, nv), 1e-3)).mul(0.26);
+/** Light scattered by a layer of blades and leaves (Lommel-Seeliger): it stays bright under a low sun, where flat ground would go dark. */
+export const foliage = (lv: N, nl: N, nv: N): N => nl.mul(2).div(nl.add(nv).add(0.02)).mul(pow(saturate(lv), 10).add(pow(saturate(lv.negate()), 3).mul(0.4)).add(1));
 /** Sun or moon, sky light as spherical harmonics, and a small prefiltered environment panorama. */
 export class Lighting {
   readonly dir = uniform(new THREE.Vector3(0, 1, 0));
@@ -53,7 +58,7 @@ export class Lighting {
       const q = uv(), ph = q.x.sub(0.5).mul(Math.PI * 2), th = q.y.mul(Math.PI);
       const d = vec3(sin(th).mul(sin(ph)), cos(th), sin(th).mul(cos(ph)).negate()).toVar();
       const h = this.atm.horizonMu(max(this.atm.camH, 0.002));
-      let sky: N = this.atm.radiance(d);
+      let sky: N = this.atm.radiance(d).add(this.atm.townSky(d));
       if (this.envClouds) sky = this.envClouds(d, sky);
       const dist = this.atm.camH.div(max(d.y.negate(), 1e-3)), hz = this.atm.radiance(normalize(vec3(d.x, h.add(0.004), d.z)));
       const g = mix(hz, this.ground, exp(dist.div(-22)));
@@ -93,7 +98,9 @@ export class Lighting {
     const F = f0.add(f0.oneMinus().mul(pow(vh.oneMinus(), 5)));
     const E = s.light.mul(s.shadow).mul(nl).toVar();
     const spec = min(D.mul(vis), 260).mul(F);
-    let out = E.mul(diff.div(Math.PI).mul(F.oneMinus()).add(spec));
+    // rough surfaces throw light back towards its source (Oren-Nayar): walls and pavements stay bright under a low sun
+    const matt = smoothstep(0.6, 0.95, rough), lit = nl.mul(matt.mul(-0.13).add(1)).add(retro(dot(this.dir, V), nl, nv).mul(matt));
+    let out = s.light.mul(s.shadow).mul(diff.div(Math.PI)).mul(lit).mul(F.oneMinus()).add(E.mul(spec));
     // ambient diffuse
     const amb = this.skyDiffuse(n);
     out = out.add(diff.mul(s.bounce ? amb.add(s.bounce) : amb).mul(ao));
@@ -120,7 +127,7 @@ export class Lighting {
   // ---------------------------------------------------------------- CPU side
   private readonly dirs = fibonacci(48);
   /** Recompute sky irradiance from the atmosphere model. Amortised by the caller. */
-  updateAmbient(hKm: number, sun: THREE.Vector3, sunE: THREE.Color, moon: THREE.Vector3, moonE: THREE.Color, floor: number, groundAlbedo: RGB, overcast: number) {
+  updateAmbient(hKm: number, sun: THREE.Vector3, sunE: THREE.Color, moon: THREE.Vector3, moonE: THREE.Color, floor: number, groundAlbedo: RGB, overcast: number, town = 0) {
     const m = this.atm.model, c = Array.from({ length: 9 }, () => [0, 0, 0]), o: RGB = [0, 0, 0], T: RGB = [0, 0, 0];
     const n = this.dirs.length, w = (4 * Math.PI) / n;
     // light falling on the ground, for bounce
@@ -139,7 +146,7 @@ export class Lighting {
       L.push(l);
     }
     const sunK = Math.max(0, sun.y) * (1 - 0.85 * overcast);
-    const gr = [0, 1, 2].map((k) => (groundAlbedo[k] / Math.PI) * (up[k] + T[k] * [sunE.r, sunE.g, sunE.b][k] * sunK));
+    const gr = [0, 1, 2].map((k) => (groundAlbedo[k] / Math.PI) * (up[k] + T[k] * [sunE.r, sunE.g, sunE.b][k] * sunK) + town * TOWN_COLOR[k]);
     this.ground.value.setRGB(gr[0], gr[1], gr[2]);
     this.dirs.forEach((d, i) => {
       const l = d.y > -0.02 ? L[i] : gr;

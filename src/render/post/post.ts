@@ -73,8 +73,9 @@ export class Post {
         const l = dot(met.sample(vec2(x, y)).level(0).rgb, LUMA), c = vec2(x, y).sub(vec2(0.5, 0.55)).mul(vec2(1.5, 1.7)), k = exp(dot(c, c).mul(-2.2)).add(0.12);
         sum.addAssign(log(max(min(l, 30), 1e-4)).mul(k)); wt.addAssign(k);
       });
-      // scenes much brighter than usual (cloud tops, snow) keep part of the surplus, or white would come out grey
-      const avg = exp(sum.div(wt)).toVar(), target = clamp(this.key.div(avg).mul(pow(max(avg.div(0.24), 1), 0.42)), this.limits.x, this.limits.y), prev = this.expPrev.sample(vec2(0.5)).level(0).r;
+      // Bright scenes (cloud tops, snow) keep part of the surplus, or white would come out grey. Dark ones (open sea) stay
+      // darker, as with a photographer who knows how strong the light is, or a grey aircraft would come out white.
+      const avg = exp(sum.div(wt)).toVar(), gain = this.key.div(avg).mul(pow(max(avg.div(0.24), 1), 0.42)).toVar(), target = clamp(min(gain, pow(gain.div(1.4), 0.5).mul(1.4)), this.limits.x, this.limits.y), prev = this.expPrev.sample(vec2(0.5)).level(0).r;
       // how much of the sun's disc is in view: bright samples in a small spiral around it
       const seen = float(0).toVar(); for (let k = 0; k < 14; k++) { const a = k * 2.399963, r = Math.sqrt((k + 0.5) / 14) * 0.85; seen.addAssign(step(45, dot(this.src.sample(this.sunUv.xy.add(this.sunR.mul(vec2(Math.cos(a) * r, Math.sin(a) * r)))).level(0).rgb, LUMA))); }
       const vis = seen.div(14).mul(this.sunUv.z), was = this.expPrev.sample(vec2(0.5)).level(0).g;

@@ -44,7 +44,7 @@ export class AircraftVisual {
   readonly rel = uniform(new THREE.Vector3());               // aircraft CG relative to the camera
   readonly rot = uniform(new THREE.Matrix3());
   readonly altitude = uniform(0);
-  readonly heat = uniform(new THREE.Vector4(0, 0, 0, 0));              // nozzle glow L/R, afterburner L/R
+  readonly heat = uniform(new THREE.Vector4(0, 0, 0, 0));              // glow of hot metal L/R, afterburner L/R
   readonly formation = uniform(0); readonly landing = uniform(0);
   readonly panelLight = uniform(0); readonly flood = uniform(0); readonly displayGain = uniform(1);
   readonly inCloud = uniform(new THREE.Vector4(0, 0, 0, 0));           // rgb fog radiance, a extinction per metre
@@ -146,8 +146,8 @@ export class AircraftVisual {
       const temper = mix(vec3(0.30, 0.285, 0.265), vec3(0.21, 0.165, 0.135), smoothstep(0.1, 0.8, nz.add(nTex.g.sub(0.5).mul(0.5)))).mul(nFine.r.mul(0.4).add(0.75));
       alb.assign(mix(alb, temper, isNoz));
       alb.mulAssign(seam.mul(0.86).oneMinus()); alb.mulAssign(lip.mul(0.10).oneMinus());
-      metal.assign(mix(metal, mix(float(0.46), float(0.2), mk.b), isSkin).mul(seam.oneMinus()));
-      rough.assign(mix(rough, float(0.37).add(mk.b.mul(0.20)).add(nTex.g.sub(0.5).mul(0.16)).add(mark.mul(0.14)), isSkin));
+      metal.assign(mix(metal, metal.mul(mk.b.mul(-0.55).add(1)), isSkin).mul(seam.oneMinus()));
+      rough.assign(rough.add(mk.b.mul(0.20).add(nTex.g.sub(0.5).mul(0.16)).add(mark.mul(0.14)).mul(isSkin)));
       rough.assign(mix(rough, float(1), seam.mul(0.5)));
       rough.assign(mix(rough, float(0.24), this.wetness.mul(painted).mul(0.7)));
       // gentle oil-canning keeps long reflections from looking machined
@@ -157,7 +157,7 @@ export class AircraftVisual {
       // --- heated metal inside the exhaust
       const isHot = step(abs(kind.sub(KIND.HOT)), 0.5), side = step(0, v.raw.x);
       const hq = mix(this.heat.x, this.heat.y, side), ab = mix(this.heat.z, this.heat.w, side), depthIn = saturate(float(6.4).sub(v.raw.z).div(2.4));
-      emis.addAssign(vec3(1.0, 0.20, 0.035).mul(hq.mul(hq).mul(0.5)).mul(depthIn).add(vec3(1.0, 0.55, 0.32).mul(ab.mul(2.4)).mul(mix(0.35, 1, depthIn))).mul(isHot));
+      emis.addAssign(vec3(1.0, 0.19, 0.015).mul(hq).mul(depthIn.mul(depthIn)).add(vec3(1.0, 0.47, 0.17).mul(ab.mul(1.5)).mul(depthIn.mul(0.8).add(0.2)).mul(nTex.r.mul(0.9).add(0.55))).mul(isHot));
       // --- lights
       const g = this.glow.element(int(v.pid.add(0.5)));
       emis.addAssign(vec3(0.33, 1.0, 0.42).mul(this.formation).mul(step(abs(kind.sub(KIND.FORM)), 0.5)));
@@ -182,7 +182,7 @@ export class AircraftVisual {
   readonly spill = uniform(new THREE.Color());
   private plumeSpill(v: ReturnType<AircraftVisual['vertex']>, n: N, alb: N) {
     const src = vec3(0, 0.05, 8.2), d = src.sub(v.local), q = dot(d, d);
-    return alb.mul(this.spill).mul(saturate(dot(this.rot.mul(normalize(d)), n).mul(0.8).add(0.2))).div(q.add(1.5));
+    return alb.mul(this.spill).mul(saturate(dot(this.rot.mul(normalize(d)), n).mul(0.92).add(0.08))).div(q.add(1.5).mul(Math.PI));
   }
 
   // ---------------------------------------------------------------- cockpit interior, displays and pilot

@@ -10,6 +10,8 @@ const CW = 36, CH = 48, BASE = 39, EM = 40, ADV = 26, RANGE = 5;
 /** Height of a capital letter relative to the em square. */
 export const CAP = 0.735;
 export const CHAR_W = ADV / EM / CAP;
+/** Share of a full character cell: points and commas sit close to their digits. */
+const wide = (c: number) => (c === 46 || c === 44 ? 0.68 : c === 58 ? 0.75 : 1);
 
 /**
  * Vector graphics for flight displays: anti-aliased strokes and distance-field text in one instanced draw.
@@ -49,8 +51,8 @@ export class VectorBatch {
   tri(x: number, y: number, s: number, dir: 0 | 1 | 2 | 3) { const d = [[0, 1], [1, 0], [0, -1], [-1, 0]][dir]; this.put(x, y, x - d[0] * s, y - d[1] * s, s * 0.6, 3, 0); return this; }
   /** `h` is the height of capitals; align -1 left, 0 centre, 1 right; y is the vertical middle of the capitals */
   text(s: string, x: number, y: number, h: number, align = 0) {
-    const em = h / CAP, adv = (ADV / EM) * em; let px = x - ((align + 1) / 2) * adv * s.length; const by = y - h / 2;
-    for (let i = 0; i < s.length; i++, px += adv) { const c = s.charCodeAt(i); if (c === 32) continue; const g = c === 0xb0 ? 95 : c >= 32 && c < 127 ? c - 32 : 31; const x0 = px - ((CW - ADV) / 2 / EM) * em; this.put(x0, by, x0 + (CW / EM) * em, by, (CH / EM) * em, 1, g); }
+    const em = h / CAP, adv = (ADV / EM) * em; let n = 0; for (let i = 0; i < s.length; i++) n += wide(s.charCodeAt(i)); let px = x - ((align + 1) / 2) * adv * n; const by = y - h / 2;
+    for (let i = 0; i < s.length; i++) { const c = s.charCodeAt(i), w = wide(c) * adv; px += w; if (c === 32) continue; const g = c === 0xb0 ? 95 : c >= 32 && c < 127 ? c - 32 : 31; const x0 = px - (w + adv) / 2 - ((CW - ADV) / 2 / EM) * em; this.put(x0, by, x0 + (CW / EM) * em, by, (CH / EM) * em, 1, g); }
     return this;
   }
 }

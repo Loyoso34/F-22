@@ -8,9 +8,9 @@ import type { SurfaceDeps } from '../world/terrain';
 import { MAT, PALETTE } from './mesh';
 import type { MeshData } from './mesh';
 import { LAYER } from '../render/shadows';
+import { NIT } from '../render/units';
 
-/** Radiance units per candela per square metre, before exposure. */
-export const NIT = 2.0e-4;
+export { NIT };
 
 // ---------------------------------------------------------------- filtered patterns
 /** Coverage of a periodic stripe: x in periods, duty w, filter width f. Exact box filter, so distant patterns fade to their mean. */
@@ -88,11 +88,11 @@ export class StructureKit {
       const alb = col.toVar(), rough = float(0.85).toVar(), metal = float(0).toVar(), f0 = float(0.04).toVar(), glass = float(0).toVar(), emit = vec3(0).toVar(), indoor = vec3(0).toVar(), ao = vN.w.toVar(), tint = vec3(0.03, 0.035, 0.04).toVar();
       const night = F.night, up = step(0.6, n.y);
       /** lit window: which cell, how likely */
-      const window = (cell: N, share: N, cover: N, wide: N, high: N) => {
+      const window = (cell: N, share: N, cover: N, wide: N, high: N, work: number | N = 0) => {
         // too small to resolve: the average of a group of rooms, so distant towers glow unevenly instead of flickering
         const far = smoothstep(0.35, 1.1, max(fu.div(wide), fv.div(high))).toVar(), group = hash21(floor(cell.div(vec2(3, 2))).add(seed.mul(419))).toVar();
-        const h = hash21(cell.add(seed.mul(631))).toVar(), h2 = hash21(cell.yx.add(seed.mul(97)).add(17)).toVar(), on = step(h, share), warm = mix(vec3(1.0, 0.60, 0.27), mix(vec3(1.0, 0.80, 0.54), vec3(0.80, 0.92, 1.0), step(0.85, h2)), step(0.35, h2));
-        const one = warm.mul(on.mul(h2.mul(h2).mul(h2).mul(2.0).add(0.16))), many = mix(vec3(1.0, 0.70, 0.40), vec3(1.0, 0.82, 0.60), group).mul(share.mul(0.66).mul(group.mul(group).mul(2.1).add(0.3))); emit.addAssign(mix(one, many, far).mul(cover.mul(30)));
+        const h = hash21(cell.add(seed.mul(631))).toVar(), h2 = hash21(cell.yx.add(seed.mul(97)).add(17)).toVar(), on = step(h, share), h3 = fract(h2.mul(37.7)).toVar(), warm = mix(mix(vec3(1.0, 0.60, 0.27), mix(vec3(1.0, 0.76, 0.47), mix(vec3(1.0, 0.92, 0.79), vec3(0.80, 0.92, 1.0), step(0.92, h3)), step(0.68, h3)), step(0.34, h3)), mix(vec3(1.0, 0.76, 0.48), mix(vec3(1.0, 0.94, 0.84), vec3(0.80, 0.92, 1.0), step(0.74, h3)), step(0.18, h3)), work);
+        const one = warm.mul(on.mul(h2.mul(h2).mul(h2).mul(2.0).add(0.16))), many = mix(mix(vec3(1.0, 0.68, 0.37), vec3(1.0, 0.86, 0.66), group), mix(vec3(1.0, 0.88, 0.72), vec3(0.90, 0.96, 1.0), group), work).mul(share.mul(0.66).mul(group.mul(group).mul(2.1).add(0.3))); emit.addAssign(mix(one, many, far).mul(cover.mul(30)));
       };
       If(is(MAT.CURTAIN), () => {
         // curtain wall: glass panels, opaque band at each floor slab, fine mullions
@@ -101,7 +101,7 @@ export class StructureKit {
         glass.assign(mul.oneMinus().mul(mix(float(1), float(0.82), span))); tint.assign(col.mul(mix(float(0.55), float(1.0), span)).mul(j.sub(0.5).mul(0.5).mul(near).add(1)));
         const tang = normalize(cross(vec3(0, 1, 0), n)); n.assign(normalize(n.add(tang.mul(j.sub(0.5).mul(0.020))).add(vec3(0, hash21(cell.yx).sub(0.5).mul(0.016), 0))));
         alb.assign(mix(vec3(0.34, 0.35, 0.36), vec3(0.08), step(0.5, seed))); rough.assign(0.35); metal.assign(0.6);
-        const share = select(ext.greaterThan(0.5), ext.div(255), this.litShare.mul(hash21(vec2(floor(y), seed.mul(91))).mul(1.7).add(0.15))); window(vec2(floor(x.div(2)), floor(y)), share, mul.oneMinus().mul(span.oneMinus()).mul(0.8), float(mw * 2), float(fh));
+        const share = select(ext.greaterThan(0.5), ext.div(255), this.litShare.mul(hash21(vec2(floor(y), seed.mul(91))).mul(1.7).add(0.15))); window(vec2(floor(x.div(2)), floor(y)), share, mul.oneMinus().mul(span.oneMinus()).mul(0.8), float(mw * 2), float(fh), 1);
       }).ElseIf(is(MAT.BALCONY), () => {
         // apartment tower: white slab edges, glass balustrades, recessed glazing
         const fh = 3.2, bay = 7.2, y = v.div(fh).toVar(), x = u.div(bay).toVar(), slab = stripe(y, float(0.09), fv.div(fh)).toVar(), rail = stripe(y.sub(0.09), float(0.30), fv.div(fh)).toVar(), wall = stripe(x, float(0.07), fu.div(bay)).toVar(), pier = stripe(x.sub(0.42), float(0.16), fu.div(bay)).toVar();
@@ -112,7 +112,7 @@ export class StructureKit {
         const st = step(MAT.STUCCO - 0.5, M), fh = mix(float(3.7), float(3.15), st), bay = mix(float(3.0), float(3.4), st), y = v.div(fh).toVar(), x = u.div(bay).toVar(), a = fu.div(bay), b = fv.div(fh);
         const win = stripe(x.sub(0.2), mix(float(0.62), float(0.46), st), a).mul(stripe(y.sub(0.27), mix(float(0.55), float(0.44), st), b)).toVar(), frame = stripe(x.sub(0.17), mix(float(0.68), float(0.52), st), a).mul(stripe(y.sub(0.235), mix(float(0.62), float(0.51), st), b)).sub(win).toVar();
         glass.assign(win.mul(stripe(x.sub(0.505), float(0.02), a).oneMinus())); alb.assign(mix(col, col.mul(0.55), frame.mul(0.8))); alb.mulAssign(stripe(y, float(0.05), b).mul(st).mul(-0.22).add(1)); tint.assign(vec3(0.035, 0.042, 0.048));
-        window(vec2(floor(x), floor(y)), this.litShare.mul(mix(float(0.8), float(1.2), st)), win.mul(0.8), bay, fh);
+        window(vec2(floor(x), floor(y)), this.litShare.mul(mix(float(0.8), float(1.2), st)), win.mul(0.8), bay, fh, st.oneMinus());
       }).ElseIf(is(MAT.HOUSE), () => {
         // walls of houses: a few windows per facade, a door, darker base
         const fh = 3.1, bay = 4.2, y = v.div(fh).toVar(), x = u.div(bay).toVar(), a = fu.div(bay), b = fv.div(fh), cell = vec2(floor(x), floor(y)), h = hash21(cell.add(seed.mul(53))).toVar();
@@ -164,7 +164,7 @@ export class StructureKit {
         const inside = tint.mul(light.skyDiffuse(n).mul(ao).add(Lc.mul(sh).mul(saturate(dot(n, light.dir))).mul(0.22))); base.assign(mix(base, mix(inside, env.mul(mix(vec3(1), tint.mul(5).clamp(0, 1.4), 0.45)), fr).add(Lc.mul(sh).mul(sp)), glass));
       });
       // street-level lighting: strong near the ground, fading up the walls
-      const lux = mix(exp(v.max(0).mul(-0.11)).mul(11), float(14), step(9.5, M)).mul(select(M.equal(MAT.ROAD).or(M.equal(MAT.SLAB)), float(1.2), float(1)));
+      const lux = select(M.equal(MAT.SLAB), hash21(vec2(seed, 3.7)).mul(7).add(2), mix(mix(exp(v.max(0).mul(-0.11)).mul(11), float(0.8), up), float(14), step(9.5, M)).mul(select(M.equal(MAT.ROAD), float(1.2), float(1))));
       emit.addAssign(alb.mul(vec3(1.0, 0.72, 0.44)).mul(lux).mul(this.streetGlow).mul(glass.oneMinus()).div(Math.PI));
       base.addAssign(alb.mul(light.local(P, n)).mul(glass.oneMinus())); base.addAssign(emit.mul(night).add(indoor).mul(F.pre.mul(NIT)));
       return vec4(atm.aerial(base, dist, screenUV), 1);

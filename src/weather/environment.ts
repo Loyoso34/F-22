@@ -19,11 +19,11 @@ export interface Weather {
 }
 export const WEATHER: Record<WeatherId, Weather> = {
   clear: { cover: 0.0, base: 1400, top: 2300, density: 1, cirrus: 0.18, mie: 6, fog: 0, fogH: 0.12, wind: 3.5, from: 95, turb: 0.10, gust: 0.05, rain: 0, wet: 0, swell: 0.9, dT: 8, humid: 0.60 },
-  fair: { cover: 0.34, base: 1150, top: 2700, density: 1, cirrus: 0.30, mie: 7, fog: 0, fogH: 0.12, wind: 5.5, from: 105, turb: 0.20, gust: 0.12, rain: 0, wet: 0, swell: 1.2, dT: 8, humid: 0.72 },
-  broken: { cover: 0.60, base: 1000, top: 3600, density: 1.15, cirrus: 0.45, mie: 8, fog: 0.002, fogH: 0.4, wind: 8, from: 130, turb: 0.38, gust: 0.28, rain: 0, wet: 0, swell: 1.8, dT: 5, humid: 0.82 },
-  overcast: { cover: 0.93, base: 850, top: 2500, density: 1.3, cirrus: 0.6, mie: 11, fog: 0.012, fogH: 0.5, wind: 7, from: 160, turb: 0.30, gust: 0.2, rain: 0, wet: 0.15, swell: 1.7, dT: 0, humid: 0.90 },
-  rain: { cover: 0.98, base: 520, top: 4200, density: 1.7, cirrus: 0.7, mie: 14, fog: 0.07, fogH: 0.7, wind: 11, from: 175, turb: 0.62, gust: 0.55, rain: 1, wet: 1, swell: 2.6, dT: -3, humid: 0.98 },
-  haze: { cover: 0.12, base: 1500, top: 2300, density: 0.8, cirrus: 0.25, mie: 26, fog: 0.05, fogH: 0.35, wind: 2, from: 240, turb: 0.06, gust: 0, rain: 0, wet: 0, swell: 0.6, dT: 11, humid: 0.86 },
+  fair: { cover: 0.27, base: 1150, top: 2700, density: 1, cirrus: 0.30, mie: 7, fog: 0, fogH: 0.12, wind: 5.5, from: 105, turb: 0.20, gust: 0.12, rain: 0, wet: 0, swell: 1.2, dT: 8, humid: 0.72 },
+  broken: { cover: 0.55, base: 1000, top: 3600, density: 1.15, cirrus: 0.45, mie: 8, fog: 0.002, fogH: 0.4, wind: 8, from: 130, turb: 0.38, gust: 0.28, rain: 0, wet: 0, swell: 1.8, dT: 5, humid: 0.82 },
+  overcast: { cover: 0.86, base: 850, top: 2500, density: 1.3, cirrus: 0.6, mie: 11, fog: 0.012, fogH: 0.5, wind: 7, from: 160, turb: 0.30, gust: 0.2, rain: 0, wet: 0.15, swell: 1.7, dT: 0, humid: 0.90 },
+  rain: { cover: 0.92, base: 520, top: 4200, density: 1.7, cirrus: 0.7, mie: 14, fog: 0.07, fogH: 0.7, wind: 11, from: 175, turb: 0.62, gust: 0.55, rain: 1, wet: 1, swell: 2.6, dT: -3, humid: 0.98 },
+  haze: { cover: 0.06, base: 1500, top: 2300, density: 0.8, cirrus: 0.25, mie: 26, fog: 0.05, fogH: 0.35, wind: 2, from: 240, turb: 0.06, gust: 0, rain: 0, wet: 0, swell: 0.6, dT: 11, humid: 0.86 },
 };
 const now0 = (e: Environment) => e.now.wet;
 const LAT = 25.8 * DEG, DECL = -20 * DEG;

@@ -14,11 +14,12 @@ import { Poly, WorldShape } from '../../src/world/shape';
 const root = process.argv[2], f: Record<string, Uint8Array> = {}; for (const n of WORLD_FILES) if (n !== 'blocks.rdt') f[n] = new Uint8Array(readFileSync(root + '/public/assets/world/' + n));
 const S = new WorldShape(await decodeWorld(f)); useRoads(S.roads);
 const districts = DISTRICTS.map((d) => ({ d, p: new Poly(d.pts) })), fields = AIRFIELDS.map((a) => new Poly(a.ground)), map = new Uint8Array(MAP_W * MAP_H * 4), o = [0, 0];
+const port = districts.find((q) => q.d.kind === 'port')!.p;
 /** share of a block taken up by main roads and ramps */
 function taken(g: Grid, i: number, j: number) { let n = 0; for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) { toWorld(g, (i + 0.1 + a * 0.2) * g.cu, (j + 0.1 + b * 0.2) * g.cv, o); if (corridor(o[0], o[1]) < 14) n++; } return n / 25; }
 /** land share and centre of a block */
 function land(g: Grid, i: number, j: number) { let n = 0, c = false; for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) { toWorld(g, (i + 0.04 + a * 0.23) * g.cu, (j + 0.04 + b * 0.23) * g.cv, o); const h = S.at(o[0], o[1]), ok = !S.inland && h > 1.0; if (ok) n++; if (a === 2 && b === 2) c = ok; } return c ? n / 25 : n / 40; }
-const DK: Record<string, number> = { core: K.CORE, finance: K.FINANCE, midtown: K.MIDTOWN, mixed: K.MIXED, industrial: K.INDUSTRIAL, park: K.PARK, golf: K.GOLF, campus: K.CAMPUS, village: K.VILLAGE, resort: K.RESORT, port: K.NONE, villa: K.NONE, estate: K.NONE, marsh: K.NONE };
+const DK: Record<string, number> = { core: K.CORE, finance: K.FINANCE, midtown: K.MIDTOWN, mixed: K.MIXED, industrial: K.INDUSTRIAL, park: K.PARK, golf: K.GOLF, campus: K.CAMPUS, village: K.VILLAGE, resort: K.RESORT, port: K.PORT, villa: K.NONE, estate: K.NONE, marsh: K.NONE };
 const TK: Record<string, [number, number]> = { 'beach-town': [K.SUBURB, K.MIXED], 'desert-town': [K.DESERT, K.STRIP], 'mountain-town': [K.SUBURB, K.STRIP], 'farm-town': [K.FARM, K.STRIP], resort: [K.RESORT, K.MIXED] };
 
 function classify(g: Grid, i: number, j: number): number {
@@ -39,12 +40,13 @@ function classify(g: Grid, i: number, j: number): number {
 }
 const t0 = performance.now(); const count: Record<number, number> = {}; const bm = new BlockMap(map);
 for (const g of GRIDS) for (let j = g.j0; j < g.j0 + g.nj; j++) for (let i = g.i0; i < g.i0 + g.ni; i++) {
+  toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, o); if (g.id === 0 && port.near(o[0], o[1], 200) && port.sd(o[0], o[1]) > -115) { const q = bm.index(g, i, j); map[q] = K.PORT; map[q + 2] = 128; map[q + 3] = 255; count[K.PORT] = (count[K.PORT] ?? 0) + 1; continue; }
   const l = land(g, i, j); if (l < 0.3) continue; const k = classify(g, i, j); if (k === K.NONE) continue; toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, o); if (g.id < 2 && ((corridor(o[0], o[1]) < 26 && (k === K.SUBURB || k === K.VILLAGE)) || (k !== K.PARK && k !== K.GOLF && taken(g, i, j) > 0.38))) { map[bm.index(g, i, j)] = K.VERGE; } else map[bm.index(g, i, j)] = k;
   const q = bm.index(g, i, j); map[q + 1] = l < 0.999 ? FLAG.WATER : 0; map[q + 2] = Math.floor(hash01(i, j, 77 + g.id) * 256); map[q + 3] = 255; count[map[q]] = (count[map[q]] ?? 0) + 1;
 }
 // a street exists on every side of a developed block that is on land; large parks and golf courses close the streets inside them
 for (const g of GRIDS) for (let j = g.j0; j < g.j0 + g.nj; j++) for (let i = g.i0; i < g.i0 + g.ni; i++) {
-  const q = bm.index(g, i, j), k = map[q]; if (!k) continue; const big = (a: number, b: number) => (a === K.PARK && b === K.PARK) || (a === K.GOLF && b === K.GOLF), dry = (u: number, v: number, du: number, dv: number) => { for (let n = -2; n <= 2; n++) { toWorld(g, (u + (du * n) / 5) * g.cu, (v + (dv * n) / 5) * g.cv, o); if (S.at(o[0], o[1]) < 0.9 || S.inland) return false; } return true; };
+  const q = bm.index(g, i, j), k = map[q]; if (!k || k === K.PORT) continue; const big = (a: number, b: number) => (a === K.PARK && b === K.PARK) || (a === K.GOLF && b === K.GOLF), dry = (u: number, v: number, du: number, dv: number) => { for (let n = -2; n <= 2; n++) { toWorld(g, (u + (du * n) / 5) * g.cu, (v + (dv * n) / 5) * g.cv, o); if (S.at(o[0], o[1]) < 0.9 || S.inland) return false; } return true; };
   if (!big(k, bm.kind(g, i, j - 1)) && dry(i + 0.5, j, 1, 0)) map[q + 1] |= FLAG.N; if (!big(k, bm.kind(g, i, j + 1)) && dry(i + 0.5, j + 1, 1, 0)) map[q + 1] |= FLAG.S; if (!big(k, bm.kind(g, i - 1, j)) && dry(i, j + 0.5, 0, 1)) map[q + 1] |= FLAG.W; if (!big(k, bm.kind(g, i + 1, j)) && dry(i + 1, j + 0.5, 0, 1)) map[q + 1] |= FLAG.E;
 }
 // the far half of a street that borders open land belongs to the empty block beyond it

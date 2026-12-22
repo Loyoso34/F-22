@@ -5,6 +5,7 @@ import { Pass, dataTexture, makeTarget, rawMaterial, toHalf } from '../gpu';
 import { mirrored } from '../space';
 import { AtmosphereModel, H_MIE, H_RAY, MIE_A, MIE_G, MIE_S, MS_N, OZ, RAY, RG, RT, T_H, T_W } from './model';
 import type { AtmoParams, RGB } from './model';
+import { TOWNS, TOWN_COLOR } from './towns';
 
 const AP_X = 32, AP_Y = 24, AP_Z = 32;
 const SV_W = 192, SV_H = 112;
@@ -23,6 +24,8 @@ export class Atmosphere {
   readonly apRange = uniform(120);            // km covered by the froxels
   readonly camRight = uniform(new THREE.Vector3()); readonly camUp = uniform(new THREE.Vector3()); private readonly camFwd = uniform(new THREE.Vector3());
   readonly nightSky = uniform(0);
+  /** strength of town light, zero by day; and the camera's place in world kilometres */
+  readonly town = uniform(0); readonly camKm = uniform(new THREE.Vector2());
   readonly starRot = uniform(new THREE.Matrix3());
   readonly discs = uniform(1);
   private readonly tTex: THREE.DataTexture; private readonly mTex: THREE.DataTexture;
@@ -99,6 +102,22 @@ export class Atmosphere {
     });
     return { L, T };
   }
+  /** Light of towns scattered towards the eye by the haze along `dist` km: the glow that stands over a city at night. */
+  private readonly halo = fn(([dir, dist]) => {
+    const h0 = max(this.camH, 0.002), a = max(dot(dir.xz, dir.xz), 1e-3).toVar(), sum = float(0).toVar(), ext = this.mie.mul(MIE_S + MIE_A).add(this.fog).mul(0.8).toVar(), up = dir.y, TOP = 5;
+    const lo = select(h0.greaterThan(TOP).and(up.lessThan(-1e-4)), float(TOP).sub(h0).div(min(up, -1e-4)), select(h0.greaterThan(TOP), float(1e4), float(0))), hi = select(up.greaterThan(1e-4), float(TOP).sub(h0).div(max(up, 1e-4)), float(1e4)).toVar();
+    for (const [x, z, r, lux] of TOWNS) {
+      // six samples across the part of the ray that passes over the town
+      const c = this.camKm.sub(vec2(x, z)).toVar(), tc = dot(c, dir.xz).negate().div(a).toVar(), w = float(r * 2.2).div(sqrt(a)), t0 = clamp(max(tc.sub(w), lo), 0, dist).toVar(), dt = max(clamp(min(tc.add(w), hi), 0, dist).sub(t0), 0).div(6).toVar();
+      for (let i = 0; i < 6; i++) {
+        const t = t0.add(dt.mul(i + 0.5)).toVar(), h = max(h0.add(up.mul(t)).add(t.mul(t).mul(a).div(2 * RG)), 0).toVar(), q = c.add(dir.xz.mul(t)).toVar(), s = exp(h.div(-H_MIE)).mul(this.mie.mul(MIE_S)).add(this.fog.mul(exp(h.div(this.fogH).negate()))).add(exp(h.div(-H_RAY)).mul(0.004));
+        sum.addAssign(s.mul(exp(dot(q, q).div(-r * r))).mul(dt).div(pow(h.div(3.5), 2).add(1)).mul(exp(t.mul(ext).mul(exp(min(h0, h).div(-H_MIE))).negate())).mul(lux));
+      }
+    }
+    return sum.mul(1.6 / (4 * Math.PI));
+  });
+  /** The same as a colour, for passes that do not follow the camera's view. */
+  readonly townSky = (dir: N): N => { const g = vec3(0).toVar(); If(this.town.greaterThan(0), () => { g.assign(vec3(...TOWN_COLOR).mul(this.halo(dir, float(160))).mul(this.town)); }); return g; };
   private rayLength(h: N, mu: N) {
     const r = h.add(RG), top = max(r.negate().mul(mu).add(sqrt(max(r.mul(r).mul(mu.mul(mu).sub(1)).add(RT * RT), 0))), 0);
     const dg = r.mul(r).mul(mu.mul(mu).sub(1)).add(RG * RG);
@@ -179,15 +198,16 @@ export class Atmosphere {
       const w = sl.add(1).div(AP_Z), h = max(this.camH, 0.002);
       const dist = min(w.mul(w).mul(this.apRange), this.rayLength(h, dir.y).add(select(dir.y.lessThan(0), float(3), float(1e5))));
       const { L, T } = this.march(h, dir, dist, int(sl.mul(0.4).add(5)), [{ dir: this.sunDir, E: this.sunE }, { dir: this.moonDir, E: this.moonE }], false);
-      return vec4(select(u2.y.lessThan(0.5), L, T), 1);
+      const G = float(0).toVar(); If(this.town.greaterThan(0).and(u2.y.lessThan(0.5)), () => { G.assign(this.halo(dir, dist).mul(this.town)); });
+      return vec4(select(u2.y.lessThan(0.5), L, T), G);
     })();
   }
   /** Light scattered in and light getting through between the camera and a distance in metres. */
   aerialAt(dist: N, suv: N): { L: N; T: N } {
     const w = sqrt(saturate(dist.div(1000).div(this.apRange))).mul(AP_Z).toVar(), k = clamp(w.sub(1), 0, AP_Z - 1).toVar(), s0 = floor(k), f = k.sub(s0), s1 = min(s0.add(1), AP_Z - 1);
-    const q = clamp(suv, 0, 1).mul(vec2(AP_X - 1, AP_Y - 1)).add(0.5).toVar(), at = (s: N, half: number) => texture(this.apRT.texture, vec2(s.mul(AP_X).add(q.x).div(AP_X * AP_Z), q.y.div(AP_Y * 2).add(half * 0.5))).level(0).rgb, near = saturate(w), n2 = near.mul(near);
-    const L = mix(at(s0, 0), at(s1, 0), f).mul(n2);
-    const T = mix(vec3(1), mix(at(s0, 1), at(s1, 1), f), n2); return { L, T };
+    const q = clamp(suv, 0, 1).mul(vec2(AP_X - 1, AP_Y - 1)).add(0.5).toVar(), at = (s: N, half: number) => texture(this.apRT.texture, vec2(s.mul(AP_X).add(q.x).div(AP_X * AP_Z), q.y.div(AP_Y * 2).add(half * 0.5))).level(0), near = saturate(w), n2 = near.mul(near);
+    const l = mix(at(s0, 0), at(s1, 0), f).mul(n2).toVar(), L = l.rgb.add(vec3(...TOWN_COLOR).mul(l.a));
+    const T = mix(vec3(1), mix(at(s0, 1).rgb, at(s1, 1).rgb, f), n2); return { L, T };
   }
   /** Cloud in front of a surface, and in front of the open sky; supplied by the weather system before materials are built. */
   clouds?: (color: N, dist: N, suv: N) => N; cloudSky?: (color: N, dir: N, suv: N) => N;
@@ -200,7 +220,7 @@ export class Atmosphere {
   background(reversed: boolean): THREE.Mesh {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     const ray = varying(this.viewRay(positionGeometry.xy), 'vSkyRay');
-    const m = rawMaterial('sky', vec4(positionGeometry.xy, reversed ? 0 : 1, 1), Fn(() => { const d = normalize(ray).toVar(), c = this.sky(d); return vec4(this.cloudSky ? this.cloudSky(c, d, screenUV) : c, 1); })(), { depthWrite: false });
+    const m = rawMaterial('sky', vec4(positionGeometry.xy, reversed ? 0 : 1, 1), Fn(() => { const d = normalize(ray).toVar(), far = texture(this.apRT.texture, vec2(screenUV.x.mul(AP_X - 1).add(0.5).add((AP_Z - 1) * AP_X).div(AP_X * AP_Z), screenUV.y.mul(AP_Y - 1).add(0.5).div(AP_Y * 2))).level(0).a, c = this.sky(d).add(vec3(...TOWN_COLOR).mul(far)); return vec4(this.cloudSky ? this.cloudSky(c, d, screenUV) : c, 1); })(), { depthWrite: false });
     const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 50; o.name = 'sky';
     return o;
   }

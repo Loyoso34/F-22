@@ -7,6 +7,8 @@ import { Shadows } from './shadows';
 import { Mirror } from './mirror';
 import { Post } from './post/post';
 import { depthMode } from './space';
+import { townLuxAt } from './atmosphere/towns';
+import { NIT } from './units';
 import { makeNoiseTexture } from './noise';
 import { clamp, smooth } from '../core/math';
 import type { V3 } from '../core/math';
@@ -42,7 +44,7 @@ export class RenderEngine {
   readonly onOrigin: ((o: V3) => void)[] = [];
   moonLight = 0; overcast = 0; groundAlbedo: RGB = [0.07, 0.09, 0.10];
   shadowTarget: THREE.Vector3 | null = null; worldShadows = true;
-  private frameNo = 0; private lastAmb = new THREE.Vector4(9, 9, 9, 9);
+  private frameNo = 0; private lastAmb = new THREE.Vector4(9, 9, 9, 9); private lastTown = 0;
   private readonly sunE = new THREE.Color(); private readonly moonE = new THREE.Color();
   private exposureInstant = 3;
 
@@ -109,17 +111,19 @@ export class RenderEngine {
     const useSun = sun.y > -0.012 - 0.02 * Math.sqrt(h) || mk <= 0.001;
     light.dir.value.copy(useSun ? sun : moon); light.E.value.copy(useSun ? this.sunE : this.moonE);
     atm.model.sunColor(h, light.dir.value.y, light.sunAtCam as RGB); atm.model.sunColor(0.002, light.dir.value.y, T); light.sea.value.copy(light.E.value); light.sea.value.r *= T[0]; light.sea.value.g *= T[1]; light.sea.value.b *= T[2];
+    // towns light the haze and the clouds above them, and whatever flies low over them
+    const x = this.camAbs[0] / 1000, z = this.camAbs[2] / 1000, up = (townLuxAt(x, z) * NIT * pre * frame.night.value * Math.exp(-h / 2.5)) / Math.PI; atm.town.value = NIT * pre * frame.night.value; (atm.camKm.value as THREE.Vector2).set(x, z);
     const k = this.lastAmb, key = [sun.y, h, pre, this.overcast];
-    if (Math.abs(k.x - key[0]) > 0.0015 || Math.abs(k.y - key[1]) > 0.02 + h * 0.03 || Math.abs(k.z / key[2] - 1) > 0.015 || Math.abs(k.w - key[3]) > 0.02 || this.frameNo % 90 === 0) {
-      k.set(key[0], key[1], key[2], key[3]);
-      light.updateAmbient(h, sun, this.sunE, moon, this.moonE, floor, this.groundAlbedo, this.overcast);
+    if (Math.abs(k.x - key[0]) > 0.0015 || Math.abs(k.y - key[1]) > 0.02 + h * 0.03 || Math.abs(k.z / key[2] - 1) > 0.015 || Math.abs(k.w - key[3]) > 0.02 || this.frameNo % 90 === 0 || Math.abs(up - this.lastTown) > 0.04 * (this.lastTown + 0.02)) {
+      k.set(key[0], key[1], key[2], key[3]); this.lastTown = up;
+      light.updateAmbient(h, sun, this.sunE, moon, this.moonE, floor, this.groundAlbedo, this.overcast, up);
     }
   }
   private sunOnScreen() {
     const c = this.camera, d = _f.copy(this.sun).transformDirection(c.matrixWorldInverse), ty = Math.tan((c.fov * Math.PI) / 360) / c.zoom, tx = ty * c.aspect, p = this.post, z = -d.z, x = d.x / Math.max(z, 1e-3) / tx, y = d.y / Math.max(z, 1e-3) / ty, T = this.light.sunAtCam, sun = this.light.dir.value.dot(this.sun) > 0.99;
     p.tan.value.set(tx, ty); p.sunR.value.set(0.00475 / tx / 2, 0.00475 / ty / 2); p.sunUv.value.set(x * 0.5 + 0.5, 0.5 - y * 0.5, sun && z > 0.05 ? smooth(1.06, 0.97, Math.max(Math.abs(x), Math.abs(y))) : 0); p.sunCol.value.setRGB(this.sunE.r * T[0], this.sunE.g * T[1], this.sunE.b * T[2]);
     // eyes and cameras adapt to a low, orange sun, but only partly: evening light should still look like evening light
-    const L = T[0] * 0.2126 + T[1] * 0.7152 + T[2] * 0.0722 + 0.02, k = 0.26 * (sun ? 1 : 0) * smooth(0.0, 0.10, L), g = (x: number) => Math.min(1.5, ((x + 0.02) / L) ** -k); p.balance.value.set(g(T[0]), g(T[1]), g(T[2]));
+    const L = T[0] * 0.2126 + T[1] * 0.7152 + T[2] * 0.0722 + 0.02, k = (0.26 + 0.5 * smooth(0.35, 0.8, L)) * (sun ? 1 : 0) * smooth(0.0, 0.10, L), g = (x: number) => Math.min(1.5, ((x + 0.02) / L) ** -k); p.balance.value.set(g(T[0]), g(T[1]), g(T[2]));
   }
   /** Skip temporal exposure adaptation for a few frames, after a cut or teleport. */
   cut() { this.exposureInstant = 6; this.lastAmb.set(9, 9, 9, 9); }

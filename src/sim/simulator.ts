@@ -29,7 +29,7 @@ export class Simulator {
 
   /** Call after placing the aircraft so the first frame shows a settled state. */
   sync() {
-    this.acc = 0;
+    this.acc = 0; this.ac.measureGround(this.world);
     capture(this.ac, this.input, this.cur); this.prev.set(this.cur); this.view.set(this.cur);
   }
   advance(frameDt: number) {

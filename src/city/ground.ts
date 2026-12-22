@@ -8,6 +8,7 @@ import { GRIDS, K, MAP_H, MAP_W } from './lattice';
 import type { BlockMap, Grid } from './lattice';
 import { NIT, bandAA, hash21 } from './material';
 import { PALETTE } from './mesh';
+import { portGround } from './portground';
 import { ROOFS, ROOFS_DESERT, ROOFS_WHITE } from './lots';
 
 /** Streets, pavements, lots, pools and distant roofs, evaluated per pixel from the block map. Mirrors lots.ts. */
@@ -80,6 +81,7 @@ export class UrbanGround {
       }).ElseIf(is(K.VERGE), () => { c.assign(mix(green, vec3(0.022, 0.040, 0.014), canopy.mul(0.9))); })
         .ElseIf(is(K.PARK, K.GOLF), () => { c.assign(painted); })
         .ElseIf(kind.lessThan(0.5), () => { c.assign(green); })
+        .ElseIf(is(K.PORT), () => { const g = portGround(X, Z, dx, dy, n, green); c.assign(g.c); nightE.addAssign(vec3(1, 0.88, 0.70).mul(g.lux)); })
         .Else(() => {
           // paved lots: parking bays between buildings, or plazas downtown
           // each lot is either planted or paved, with a planted strip along its borders
