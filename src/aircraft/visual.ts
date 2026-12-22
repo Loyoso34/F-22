@@ -10,7 +10,7 @@ import { LAYER } from '../render/shadows';
 import type { Atmosphere } from '../render/atmosphere/sky';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
-import { depthMode, mirrored } from '../render/space';
+import { depthMode, mirrorY, mirrored } from '../render/space';
 import { KIND, SURFACES } from './materials';
 import { PartRig } from './parts';
 import type { CockpitPose, Manifest } from './parts';
@@ -90,7 +90,7 @@ export class AircraftVisual {
     const p = vec4(positionGeometry.xyz.mul(this.man.positionScale), 1), lp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
     const nn = normalGeometry.xyz, ln = vec3(dot(r0.xyz, nn), dot(r1.xyz, nn), dot(r2.xyz, nn));
     // in the water mirror depth follows the same rule as everything else there, see toClip
-    const c = cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(lp, 1))), h = this.rot.mul(lp).y.add(this.altitude).mul(0.5);
+    const c = cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(lp, 1))), h = this.rot.mul(lp).y.add(this.altitude).sub(mirrorY).mul(0.5);
     return {
       clip: vec4(c.xy, select(mirrored.greaterThan(0.5), depthMode.reversed ? c.w.sub(h) : h.mul(2).sub(c.w), c.z), c.w),
       local: varying(lp, 'vLocal'), normal: varying(ln, 'vLn'), raw: varying(p.xyz, 'vRaw'),
@@ -261,9 +261,9 @@ export class AircraftVisual {
     this.rel.value.copy(pos).sub(cam);
     this.rot.value.setFromMatrix4(this.root.matrix);
   }
-  private ghost: THREE.Mesh | null = null;
-  /** Show the aircraft in the water mirror: only worth drawing when it flies low over the surface. */
-  reflect(on: boolean) { if (!this.ghost) { const L = this.lods.get('air')!, m = L[Math.min(2, L.length - 1)]; this.ghost = new THREE.Mesh(m.geometry, m.material); this.ghost.layers.set(LAYER.MIRROR); this.ghost.frustumCulled = false; this.ghost.matrixAutoUpdate = false; this.ghost.name = 'reflection'; this.root.add(this.ghost); } this.ghost.visible = on; }
+  private ghosts: THREE.Mesh[] | null = null;
+  /** Show the aircraft in the mirror image: only worth drawing when it is low over water or on wet pavement. */
+  reflect(on: boolean) { this.ghosts ??= ['air', 'gear'].map((k) => { const L = this.lods.get(k)!, m = L[Math.min(k === 'air' ? 1 : 2, L.length - 1)], o = new THREE.Mesh(m.geometry, m.material); o.layers.set(LAYER.MIRROR); o.frustumCulled = false; o.matrixAutoUpdate = false; o.name = 'reflection'; this.root.add(o); return o; }); for (const g of this.ghosts) g.visible = on; }
   /** Choose levels of detail from the projected size, with hysteresis. `px` is pixels per metre at the aircraft. */
   selectLod(px: number, interior: boolean) {
     const T = [62, 17, 5]; let l = 0; while (l < 3 && px < T[l] * (this.lod > l ? 1.12 : 1)) l++;

@@ -25,6 +25,7 @@ export const WEATHER: Record<WeatherId, Weather> = {
   rain: { cover: 0.98, base: 520, top: 4200, density: 1.7, cirrus: 0.7, mie: 14, fog: 0.07, fogH: 0.7, wind: 11, from: 175, turb: 0.62, gust: 0.55, rain: 1, wet: 1, swell: 2.6, dT: -3, humid: 0.98 },
   haze: { cover: 0.12, base: 1500, top: 2300, density: 0.8, cirrus: 0.25, mie: 26, fog: 0.05, fogH: 0.35, wind: 2, from: 240, turb: 0.06, gust: 0, rain: 0, wet: 0, swell: 0.6, dT: 11, humid: 0.86 },
 };
+const now0 = (e: Environment) => e.now.wet;
 const LAT = 25.8 * DEG, DECL = -20 * DEG;
 /** Direction towards the sun for a local solar time in hours, in world axes (x east, y up, z south). */
 export function sunDirection(hours: number, o: { x: number; y: number; z: number }, decl = DECL) {
@@ -36,6 +37,7 @@ export const SUNSET = 12 + Math.acos(-Math.tan(LAT) * Math.tan(DECL)) / (15 * DE
 
 /** Time of day and weather: owns their state and feeds light, atmosphere, sea, wind and clouds. */
 export class Environment {
+  /** water left on the ground 0..1: rises in rain and dries slowly afterwards */ soaked = 0; /** keep `soaked` as it is */ holdWet = false;
   hours = 17.2; /** simulated seconds per real second for the sun */ timeScale = 1;
   readonly now: Weather = { ...WEATHER.fair }; private target: Weather = { ...WEATHER.fair }; id: WeatherId = 'fair';
   /** seconds over which a weather change plays out */
@@ -44,17 +46,19 @@ export class Environment {
   dynamic = false; private drift = 0; private seed = 1;
   constructor(private readonly e: RenderEngine, private readonly w: World, private readonly wind: Wind) {}
 
-  set(id: WeatherId, seconds = 0) { this.id = id; this.target = { ...WEATHER[id] }; Object.assign(this.from, this.now); this.span = Math.max(0.001, seconds); this.left = seconds; if (seconds <= 0) { Object.assign(this.now, this.target); this.apply(true); } }
+  set(id: WeatherId, seconds = 0) { if (seconds <= 0) { this.soaked = 0; this.holdWet = false; } this.id = id; this.target = { ...WEATHER[id] }; Object.assign(this.from, this.now); this.span = Math.max(0.001, seconds); this.left = seconds; if (seconds <= 0) { Object.assign(this.now, this.target); this.apply(true); } }
+  /** Adjust the present weather, for staged scenes. */
+  tune(o: Partial<Weather>) { Object.assign(this.target, o); Object.assign(this.now, o); this.apply(true); }
   /** 0..1 how dark clouds make the ground */
   get overcast() { return smooth(0.45, 0.98, this.now.cover) * 0.9; }
   update(dt: number) {
     this.hours = (this.hours + (dt * this.timeScale) / 3600 + 24) % 24;
     if (this.dynamic) { this.drift += dt; if (this.drift > 240 && this.left <= 0) { this.drift = 0; this.seed = (this.seed * 16807) % 2147483647; const order: WeatherId[] = ['clear', 'fair', 'broken', 'overcast', 'rain'], i = Math.max(0, order.indexOf(this.id)), n = clamp(i + (this.seed % 2 ? 1 : -1), 0, 4); this.set(order[n], 150); } }
     if (this.left > 0) { this.left = Math.max(0, this.left - dt); const k = smooth(0, 1, 1 - this.left / this.span), a = this.from, b = this.target; for (const q of Object.keys(b) as (keyof Weather)[]) this.now[q] = lerp(a[q], b[q], k); }
-    this.wait -= dt; this.apply(false);
+    if (!this.holdWet && now0(this) < this.soaked) this.soaked = Math.max(now0(this), this.soaked - dt / 500); this.wait -= dt; this.apply(false);
   }
   private apply(force: boolean) {
-    const { e, w, now } = this; sunDirection(this.hours, e.sun); e.sun.normalize(); sunDirection(this.hours + 11.2, e.moon, 12 * DEG); e.moon.normalize(); e.moonLight = 0.85; e.overcast = this.overcast; e.frame.wet.value = sat(now.wet);
+    const { e, w, now } = this; sunDirection(this.hours, e.sun); e.sun.normalize(); sunDirection(this.hours + 11.2, e.moon, 12 * DEG); e.moon.normalize(); e.moonLight = 0.85; e.overcast = this.overcast; if (!this.holdWet) this.soaked = Math.max(now.wet, this.soaked); e.frame.wet.value = sat(Math.max(now.wet, this.soaked));
     this.wind.settings = { speed: now.wind, from: now.from, turbulence: now.turb, gust: now.gust };
     if (this.wait > 0 && !force) return; this.wait = 1.0;
     // the scattering tables and the wave spectrum are rebuilt only when conditions have really changed

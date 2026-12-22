@@ -4,6 +4,8 @@ import type { FrameUniforms } from './lighting';
 
 /** 1 while the mirror image for the water is being drawn. */
 export const mirrored = uniform(0);
+/** Height of the reflecting plane: sea level, or the pavement of a wet airfield. */
+export const mirrorY = uniform(0);
 /** Drop caused by the curvature of the Earth at a horizontal distance from the camera, as a position offset. */
 const drop = (f: FrameUniforms, p: N): N => { const d = p.xz.sub(f.camPos.xz); return dot(d, d).mul(1 / (2 * 6.371e6)); };
 export const makeCurve = (f: FrameUniforms) => { frame = f; return fn(([p]) => vec3(p.x, p.y.sub(drop(f, p).mul(mirrored.mul(-2).add(1))), p.z)); };
@@ -14,7 +16,7 @@ export const depthMode = { reversed: true };
  * unit of distance instead: it still sorts correctly along every ray and clips away everything below the surface.
  */
 export const toClip = (p: N): N => {
-  const c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(p, 1))).toVar(), h = p.y.sub(drop(frame, p)).mul(0.5);
+  const c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(p, 1))).toVar(), h = p.y.sub(drop(frame, p)).sub(mirrorY).mul(0.5);
   return vec4(c.xy, select(mirrored.greaterThan(0.5), depthMode.reversed ? c.w.sub(h) : h.mul(2).sub(c.w), c.z), c.w);
 };
 /** Clip position pulled towards the camera by a fraction of its distance: keeps decals and pavement in front of the ground they lie on. */

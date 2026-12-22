@@ -1,31 +1,34 @@
 import { DEG } from '../core/math';
 import { MAT, MeshBuf } from '../city/mesh';
 import type { MeshData } from '../city/mesh';
-import { airliner, ellipse, lattice, palm, rectPts, vehicle } from '../city/parts';
+import { airliner, ellipse, lattice, rectPts, vehicle } from '../city/parts';
 import { LC, LM, LightList } from '../render/lights';
 import type { Airfield } from '../world/design';
 import { SPOTS } from '../world/design';
+import type { WorldShape } from '../world/shape';
+import { Clutter, bulkhead, fixture, papi, perimeter, signs } from './detail';
 import { SDF_CELL, SDF_RANGE, fieldFrame, fieldSdf } from './surface';
 
 /** Oriented solid used for collisions: centre, half sizes, heading, height above the field. */
 export interface Solid { x: number; z: number; hw: number; hd: number; hdg: number; y0: number; y1: number; }
-export interface FieldBuild { sdf: Uint8Array; parts: { x: number; z: number; m: MeshData }[]; decals: { x: number; z: number; m: MeshData }[]; lights: Float32Array; lx: number; lz: number; solids: Solid[]; glow: Uint8Array; }
+export interface FieldBuild { sdf: Uint8Array; parts: { x: number; z: number; m: MeshData; /** drawn within this distance */ r?: number }[]; /** fence: segments as for makeWires, in clusters */ wires: { x: number; z: number; w: Float32Array }[]; decals: { x: number; z: number; m: MeshData }[]; lights: Float32Array; lx: number; lz: number; solids: Solid[]; glow: Uint8Array; }
 
 type Ctx = { b: MeshBuf; L: LightList; S: Solid[]; M: number[]; ox: number; oz: number; y: number };
 /** Aircraft hangar with an arched roof, sliding doors (0 closed .. 1 open), steel frames and lit interior. Doors face local +z. */
 function hangar(c: Ctx, x: number, z: number, hdg: number, w: number, d: number, h: number, open: number, col = 1) {
   const { b } = c; b.frame(x - c.ox, 0, z - c.oz, hdg); const hw = w / 2, hd = d / 2, rise = h * 0.32, eave = h - rise, N = 10, arc = (i: number) => { const t = (i / N) * 2 - 1; return [t * hw, eave + rise * (1 - t * t)]; };
   b.use(MAT.CONCRETE, 2, 7); for (const s of [-1, 1]) b.box(s * (hw - 0.15), 0, 0.5, d, 0, 1.2, true);
+  const lit = open > 0.2 ? 200 : 0, dark = (e: number, c2 = col, m: number = MAT.METAL) => { b.ao = 0.2; b.use(m, c2, 21, e); };
   b.use(MAT.METAL, col, 21); // side walls, inside and out
-  for (const s of [-1, 1]) { const o = [s * hw, 0], i = s * (hw - 0.3); if (s > 0) { b.quad([o[0], 1.2, hd], [o[0], 1.2, -hd], [o[0], eave, -hd], [o[0], eave, hd]); b.quad([i, 1.2, -hd], [i, 1.2, hd], [i, eave, hd], [i, eave, -hd]); } else { b.quad([o[0], 1.2, -hd], [o[0], 1.2, hd], [o[0], eave, hd], [o[0], eave, -hd]); b.quad([i, 1.2, hd], [i, 1.2, -hd], [i, eave, -hd], [i, eave, hd]); } }
-  for (let i = 0; i < N; i++) { const p = arc(i), q = arc(i + 1); b.use(MAT.METAL, 2, 5); b.quad([p[0], p[1], hd + 0.6], [q[0], q[1], hd + 0.6], [q[0], q[1], -hd - 0.4], [p[0], p[1], -hd - 0.4]); b.use(MAT.METAL, 0, 5, open > 0.2 ? 190 : 0); b.quad([q[0], q[1] - 0.35, hd], [p[0], p[1] - 0.35, hd], [p[0], p[1] - 0.35, -hd], [q[0], q[1] - 0.35, -hd]); // gable ends
-    b.use(MAT.METAL, col, 21); b.quad([q[0], 0, -hd], [p[0], 0, -hd], [p[0], p[1], -hd], [q[0], q[1], -hd]); b.use(MAT.METAL, col, 21, open > 0.2 ? 210 : 0); b.quad([p[0], 0, -hd + 0.3], [q[0], 0, -hd + 0.3], [q[0], q[1], -hd + 0.3], [p[0], p[1], -hd + 0.3]); b.use(MAT.METAL, col, 21); const lintel = eave * 0.94; b.quad([p[0], lintel, hd], [q[0], lintel, hd], [q[0], q[1], hd], [p[0], p[1], hd]); }
+  for (const s of [-1, 1]) { const o = [s * hw, 0], i = s * (hw - 0.3); if (s > 0) { b.quad([o[0], 1.2, hd], [o[0], 1.2, -hd], [o[0], eave, -hd], [o[0], eave, hd]); dark(lit); b.quad([i, 1.2, -hd], [i, 1.2, hd], [i, eave, hd], [i, eave, -hd]); } else { b.quad([o[0], 1.2, -hd], [o[0], 1.2, hd], [o[0], eave, hd], [o[0], eave, -hd]); dark(lit); b.quad([i, 1.2, hd], [i, 1.2, -hd], [i, eave, -hd], [i, eave, hd]); } b.ao = 1; b.use(MAT.METAL, col, 21); }
+  for (let i = 0; i < N; i++) { const p = arc(i), q = arc(i + 1); b.use(MAT.METAL, 2, 5); b.quad([p[0], p[1], hd + 0.6], [q[0], q[1], hd + 0.6], [q[0], q[1], -hd - 0.4], [p[0], p[1], -hd - 0.4]); dark(lit * 0.7, 0); b.quad([q[0], q[1] - 0.35, hd], [p[0], p[1] - 0.35, hd], [p[0], p[1] - 0.35, -hd], [q[0], q[1] - 0.35, -hd]); b.ao = 1; // gable ends
+    b.use(MAT.METAL, col, 21); b.quad([q[0], 0, -hd], [p[0], 0, -hd], [p[0], p[1], -hd], [q[0], q[1], -hd]); dark(lit); b.quad([p[0], 0, -hd + 0.3], [q[0], 0, -hd + 0.3], [q[0], q[1], -hd + 0.3], [p[0], p[1], -hd + 0.3]); b.ao = 1; b.use(MAT.METAL, col, 21); const lintel = eave * 0.94; b.quad([p[0], lintel, hd], [q[0], lintel, hd], [q[0], q[1], hd], [p[0], p[1], hd]); }
   // sliding door leaves parked at both sides
   const leaves = 6, lw = w / leaves; for (let i = 0; i < leaves; i++) { const side = i < leaves / 2 ? -1 : 1, k = i < leaves / 2 ? i : leaves - 1 - i, home = side * (hw - lw * (k + 0.5)), parked = side * (hw - lw * 0.5 - k * lw * 0.06), px = home + (parked - home) * open; b.use(MAT.METAL, 0, 40 + i); b.box(px, hd + 0.35 + (k % 3) * 0.32, lw * 0.99, 0.26, 0.1, eave * 0.95, true); b.use(MAT.GLASS, 23, 3, 40); b.quad([px - lw * 0.36, eave * 0.70, hd + 0.50 + (k % 3) * 0.32], [px + lw * 0.36, eave * 0.70, hd + 0.50 + (k % 3) * 0.32], [px + lw * 0.36, eave * 0.86, hd + 0.50 + (k % 3) * 0.32], [px - lw * 0.36, eave * 0.86, hd + 0.50 + (k % 3) * 0.32]); }
-  b.use(MAT.SLAB, 42, 3, open > 0.2 ? 200 : 0); b.flat(-hw + 0.3, -hd + 0.3, hw - 0.3, hd + 1.8, 0.05);
+  dark(lit, 42, MAT.SLAB); b.flat(-hw + 0.3, -hd + 0.3, hw - 0.3, hd - 0.4, 0.05); b.ao = 1; b.use(MAT.SLAB, 42, 3, lit * 0.35); b.flat(-hw + 0.3, hd - 0.4, hw - 0.3, hd + 1.8, 0.05);
   // bowstring trusses and lamps
-  const fr = Math.max(3, Math.round(d / 8)); for (let k = 0; k <= fr; k++) { const zz = -hd + 0.8 + (k / fr) * (d - 1.6); b.use(MAT.STEEL, 0, 3); for (let i = 0; i < N; i++) { const p = arc(i), q = arc(i + 1); b.beam([p[0] * 0.985, p[1] - 0.6, zz], [q[0] * 0.985, q[1] - 0.6, zz], 0.22); b.beam([p[0] * 0.985, eave - 0.5, zz], [(i % 2 ? q[0] : p[0]) * 0.985, (i % 2 ? q[1] : p[1]) - 0.6, zz], 0.12); } b.beam([-hw * 0.98, eave - 0.5, zz], [hw * 0.98, eave - 0.5, zz], 0.2); for (const s of [-1, 1]) b.beam([s * (hw - 0.5), 0, zz], [s * (hw - 0.5), eave, zz], 0.34);
-    b.use(MAT.LAMP, 0, 1, 90); for (let q = -2; q <= 2; q++) if (k < fr) b.box(q * w * 0.18, zz + d / fr / 2, 1.3, 0.4, eave - 0.75, eave - 0.6, true, true); }
+  const fr = Math.max(3, Math.round(d / 8)); for (let k = 0; k <= fr; k++) { const zz = -hd + 0.8 + (k / fr) * (d - 1.6); b.ao = 0.3; b.use(MAT.METAL, 0, 3, lit * 0.6); for (let i = 0; i < N; i++) { const p = arc(i), q = arc(i + 1); b.beam([p[0] * 0.985, p[1] - 0.6, zz], [q[0] * 0.985, q[1] - 0.6, zz], 0.22); b.beam([p[0] * 0.985, eave - 0.5, zz], [(i % 2 ? q[0] : p[0]) * 0.985, (i % 2 ? q[1] : p[1]) - 0.6, zz], 0.12); } b.beam([-hw * 0.98, eave - 0.5, zz], [hw * 0.98, eave - 0.5, zz], 0.2); for (const s of [-1, 1]) b.beam([s * (hw - 0.5), 0, zz], [s * (hw - 0.5), eave, zz], 0.34);
+    b.ao = 1; b.use(MAT.LAMP, 0, 1, open > 0.2 ? 90 : 0); for (let q = -2; q <= 2; q++) if (k < fr) b.box(q * w * 0.18, zz + d / fr / 2, 1.3, 0.4, eave - 0.75, eave - 0.6, true, true); }
   if (open > 0.3) c.M.push(x - Math.sin(hdg) * (hd + 6), z + Math.cos(hdg) * (hd + 6), 9, 0.10 * open);
   const cs = Math.cos(hdg), sn = Math.sin(hdg), solid = (lx: number, lz: number, w2: number, d2: number, y1: number, y0 = 0) => c.S.push({ x: x + lx * cs - lz * sn, z: z + lx * sn + lz * cs, hw: w2, hd: d2, hdg, y0: c.y + y0, y1: c.y + y1 });
   solid(-hw + 0.4, 0, 0.6, hd, h); solid(hw - 0.4, 0, 0.6, hd, h); solid(0, -hd + 0.3, hw, 0.5, h); solid(0, 0, hw, hd, h, eave); if (open < 0.5) solid(0, hd, hw, 0.8, h);
@@ -54,15 +57,17 @@ function block(c: Ctx, x: number, z: number, hdg: number, w: number, d: number, 
 const floodMast = (c: Ctx, x: number, z: number, h = 24, hdg = 0) => { const { b } = c; b.frame(x - c.ox, 0, z - c.oz, hdg); b.use(MAT.STEEL, 31, 3); b.cyl(0, 0, 0.32, 0.16, 0, h, 8); b.box(0, 0, 3.6, 0.5, h, h + 0.5); b.use(MAT.LAMP, 0, 3, 60); for (let i = -1; i <= 1; i++) b.quad([i * 1.2 - 0.5, h + 0.05, 0.28], [i * 1.2 + 0.5, h + 0.05, 0.28], [i * 1.2 + 0.5, h + 0.45, 0.28], [i * 1.2 - 0.5, h + 0.45, 0.28]); c.L.add(x, c.y + h + 0.2, z, LC.cool, 1500); c.M.push(x + Math.sin(-hdg) * 14, z + Math.cos(hdg) * 14, h, 1); };
 
 /** Build all geometry and lights for one airfield. */
-export function buildField(a: Airfield): FieldBuild {
+export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
   const sdf = fieldSdf(a), fr = fieldFrame(a), cxz = a.runways[0], lx = Math.round(cxz.x * 1000), lz = Math.round(cxz.z * 1000), L = new LightList(), S: Solid[] = [], M: number[] = [], parts: FieldBuild['parts'] = [], decals: FieldBuild['decals'] = [], y = a.elev;
   const D = (x: number, z: number) => { const i = Math.round((x - fr.x0) / SDF_CELL - 0.5), j = Math.round((z - fr.z0) / SDF_CELL - 0.5); return i < 0 || j < 0 || i >= fr.nx || j >= fr.nz ? -99 : ((sdf[(j * fr.nx + i) * 2] - 127.5) / 127.5) * SDF_RANGE; };
   const cluster = (x: number, z: number, f: (c: Ctx) => void) => { const b = new MeshBuf(1); f({ b, L, S, M, ox: x, oz: z, y }); if (!b.empty) parts.push({ x, z, m: b.done() }); };
-  lighting(a, L, D); lines(a, decals, D);
-  if (a.id === 'halcyon') base(cluster); else if (a.id === 'solana') airport(a, cluster, decals); else lake(a, cluster);
+  const cl = new Clutter(); lighting(a, L, D, cl); lines(a, decals, D); signs(a, cl, D); perimeter(a, cl, shape, D);
+  if (a.id === 'halcyon') { base(cluster); bulkhead(cl, shape, 'ramp', a.elev); } else if (a.id === 'solana') airport(a, cluster, decals); else lake(a, cluster);
   const ld = L.done(); for (let i = 0; i < ld.length; i += 12) { ld[i] -= lx; ld[i + 2] -= lz; }
-  return { sdf, parts, decals, lights: ld, lx, lz, solids: S, glow: glowMap(fr, M) };
+  parts.push(...cl.done()); return { sdf, parts, decals, wires: clusters(cl.wires, a.elev), lights: ld, lx, lz, solids: S, glow: glowMap(fr, M) };
 }
+/** Sort fence segments into 1 km squares, relative to their centres. */
+function clusters(w: number[], y: number) { const m = new Map<string, { x: number; z: number; w: number[] }>(); for (let i = 0; i < w.length; i += 8) { const x = Math.round(w[i] / 1000) * 1000, z = Math.round(w[i + 2] / 1000) * 1000, k = x + ' ' + z; let c = m.get(k); if (!c) m.set(k, (c = { x, z, w: [] })); c.w.push(w[i] - x, w[i + 1] - y, w[i + 2] - z, w[i + 3] - x, w[i + 4] - y, w[i + 5] - z, w[i + 6], w[i + 7]); } return [...m.values()].map((c) => ({ x: c.x, z: c.z, w: new Float32Array(c.w) })); }
 export const GLOW_CELL = 16, GLOW_MAX = 64;
 /** Illuminance on the ground from flood masts and open hangars, in lux, square-root coded. */
 function glowMap(f: ReturnType<typeof fieldFrame>, M: number[]) {
@@ -71,23 +76,23 @@ function glowMap(f: ReturnType<typeof fieldFrame>, M: number[]) {
   for (let i = 0; i < a.length; i++) o[i] = Math.min(255, Math.sqrt(a[i] / GLOW_MAX) * 255); return o;
 }
 
-function lighting(a: Airfield, L: LightList, D: (x: number, z: number) => number) {
+function lighting(a: Airfield, L: LightList, D: (x: number, z: number) => number, c: Clutter) {
   const y = a.elev + 0.35;
   for (const r of a.runways) {
     const t = r.hdg * DEG, ux = Math.sin(t), uz = -Math.cos(t), hl = r.len / 2, hw = r.wid / 2 + 1.6, cx = r.x * 1000, cz = r.z * 1000, at = (al: number, ac: number, o: Parameters<LightList['add']>[5] & { h?: number }, col: readonly [number, number, number], cd: number) => L.add(cx + ux * al - uz * ac, y + (o?.h ?? 0), cz + uz * al + ux * ac, col, cd, o);
-    for (let s = -hl; s <= hl + 1; s += 60) for (const sd of [-hw, hw]) { at(s, sd, { hdg: t, beam: 0.9, elev: 0.05 }, hl - s < 610 ? LC.amber : LC.white, 900); at(s, sd, { hdg: t + Math.PI, beam: 0.9, elev: 0.05 }, s + hl < 610 ? LC.amber : LC.white, 900); }
+    for (let s = -hl; s <= hl + 1; s += 60) for (const sd of [-hw, hw]) { fixture(c, cx + ux * s - uz * sd, cz + uz * s + ux * sd, 0.36, 'white'); at(s, sd, { hdg: t, beam: 0.9, elev: 0.05 }, hl - s < 610 ? LC.amber : LC.white, 900); at(s, sd, { hdg: t + Math.PI, beam: 0.9, elev: 0.05 }, s + hl < 610 ? LC.amber : LC.white, 900); }
     for (const e of [-1, 1]) {
       const h = e < 0 ? t + Math.PI : t;                   // direction the light shines: outwards from this end
       for (let i = -10; i <= 10; i++) { at(e * (hl + 2), (i / 10) * hw, { hdg: h, beam: 0.6, elev: 0.06 }, LC.green, 420); at(e * (hl + 2), (i / 10) * hw, { hdg: h + Math.PI, beam: 0.5, elev: 0.04 }, LC.red, 160); }
       for (let s = 15; s < 2 * hl; s += 30) at(e * (hl - s), 0, { hdg: h, beam: 0.3, elev: 0.04, h: -0.3 }, 2 * hl - s < 300 || (2 * hl - s < 900 && Math.floor(s / 30) & 1) ? LC.red : LC.white, 150);
       for (let s = 30; s <= 900; s += 30) for (const sd of [-1, 1]) for (let q = 0; q < 3; q++) at(e * (hl - s), sd * (9 + q * 1.5), { hdg: h, beam: 0.35, elev: 0.05, h: -0.3 }, LC.white, 110);
       if (a.id === 'mirage') continue;
-      for (let s = 30; s <= 720; s += 30) { const n = s === 300 ? 10 : 2; for (let q = -n; q <= n; q++) at(e * (hl + s), q * (s === 300 ? 1.5 : 1.05), { hdg: h, beam: 0.45, elev: 0.07, h: 0.3 + s * 0.004 }, LC.white, 900); if (s > 300) at(e * (hl + s), 0, { hdg: h, beam: 0.6, elev: 0.08, mode: LM.SEQUENCE, phase: 1 - (s - 300) / 420 * 0.45, h: 1 + s * 0.004 }, LC.cool, 9000); if (s < 300) for (const sd of [-1, 1]) for (let q = 0; q < 3; q++) at(e * (hl + s), sd * (9 + q * 1.5), { hdg: h, beam: 0.45, elev: 0.06 }, LC.red, 420); }
-      for (let q = 0; q < 4; q++) at(e * (hl - 310), -e * 1 * (hw + 14 + q * 9) , { hdg: h, beam: 0.35, elev: (2.5 + q * 0.33) * DEG, mode: LM.PAPI, h: 0.4 }, LC.white, 5200);
+      for (let s = 30; s <= 720; s += 30) { const n = s === 300 ? 10 : 2; for (let q = -n; q <= n; q++) { const ac = q * (s === 300 ? 1.5 : 1.05); fixture(c, cx + ux * e * (hl + s) - uz * ac, cz + uz * e * (hl + s) + ux * ac, 0.62 + s * 0.004, 'bar'); at(e * (hl + s), q * (s === 300 ? 1.5 : 1.05), { hdg: h, beam: 0.45, elev: 0.07, h: 0.3 + s * 0.004 }, LC.white, 900); } if (s > 300) at(e * (hl + s), 0, { hdg: h, beam: 0.6, elev: 0.08, mode: LM.SEQUENCE, phase: 1 - (s - 300) / 420 * 0.45, h: 1 + s * 0.004 }, LC.cool, 9000); if (s < 300) for (const sd of [-1, 1]) for (let q = 0; q < 3; q++) at(e * (hl + s), sd * (9 + q * 1.5), { hdg: h, beam: 0.45, elev: 0.06 }, LC.red, 420); }
+      for (let q = 0; q < 4; q++) { const ac = -e * (hw + 14 + q * 9); papi(c, cx + ux * e * (hl - 310) - uz * ac, cz + uz * e * (hl - 310) + ux * ac, h); at(e * (hl - 310), -e * 1 * (hw + 14 + q * 9) , { hdg: h, beam: 0.35, elev: (2.5 + q * 0.33) * DEG, mode: LM.PAPI, h: 0.15 }, LC.white, 5200); }
     }
   }
   const seen = new Set<number>();
-  for (const t of a.taxiways) for (let i = 1; i < t.pts.length; i++) { const p = t.pts[i - 1], q = t.pts[i], dx = (q[0] - p[0]) * 1000, dz = (q[1] - p[1]) * 1000, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l; for (let s = 10; s < l; s += 36) for (const sd of [-1, 1]) { const w = t.w / 2 + 4.2, x = p[0] * 1000 + ux * s - uz * w * sd, z = p[1] * 1000 + uz * s + ux * w * sd, d = D(x, z), k = Math.round(x / 12) * 100003 + Math.round(z / 12); if (Math.abs(d) < 4 && !seen.has(k)) { seen.add(k); L.add(x, y, z, LC.blue, 26); } } }
+  for (const t of a.taxiways) for (let i = 1; i < t.pts.length; i++) { const p = t.pts[i - 1], q = t.pts[i], dx = (q[0] - p[0]) * 1000, dz = (q[1] - p[1]) * 1000, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l; for (let s = 10; s < l; s += 36) for (const sd of [-1, 1]) { const w = t.w / 2 + 4.2, x = p[0] * 1000 + ux * s - uz * w * sd, z = p[1] * 1000 + uz * s + ux * w * sd, d = D(x, z), k = Math.round(x / 12) * 100003 + Math.round(z / 12); if (Math.abs(d) < 4 && !seen.has(k)) { seen.add(k); fixture(c, x, z, 0.34, 'blue'); L.add(x, y, z, LC.blue, 26); } } }
 }
 /** Yellow taxi lines, hold-short bars and service-road edges as line decals. */
 function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: number) => number) {
@@ -100,7 +105,20 @@ function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: number)
     // hold-short markings 75 m from the runway centre line
     for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]), u = [(P[i][0] - P[i - 1][0]) / l, (P[i][1] - P[i - 1][1]) / l]; let was = onRunway(P[i - 1][0], P[i - 1][1], 52); for (let s = 0; s <= l; s += 1) { const x = P[i - 1][0] + u[0] * s, z = P[i - 1][1] + u[1] * s, now = onRunway(x, z, 52); if (now !== was) { const sg = now ? -1 : 1, hw = t.w / 2; for (let k = 0; k < 4; k++) { const o = sg * (k * 0.62); line([x + u[0] * o - u[1] * hw, z + u[1] * o + u[0] * hw], [x + u[0] * o + u[1] * hw, z + u[1] * o - u[0] * hw], 0.32, 28, k < 2 ? 18 : 0); } was = now; } } }
   }
+  if (a.id === 'halcyon') { // parking place on the bay ramp: black-edged lead-in line from the hangar door and a stop bar at the nose wheel
+    const s = SPOTS.stage, x = s.x * 1000, z = s.z * 1000; for (const [w, c] of [[0.34, 30], [0.17, 28]]) { line([x - 62, z], [x + 52, z], w, c); line([x + 4.78, z - 1], [x + 4.78, z + 1], w, c); }
+  }
   if (!b.empty) out.push({ x: ox, z: oz, m: b.done() });
+}
+/** Rubber wheel chock with its ridge along local x. */
+function chock(b: MeshBuf, x: number, z: number, w = 0.5, d = 0.2, h = 0.15) {
+  const l = x - w / 2, r = x + w / 2, f = z + d / 2, k = z - d / 2; b.use(MAT.CONCRETE, 28, 3); b.quad([l, 0.02, f], [r, 0.02, f], [r, h, z], [l, h, z]); b.quad([r, 0.02, k], [l, 0.02, k], [l, h, z], [r, h, z]); b.quad([r, 0.02, f], [r, 0.02, k], [r, h, z], [r, h, z]); b.quad([l, 0.02, k], [l, 0.02, f], [l, h, z], [l, h, z]);
+}
+/** Wheeled flight-line fire extinguisher. */
+function fireBottle(b: MeshBuf) {
+  b.use(MAT.GLOSS, 24, 5); b.cyl(0, 0, 0.27, 0.27, 0.34, 1.12, 18); b.cyl(0, 0, 0.27, 0.10, 1.12, 1.27, 18); b.cyl(0, 0, 0.18, 0.27, 0.27, 0.34, 18, false); b.use(MAT.STEEL, 31, 5); b.cyl(0, 0, 0.05, 0.05, 1.27, 1.40, 8); b.box(0, 0.02, 0.22, 0.10, 1.34, 1.40, true, true);
+  b.use(MAT.STEEL, 30, 5); for (const s of [-1, 1]) { b.beam([s * 0.29, 0.22, 0.10], [s * 0.29, 1.22, 0.40], 0.035); b.beam([s * 0.29, 0.22, 0.10], [s * 0.29, 0.06, -0.42], 0.035); const N = 14, x0 = s * 0.31, x1 = s * 0.40, P = (i: number, x: number, r: number) => { const t = (i / N) * 2 * Math.PI; return [x, 0.22 + Math.sin(t) * r, 0.10 + Math.cos(t) * r]; }; b.use(MAT.CONCRETE, 30, 5); for (let i = 0; i < N; i++) { b.quad(P(i, x1, 0.2), P(i, x0, 0.2), P(i + 1, x0, 0.2), P(i + 1, x1, 0.2)); b.quad(P(i, x1, 0.2), P(i + 1, x1, 0.2), [x1, 0.22, 0.10], [x1, 0.22, 0.10]); b.quad(P(i + 1, x0, 0.2), P(i, x0, 0.2), [x0, 0.22, 0.10], [x0, 0.22, 0.10]); } b.use(MAT.STEEL, 30, 5); }
+  b.beam([-0.29, 1.22, 0.40], [0.29, 1.22, 0.40], 0.035); b.beam([-0.29, 0.06, -0.42], [0.29, 0.06, -0.42], 0.035); b.use(MAT.CONCRETE, 30, 5); for (let i = 0; i < 12; i++) { const A = (k: number) => { const t = (k / 12) * 2 * Math.PI; return [Math.cos(t) * 0.17, 0.78 + Math.sin(t) * 0.17, -0.31]; }; b.beam(A(i), A(i + 1), 0.045); }
 }
 /** A painted line of constant width; the material widens it to at least a pixel. Coordinates relative to the buffer origin. */
 export function decalLine(b: MeshBuf, p: number[], q: number[], w: number, col: number, dash = 0, y = 0) {
@@ -112,10 +130,23 @@ export function decalLine(b: MeshBuf, p: number[], q: number[], w: number, col: 
 function base(cl: (x: number, z: number, f: (c: Ctx) => void) => void) {
   // bay-side ramp with two sheltered hangars: the menu scene
   cl(11300, -11900, (c) => {
-    const H = SPOTS.hangar; hangar(c, H.x * 1000, H.z * 1000 - 470, 0, 46, 38, 14.5, 1, 6); hangar(c, H.x * 1000 + 74, H.z * 1000 - 470, 0, 46, 38, 14.5, 0.35, 6); hangar(c, H.x * 1000 - 74, H.z * 1000 - 470, 0, 46, 38, 14.5, 0, 6);
+    hangar(c, 11020, -12330, 0, 46, 38, 14.5, 1, 6); hangar(c, 11094, -12330, 0, 46, 38, 14.5, 0.35, 6); hangar(c, 10946, -12330, 0, 46, 38, 14.5, 0, 6);
     block(c, 11235, -12322, 0, 40, 15, 2, MAT.OFFICE, 6, 12); vehicle(c.b, 'fuel', 11110 - c.ox, 0.02, -12262 - c.oz, 1.2, 47, 3); vehicle(c.b, 'pickup', 11128 - c.ox, 0.02, -12276 - c.oz, -0.4, 0, 4); vehicle(c.b, 'tug', 11052 - c.ox, 0.02, -12268 - c.oz, 2.4, 28, 5);
-    for (let i = 0; i < 9; i++) palm(c.b, 10660 + i * 27 + ((i * 7) % 5) - c.ox, 0, -12345 - ((i * 13) % 9) - c.oz, 9 + (i % 4) * 1.6, i * 17 + 3);
     for (const x of [10780, 10960, 11200, 11420]) floodMast(c, x, -12308, 20, 0);
+  });
+  // the hangar by the water: background of the menu
+  cl(10440, -11200, (c) => {
+    const H = SPOTS.hangar, h = (H.hdg - 180) * DEG, x = H.x * 1000 - Math.sin(H.hdg * DEG) * 19.5, z = H.z * 1000 + Math.cos(H.hdg * DEG) * 19.5, at = (r: number, f: number): [number, number] => [H.x * 1000 + Math.cos(h) * r - Math.sin(h) * f - c.ox, H.z * 1000 + Math.sin(h) * r + Math.cos(h) * f - c.oz]; hangar(c, x, z, h, 46, 38, 14.5, 1, 6);
+    const v = (k: Parameters<typeof vehicle>[1], r: number, f: number, a: number, col: number, s: number) => { const p = at(r, f); vehicle(c.b, k, p[0], 0.05, p[1], h + a, col, s); }; v('tug', -12, -9, 0.3, 28, 3); v('pickup', 15.5, -13, 2.9, 0, 4); v('fuel', 31, -4, 0.1, 47, 6);
+    // benches, tool chests and work stands along the walls
+    c.b.frame(x - c.ox, 0, z - c.oz, h); for (let i = 0; i < 7; i++) for (const s of [-1, 1]) { c.b.use(MAT.GLOSS, [24, 29, 24, 25, 29, 24, 31][(i + (s > 0 ? 2 : 0)) % 7], i); c.b.box(s * 20.8, -15 + i * 4.3, 1.0, 1.5 + (i % 3) * 0.5, 0.12, 0.95 + ((i * 5) % 3) * 0.22, true); }
+    c.b.use(MAT.STEEL, 28, 2); for (const [q, w] of [[-9, 5], [7, 9]]) { for (const e of [-1.2, 1.2]) for (const f of [-0.9, 0.9]) c.b.beam([q + e, 0, w + f - 14], [q + e, 2.6, w + f - 14], 0.07); c.b.box(q, w - 14, 2.6, 2.0, 2.55, 2.65, true, true); for (let i = 0; i < 8; i++) c.b.beam([q - 1.2 - (7 - i) * 0.22, 0.3 + i * 0.31, w - 14.8], [q - 1.2 - (7 - i) * 0.22, 0.3 + i * 0.31, w - 13.2], 0.05, 0.2); }
+    floodMast(c, 10600, -11075, 20, Math.PI * 0.75); floodMast(c, 10498, -11296, 20, -0.5);
+  });
+  // equipment around the parking place of the menu, in the axes of an aircraft standing there
+  cl(10528, -11195, (c) => {
+    const s = SPOTS.stage, f = (r = 0, aft = 0, t = 0) => { const h = s.hdg * DEG; c.b.frame(s.x * 1000 - c.ox + Math.cos(h) * r - Math.sin(h) * aft, 0, s.z * 1000 - c.oz + Math.sin(h) * r + Math.cos(h) * aft, h + t); }; f(); for (const x of [-1.615, 1.615]) { for (const e of [-0.37, 0.37]) chock(c.b, x, 1.27 + e); c.b.use(MAT.STEEL, 27, 3); c.b.beam([x + 0.29, 0.05, 0.9], [x + 0.29, 0.05, 1.64], 0.018); }
+    f(19, 71, 0.9); fireBottle(c.b); f(21, 71.4, 1.4); fireBottle(c.b);
   });
   // flight line
   for (let i = 0; i < 6; i++) cl(13050 + i * 340, -13750, (c) => { const x = 13060 + i * 330; if (Math.abs(x - 13900) > 90) { hangar(c, x, -13790, Math.PI, 70, 58, 19, i % 3 === 0 ? 0.8 : i % 3 === 1 ? 0 : 0.45, i % 2 ? 6 : 4); block(c, x + 62, -13792, 0, 26, 44, 3, MAT.OFFICE, 4, 30 + i); } floodMast(c, x - 60, -13852, 26, Math.PI); floodMast(c, x + 100, -13852, 26, Math.PI); vehicle(c.b, i % 2 ? 'van' : 'fuel', x + 40 - c.ox, 0.02, -13850 - c.oz, 1.57, i % 2 ? 0 : 47, i); });

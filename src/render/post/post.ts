@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, Loop, clamp, dot, exp, float, floor, fract, int, length, log, max, min, mix, pow, saturate, screenCoordinate, select, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4, mat3, fn } from '../tsl';
+import { Fn, If, Loop, clamp, dot, exp, float, floor, fract, int, length, log, max, min, mix, pow, saturate, screenCoordinate, select, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4, mat3, fn } from '../tsl';
 import type { N } from '../tsl';
 import { Pass, makeTarget } from '../gpu';
 
@@ -12,8 +12,8 @@ export class Post {
   /** pilot effects: grey-out and tunnel vision under load, red-out under negative load */
   readonly blackout = uniform(0); readonly redout = uniform(0);
   readonly fade = uniform(1); readonly saturation = uniform(1.04);
-  readonly rain = uniform(0); readonly time = uniform(0);
-  readonly motion = uniform(new THREE.Vector4(0, 0, 0, 0));        // screen-space blur: focus of expansion xy, radial amount, roll amount
+  /** blur of moving scenery: focus of expansion xy, radial amount, rotation */ readonly motion = uniform(new THREE.Vector4(0.5, 0.5, 0, 0));
+  /** the same for a turning camera, in uv; z is the aspect ratio */ readonly pan = uniform(new THREE.Vector3(0, 0, 2)); /** disc on screen that stays sharp: centre, radius in picture heights */ readonly still = uniform(new THREE.Vector3(0.5, 0.5, 0));
   /** position of the sun on screen (uv, 1 when it can be seen), its disc radius in uv, its colour, and tangents of the half field of view */
   readonly sunUv = uniform(new THREE.Vector3(0, 0, 0)); readonly sunR = uniform(new THREE.Vector2(0.01, 0.01)); readonly sunCol = uniform(new THREE.Color(0, 0, 0)); readonly tan = uniform(new THREE.Vector2(1, 0.5)); readonly glare = uniform(1);
   /** partial adaptation of the eye to the colour of the light */ readonly balance = uniform(new THREE.Vector3(1, 1, 1)); private readonly dark = uniform(0);
@@ -91,14 +91,11 @@ export class Post {
     this.composite = new Pass(Fn(() => {
       const q0 = uv(), ds = this.distort.sample(q0).level(0).rg, q = q0.add(ds).toVar();
       // restrained radial and rotational blur, driven by the flight state
-      const foe = this.motion.xy, r = q.sub(foe), amt = this.motion.z, tan = vec2(r.y.negate(), r.x).mul(this.motion.w);
-      const vel = r.mul(amt).mul(smoothstep(0.12, 0.75, length(r))).add(tan).toVar();
+      const foe = this.motion.xy, r = q.sub(foe), amt = this.motion.z, asp = this.pan.z, tan = vec2(q.y.sub(0.5).negate().div(asp), q.x.sub(0.5).mul(asp)).mul(this.motion.w);
+      const keep = length(q.sub(this.still.xy).mul(vec2(asp, 1))), vel = r.mul(amt).mul(smoothstep(0.12, 0.75, length(r))).add(tan).add(this.pan.xy).mul(smoothstep(this.still.z.mul(0.8), this.still.z.mul(1.5).add(0.02), keep)).toVar();
       const n = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))))).toVar();
       const c = this.src.sample(q).level(0).rgb.toVar();
-      const blurOn = step(0.0004, length(vel));
-      const b = c.toVar();
-      for (let k = 1; k <= 4; k++) b.addAssign(this.src.sample(q.sub(vel.mul(n.add(k - 1).div(4)))).level(0).rgb);
-      c.assign(mix(c, b.div(5), blurOn));
+      If(length(vel).greaterThan(0.0006), () => { const b = c.toVar(); for (let k = 1; k <= 5; k++) b.addAssign(min(this.src.sample(q.add(vel.mul(n.add(k - 1).div(5).sub(0.5)))).level(0).rgb, vec3(40))); c.assign(b.div(6)); });
       c.assign(mix(c, bloom.sample(q).level(0).rgb, this.bloomStrength));
       // light of the sun scattered inside the lens: a tight core and a faint wide veil
       const g = length(q0.sub(this.sunUv.xy).mul(this.tan).mul(2 * 57.3)).toVar(), sv = this.expCur.sample(vec2(0.5)).level(0).g;

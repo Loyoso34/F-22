@@ -173,6 +173,11 @@ export class Clouds {
   }
   /** Move with the wind at cloud height. `from` in degrees. */
   move(dt: number, wind: number, from: number) { const v = wind * 1.5 + 2, a = from * DEG; this.drift[0] += Math.sin(a) * v * dt; this.drift[1] -= Math.cos(a) * v * dt; this.rise = (this.rise + dt * 0.4) % BASE_M; }
+  /** Shift the cloud field so that the sun reaches a place through a gap; for staged scenes. */
+  part(p: V3) {
+    const L = this.e.light.dir.value as THREE.Vector3, n = this.now, ly = Math.max(L.y, 0.03), N = 70, free = () => { let q = 0; for (let i = 0; i < N; i++) { const s = (n.base + ((i + 0.5) / N) * (n.top - n.base) - p[1]) / ly; for (const w of [-0.02, 0, 0.02]) q += this.cpu(p[0] + this.drift[0] + (L.x - L.z * w) * s, p[1] + L.y * s, p[2] + this.drift[1] + (L.z + L.x * w) * s); } return q; };
+    let best = 1e9, bx = 0, bz = 0; for (let i = 0; i < 260 && best > 0.02; i++) { const a = i * 2.39996, r = 900 * Math.sqrt(i); this.drift[0] = Math.cos(a) * r; this.drift[1] = Math.sin(a) * r; const q = free(); if (q < best) { best = q; bx = this.drift[0]; bz = this.drift[1]; } } this.drift[0] = bx; this.drift[1] = bz; this.cut();
+  }
   /** Redraw everything at once after a cut, a change of hour or of weather. */
   cut() { this.reset = 3; this.full = 1; }
   private render(r: THREE.WebGPURenderer, dt: number) {

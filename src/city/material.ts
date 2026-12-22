@@ -19,6 +19,11 @@ export const stripe = fn(([x, w, f]) => { const I = (v: N) => floor(v).mul(w).ad
 export const bandAA = fn(([x, a, b, f]) => { const g = max(f, 1e-4); return saturate(min(x.add(g.mul(0.5)), b).sub(max(x.sub(g.mul(0.5)), a)).div(g)); });
 export const hash21 = fn(([p]) => { const q = fract(vec3(p.x, p.y, p.x).mul(vec3(0.1031, 0.1030, 0.0973))).toVar(); q.addAssign(dot(q, q.yzx.add(33.33))); return fract(q.x.add(q.y).mul(q.z)); });
 
+/** One low in the pavement where water gathers first: centre in the coordinates of the noise, 1/radius², depth. */
+export const basin = uniform(new THREE.Vector4(0, 0, 0, 0));
+/** Standing water on pavement at W, 0..1, from noise with periods of 53, 17 and 6.3 m; `j` is 1 in joints, which drain. */
+export const puddle = (W: N, a: N, b: N, c: N, wet: N, j: N): N => { const q = W.sub(basin.xy); return smoothstep(0.60, 0.645, a.mul(0.55).add(b.mul(0.45)).add(c.sub(0.5).mul(0.10)).sub(j.mul(0.05)).add(exp(dot(q, q).mul(basin.z).negate()).mul(basin.w)).add(wet.mul(0.16))).mul(smoothstep(0.02, 0.3, wet)); };
+
 export class StructureKit {
   readonly palette = uniformArray(PALETTE.map((c) => new THREE.Vector3(...c)), 'vec3');
   /** fraction of windows lit after dark, changes with the hour */
@@ -50,7 +55,7 @@ export class StructureKit {
     })();
     const fragment = Fn(() => {
       const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V), W = P.xz.add(F.originMod), per = id.w.div(10), dash = select(per.greaterThan(0.05), stripe(vS.z.div(max(per, 0.05)), float(0.5), fwidth(vS.z).div(max(per, 0.05))), float(1)), wear = smoothstep(0.26, 0.55, texture(noise, W.mul(1 / 5.7)).r.mul(0.6).add(texture(noise, W.mul(1 / 41)).g.mul(0.5))).mul(0.5).add(0.45);
-      const cov = bandAA(vS.x, vS.y.negate(), vS.y, fwidth(vS.x)).mul(dash).mul(wear), N0 = vec3(0, 1, 0), alb = this.palette.element(id.y.toInt());
+      const n1 = texture(noise, W.mul(1 / 53)).r, pud = puddle(W, n1, texture(noise, W.mul(1 / 17)).g, texture(noise, W.mul(1 / 6.3)).r, F.wet, float(0)), cov = bandAA(vS.x, vS.y.negate(), vS.y, fwidth(vS.x)).mul(dash).mul(wear).mul(pud.mul(-0.88).add(1)), N0 = vec3(0, 1, 0), alb = this.palette.element(id.y.toInt()).mul(F.wet.mul(-0.4).add(1));
       const out = alb.mul(light.lightAt(P.y).mul(groundLight(this.d, P, N0)).mul(max(light.dir.y, 0)).div(Math.PI).add(light.skyDiffuse(N0))); return vec4(atm.aerial(out, dist, screenUV), cov);
     })();
     return rawMaterial('paint', vertex, fragment, { transparent: true, side: THREE.DoubleSide });
@@ -80,7 +85,7 @@ export class StructureKit {
       const u = vU.x.toVar(), v = vU.y.toVar(), fu = fwidth(vU.x).add(1e-4).toVar(), fv = fwidth(vU.y).add(1e-4).toVar(), W = vec3(P.x.add(F.originMod.x), P.y, P.z.add(F.originMod.y)).toVar();
       const col = (mv ? select(id.y.greaterThan(62.5), vT, this.palette.element(min(id.y, 47).toInt())) : this.palette.element(id.y.toInt())).toVar();
       const wallA = W.x.mul(n.z).sub(W.z.mul(n.x)).toVar(), grime = select(n.y.abs().greaterThan(0.6), texture(noise, W.xz.mul(1 / 31)).r, texture(noise, vec2(wallA.div(23), W.y.div(41))).r).toVar(), fineN = select(n.y.abs().greaterThan(0.6), texture(noise, W.xz.mul(1 / 3.1)).g, texture(noise, vec2(wallA.div(2.3), W.y.div(2.3))).g).toVar();
-      const alb = col.toVar(), rough = float(0.85).toVar(), metal = float(0).toVar(), f0 = float(0.04).toVar(), glass = float(0).toVar(), emit = vec3(0).toVar(), ao = vN.w.toVar(), tint = vec3(0.03, 0.035, 0.04).toVar();
+      const alb = col.toVar(), rough = float(0.85).toVar(), metal = float(0).toVar(), f0 = float(0.04).toVar(), glass = float(0).toVar(), emit = vec3(0).toVar(), indoor = vec3(0).toVar(), ao = vN.w.toVar(), tint = vec3(0.03, 0.035, 0.04).toVar();
       const night = F.night, up = step(0.6, n.y);
       /** lit window: which cell, how likely */
       const window = (cell: N, share: N, cover: N, wide: N, high: N) => {
@@ -119,7 +124,7 @@ export class StructureKit {
         const x = u.div(0.33), y = v.div(0.42), f = fu.div(0.33), k = smoothstep(0.9, 0.25, f); alb.mulAssign(hash21(vec2(floor(x), floor(y))).sub(0.5).mul(0.5).mul(k).add(1).mul(cos(x.mul(2 * Math.PI)).mul(0.28).mul(k).add(0.92)).mul(stripe(y, float(0.16), fv.div(0.42)).mul(-0.35).add(1.04))); rough.assign(0.8);
       }).ElseIf(is(MAT.SHINGLE), () => { alb.mulAssign(hash21(vec2(floor(u.div(0.32)), floor(v.div(0.16)))).sub(0.5).mul(0.45).mul(smoothstep(0.5, 0.1, fv)).add(1)); rough.assign(0.93); })
         .ElseIf(is(MAT.FLAT), () => { alb.mulAssign(grime.sub(0.5).mul(0.55).add(1)); alb.mulAssign(max(stripe(u.div(3.6), float(0.012), fu.div(3.6)), stripe(v.div(12), float(0.004), fv.div(12))).mul(-0.3).add(1)); rough.assign(0.9); })
-        .ElseIf(is(MAT.METAL), () => { const x = u.div(0.42), k = smoothstep(0.8, 0.2, fu.div(0.42)); alb.mulAssign(cos(x.mul(2 * Math.PI)).mul(0.13).mul(k).add(1).mul(stripe(v.div(7.3), float(0.006), fv.div(7.3)).mul(-0.35).add(1)).mul(grime.sub(0.5).mul(0.22).add(1))); rough.assign(0.5); metal.assign(0.25); emit.addAssign(alb.mul(vec3(1, 0.86, 0.66)).mul(ext.mul(0.45))); })
+        .ElseIf(is(MAT.METAL), () => { const x = u.div(0.42), k = smoothstep(0.8, 0.2, fu.div(0.42)); alb.mulAssign(cos(x.mul(2 * Math.PI)).mul(0.13).mul(k).add(1).mul(stripe(v.div(7.3), float(0.006), fv.div(7.3)).mul(-0.35).add(1)).mul(grime.sub(0.5).mul(0.22).add(1))); rough.assign(0.5); metal.assign(0.25); indoor.addAssign(alb.mul(vec3(1, 0.80, 0.55)).mul(ext.mul(1.9))); })
         .ElseIf(is(MAT.CONTAINER), () => { const x = u.div(0.28), k = smoothstep(0.7, 0.2, fu.div(0.28)).mul(up.oneMinus()); alb.mulAssign(sin(x.mul(2 * Math.PI)).mul(0.22).mul(k).add(1).mul(grime.sub(0.5).mul(0.5).add(0.95))); rough.assign(0.55); })
         .ElseIf(is(MAT.ROAD), () => {
           // ext: lanes (low 4 bits), 16 two-way with yellow centre line, 32 without markings. u across from the left edge, v along.
@@ -129,7 +134,7 @@ export class StructureKit {
           const dash = stripe(v.div(12), float(0.27), fv.div(12)), sep = line(k.mul(lw), w0).mul(inside), wear = smoothstep(0.32, 0.55, fineN.add(grime.mul(0.4))).mul(0.45).add(0.5);
           const white = edges.add(sep.mul(mid.oneMinus()).mul(dash)), yel = bandAA(abs(c.sub(k.mul(lw))), float(0.07), float(0.20), fu).mul(inside).mul(mid); alb.assign(mix(alb, vec3(0.62, 0.62, 0.60), saturate(white).mul(wear).mul(bare.oneMinus()))); alb.assign(mix(alb, vec3(0.55, 0.33, 0.035), saturate(yel).mul(wear).mul(bare.oneMinus())));
         })
-        .ElseIf(is(MAT.SLAB), () => { emit.addAssign(alb.mul(vec3(1, 0.86, 0.66)).mul(ext.mul(0.45))); alb.mulAssign(grime.sub(0.5).mul(0.3).add(fineN.sub(0.5).mul(0.22)).add(1).mul(max(stripe(u.div(2.4), float(0.012), fu.div(2.4)), stripe(v.div(2.4), float(0.012), fv.div(2.4))).mul(-0.4).add(1))); })
+        .ElseIf(is(MAT.SLAB), () => { indoor.addAssign(alb.mul(vec3(1, 0.80, 0.55)).mul(ext.mul(1.9))); alb.mulAssign(grime.sub(0.5).mul(0.3).add(fineN.sub(0.5).mul(0.22)).add(1).mul(max(stripe(u.div(2.4), float(0.012), fu.div(2.4)), stripe(v.div(2.4), float(0.012), fv.div(2.4))).mul(-0.4).add(1))); })
         .ElseIf(is(MAT.LAWN, MAT.HEDGE, MAT.LEAF), () => { alb.mulAssign(fineN.sub(0.5).mul(0.9).add(grime.sub(0.5).mul(0.5)).add(1)); alb.assign(mix(alb, vec3(0.13, 0.115, 0.05), smoothstep(0.55, 0.8, grime).mul(0.5).mul(up))); rough.assign(0.95); })
         .ElseIf(is(MAT.POOL), () => {
           const t = F.time, w1 = texture(noise, W.xz.mul(1 / 5.3).add(vec2(t.mul(0.03), t.mul(0.021)))).rg.sub(0.5), ca = texture(noise, W.xz.mul(1 / 2.9).add(vec2(t.mul(-0.03), t.mul(0.04)))).b; n.assign(normalize(vec3(w1.x.mul(0.10), 1, w1.y.mul(0.10))));
@@ -140,7 +145,7 @@ export class StructureKit {
         .ElseIf(is(MAT.GLASS), () => { glass.assign(1); tint.assign(col.mul(0.6)); emit.addAssign(vec3(1, 0.86, 0.62).mul(ext.div(255).mul(160))); })
         .ElseIf(is(MAT.WOOD), () => { alb.mulAssign(texture(noise, vec2(u.div(0.7), v.div(9))).r.mul(0.7).add(0.65).mul(stripe(u.div(0.15), float(0.07), fu.div(0.15)).mul(-0.5).add(1))); })
         .ElseIf(is(MAT.NEON), () => { emit.addAssign(col.mul(col).mul(ext.mul(9)).mul(1.4)); alb.mulAssign(0.5); rough.assign(0.4); })
-        .ElseIf(is(MAT.LAMP), () => { emit.addAssign(col.mul(ext.mul(40))); })
+        .ElseIf(is(MAT.LAMP), () => { const e = col.mul(ext.mul(40)), on = step(79.5, ext); emit.addAssign(e.mul(on.oneMinus())); indoor.addAssign(e.mul(on)); })
         .ElseIf(is(MAT.HELIPAD), () => {
           // centred at uv (12, 12): ring and H
           const q = vec2(u.sub(12), v.sub(12)), r = length(q), f = max(fu, fv), ring = bandAA(r, float(9.2), float(9.8), f), H = max(bandAA(abs(q.x), float(1.9), float(2.6), f).mul(bandAA(abs(q.y), float(-1), float(3.6), f)), bandAA(abs(q.y), float(-1), float(0.35), f).mul(bandAA(abs(q.x), float(-1), float(2.4), f))); alb.mulAssign(grime.mul(0.4).add(0.8)); alb.assign(mix(alb, vec3(0.7, 0.7, 0.68), max(ring, H).mul(0.85)));
@@ -161,7 +166,7 @@ export class StructureKit {
       // street-level lighting: strong near the ground, fading up the walls
       const lux = mix(exp(v.max(0).mul(-0.11)).mul(11), float(14), step(9.5, M)).mul(select(M.equal(MAT.ROAD).or(M.equal(MAT.SLAB)), float(1.2), float(1)));
       emit.addAssign(alb.mul(vec3(1.0, 0.72, 0.44)).mul(lux).mul(this.streetGlow).mul(glass.oneMinus()).div(Math.PI));
-      base.addAssign(alb.mul(light.local(P, n)).mul(glass.oneMinus())); base.addAssign(emit.mul(F.pre.mul(NIT)).mul(night));
+      base.addAssign(alb.mul(light.local(P, n)).mul(glass.oneMinus())); base.addAssign(emit.mul(night).add(indoor).mul(F.pre.mul(NIT)));
       return vec4(atm.aerial(base, dist, screenUV), 1);
     })();
     return rawMaterial(name, vertex, fragment);

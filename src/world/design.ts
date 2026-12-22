@@ -70,7 +70,8 @@ export const SHAPES: Shape[] = [
   C(rect(6.6, 3.05, 6.9, 3.42), 3.4, 2.5, 'marina'), C(rect(6.98, -4.45, 7.25, -4.2), 3.2, 2.5, 'marina'), C([[7.45, -6.1], [7.95, -6.18], [7.95, -6.08], [7.45, -5.98]], 3, 2.5),
   // jetties of the main inlet
   F(ribbon([[7.3, 5.16], [8.35, 5.24]], 0.02), 1.7, 4, 'jetty'), F(ribbon([[6.9, 5.86], [8.2, 5.92]], 0.02), 1.7, 4, 'jetty'),
-  // Raptor ramp on the bay side of the air base
+  // cove and made ground of the Raptor ramp on the bay side of the air base
+  C([[8.75, -10.55], [9.35, -10.95], [9.78, -11.36], [10.08, -11.7], [10.5, -11.75], [10.7, -11.3], [11.3, -10.93], [11.95, -10.88], [12.1, -10.5], [10.6, -10.3], [9.4, -10.2]], 3.4, 42, 'cove'),
   F([[10.3, -12.6], [12.35, -12.6], [12.35, -11.35], [11.95, -11.02], [10.62, -10.98], [10.3, -11.25]], 3.2, 2.5, 'ramp'),
   ...CANALS.flatMap((c) => [C(ribbon(c.trunk, c.w)), ...c.fingers.map((f) => C(capsule(f.a, f.b, c.fw / 2, 5)))]),
 ];
@@ -87,8 +88,8 @@ export const AIRFIELDS: Airfield[] = [
       { id: 'main', x: 14.13, z: -14.6, hdg: 90, len: 3660, wid: 46, names: ['09R', '27L'], surface: 'concrete' },
       { id: 'north', x: 13.2, z: -15.55, hdg: 90, len: 3050, wid: 46, names: ['09L', '27R'], surface: 'asphalt' },
     ],
-    ground: [[10.1, -13.3], [11.6, -16.1], [15.2, -16.1], [16.4, -15.1], [16.4, -13.9], [15.3, -13.2], [12.9, -13.0], [12.5, -11.2], [10.3, -11.1]],
-    aprons: [{ pts: rect(12.95, -14.3, 14.85, -13.86), kind: 'concrete' }, { pts: [[10.62, -12.3], [12.15, -12.3], [12.15, -11.42], [11.88, -11.16], [10.72, -11.12], [10.62, -11.25]], kind: 'concrete' }, { pts: rect(12.12, -14.72, 12.3, -14.41), kind: 'asphalt' }, { pts: rect(15.96, -14.72, 16.14, -14.41), kind: 'asphalt' }],
+    ground: [[10.1, -13.3], [11.6, -16.1], [15.2, -16.1], [16.4, -15.1], [16.4, -13.9], [15.3, -13.2], [12.9, -13.0], [12.31, -12.5], [12.31, -11.37], [11.92, -11.05], [10.63, -11.02], [10.335, -11.265], [10.335, -12.5]],
+    aprons: [{ pts: rect(12.95, -14.3, 14.85, -13.86), kind: 'concrete' }, { pts: [[10.62, -12.3], [12.15, -12.3], [12.15, -11.42], [11.88, -11.16], [10.72, -11.05], [10.655, -11.045], [10.365, -11.285], [10.365, -11.62], [10.62, -11.74]], kind: 'concrete' }, { pts: rect(12.12, -14.72, 12.3, -14.41), kind: 'asphalt' }, { pts: rect(15.96, -14.72, 16.14, -14.41), kind: 'asphalt' }],
     taxiways: [
       { pts: [[12.2, -14.41], [16.05, -14.41]], w: 23 }, { pts: [[11.6, -15.25], [14.8, -15.25]], w: 23 },
       { pts: [[12.33, -14.6], [12.33, -14.41]], w: 28 }, { pts: [[15.93, -14.6], [15.93, -14.41]], w: 28 }, { pts: [[13.2, -14.6], [13.36, -14.41]], w: 24 }, { pts: [[14.13, -14.6], [14.13, -14.41]], w: 24 }, { pts: [[15.06, -14.6], [14.9, -14.41]], w: 24 },
@@ -179,5 +180,10 @@ export const LAKES: { x: number; z: number; a: number; b: number; ang: number; l
   { x: -41, z: -30, a: 5.2, b: 2.6, ang: 35, level: 212 }, { x: -47.5, z: 16, a: 3.4, b: 1.9, ang: -20, level: 148 }, { x: -62, z: -112, a: 4.6, b: 2.2, ang: 60, level: 520 },
 ];
 /** Places the presets and menu refer to. */
-export const SPOTS = { ramp: { x: 11.16, z: -11.47, hdg: 128 }, hangar: { x: 11.02, z: -11.86 } };
+/** Palms planted on the air base, where nothing grows by itself: x and z in metres, size, 1 for a royal palm. */
+export const PALMS: [number, number, number, number][] = [
+  [10429.5, -11167, 1.06, 0], [10434.2, -11158.5, 0.86, 0], [10427, -11150.5, 1.16, 0], [10436.5, -11142, 0.96, 0], [10430, -11131.5, 1.08, 0], [10441.5, -11149, 0.74, 0],
+  ...Array.from({ length: 9 }, (_, i) => [10660 + i * 27 + ((i * 7) % 5), -12345 - ((i * 13) % 9), 0.74 + (i % 4) * 0.09, 1] as [number, number, number, number]),
+];
+export const SPOTS = { /** where the aircraft stands behind the menu */ stage: { x: 10.528, z: -11.195, hdg: 90 }, /** middle of the doors of the hangar beside it, and the way they face */ hangar: { x: 10.4535, z: -11.197, hdg: 90 }, /** low in the pavement in front of the stage where rain water gathers: radius in metres, depth in units of the puddle noise */ basin: { x: 10.5425, z: -11.2005, r: 15, depth: 0.17 } };
 export const CITY_BOUNDS = { x0: -23.2, z0: -26, x1: 9.2, z1: 23 };

@@ -1,15 +1,15 @@
 import * as THREE from 'three/webgpu';
 import { DEG } from '../core/math';
-import { AIRFIELDS } from '../world/design';
+import { AIRFIELDS, SPOTS } from '../world/design';
 import type { Airfield, Runway } from '../world/design';
 import type { SurfaceDeps } from '../world/terrain';
 import { groundLight } from '../world/terrain';
-import { Discard, Fn, If, abs, attribute, exp, float, floor, fwidth, length, max, mix, modelWorldMatrix, normalize, saturate, screenUV, select, smoothstep, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Discard, Fn, If, abs, attribute, exp, float, floor, fwidth, length, max, mix, modelWorldMatrix, normalize, reflect, saturate, screenUV, select, smoothstep, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { dataTexture, rawMaterial } from '../render/gpu';
 import { makeCurve, toClipNear } from '../render/space';
 import { LAYER } from '../render/shadows';
-import { NIT, bandAA, hash21, stripe } from '../city/material';
+import { NIT, bandAA, basin, hash21, puddle, stripe } from '../city/material';
 import { GH, GLYPHS, GPAD, GW, makeDigits } from './digits';
 
 export const SDF_CELL = 4, SDF_RANGE = 16;
@@ -53,7 +53,7 @@ export class AirfieldSurface {
     const g = new THREE.PlaneGeometry(1, 1, 48, 48); g.rotateX(-Math.PI / 2); g.translate(0.5, 0, 0.5); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0, 0.5), 1);
     this.mesh = new THREE.Mesh(g, this.material(tex, gt)); this.mesh.scale.set(f.nx * SDF_CELL, 1, f.nz * SDF_CELL); this.mesh.layers.set(LAYER.MAIN); this.mesh.renderOrder = 5; this.mesh.name = 'airfield ' + field.id;
   }
-  place(o: readonly number[]) { this.mesh.position.set(this.frame.x0 - o[0], this.frame.elev, this.frame.z0 - o[2]); }
+  place(o: readonly number[]) { this.mesh.position.set(this.frame.x0 - o[0], this.frame.elev, this.frame.z0 - o[2]); const m = (v: number) => ((v % 4096) + 4096) % 4096 - v, b = SPOTS.basin; basin.value.set(b.x * 1000 + m(o[0]), b.z * 1000 + m(o[2]), 1 / (b.r * b.r), b.depth); }
   set lightsOn(v: number) { this.lights.value = v; }
 
   /** One runway in its own frame: a along (metres from the centre), b across. Returns [inside weight] and writes albedo and wear. */
@@ -114,8 +114,10 @@ export class AirfieldSurface {
       for (const r of this.field.runways) this.runway(r, P, alb, rough, pave, noise, glow);
       const rag = g2.r.sub(0.5).mul(1.6).add(g1.g.sub(0.5).mul(1.2)), cov = max(saturate(e.add(rag.mul(0.7)).div(max(px, 0.12)).add(0.5)), pave).toVar(); Discard(cov.lessThan(0.02));
       alb.mulAssign(smoothstep(-0.5, 2.2, e.add(pave.mul(9))).mul(0.4).add(0.6));
-      const N0 = vec3(0, 1, 0), n = normalize(vec3(g2.r.sub(0.5).mul(0.05), 1, g2.g.sub(0.5).mul(0.05))), pud = smoothstep(0.45, 0.62, g1.r.add(F.wet.mul(0.18))).mul(F.wet).toVar(); alb.mulAssign(F.wet.mul(-0.5).add(1)); rough.assign(mix(mix(rough, float(0.30), F.wet), float(0.05), pud));
-      const out = light.shade({ albedo: alb, N: normalize(mix(n, N0, pud)), V, rough, shadow: groundLight(this.d, P, N0), light: light.lightAt(P.y) }).toVar();
+      const N0 = vec3(0, 1, 0), n = normalize(vec3(g2.r.sub(0.5).mul(0.05), 1, g2.g.sub(0.5).mul(0.05))), pud = puddle(W, g1.r, texture(noise, W.mul(1 / 17)).g, g2.r, F.wet, j).toVar(); alb.mulAssign(F.wet.mul(-0.5).add(1)); rough.assign(mix(mix(rough, float(0.34), F.wet), float(0.045), pud));
+      // standing water shows aircraft, hangars and lamps upside down
+      const q = normalize(mix(n, N0, pud)).toVar(), R2 = reflect(V.negate(), q).toVar(), env = light.env(R2, rough).toVar(); if (this.d.mirror) If(F.wet.greaterThan(0.02), () => { env.assign(mix(env, this.d.mirror!.reflect(P, R2, mix(float(0.055), float(0.0025), pud), env, screenUV, dist), smoothstep(0.02, 0.2, F.wet))); });
+      const out = light.shade({ albedo: alb, N: q, V, rough, shadow: groundLight(this.d, P, N0), light: light.lightAt(P.y), env }).toVar();
       out.addAssign(alb.mul(light.local(P, N0))); const flood = texture(glowMap, vU).r, lit = alb.div(Math.PI).mul(glow.mul(160 * Math.PI).add(vec3(1, 0.90, 0.74).mul(flood.mul(flood).mul(64)))); out.addAssign(lit.mul(F.pre.mul(NIT)).mul(this.lights));
       return vec4(atm.aerial(out, dist, screenUV), cov);
     })();

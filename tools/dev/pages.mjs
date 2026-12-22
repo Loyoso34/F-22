@@ -1,8 +1,8 @@
-/** Serves the production build the way GitHub Pages does: below a project path, plain files only. usage: node tools/dev/pages.mjs [port] [path] */
+/** Serves the production build the way GitHub Pages does: below a project path, plain files only. usage: node tools/dev/pages.mjs [port] [path] [directory] */
 import { createServer } from 'node:http';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { extname, join, normalize } from 'node:path';
-const port = +(process.argv[2] ?? 5180), base = process.argv[3] ?? '/F-22/', root = new URL('../../dist/', import.meta.url).pathname;
+const port = +(process.argv[2] ?? 5180), base = process.argv[3] ?? '/F-22/', root = process.argv[4] ? join(process.argv[4], '/') : new URL('../../dist/', import.meta.url).pathname;
 const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.woff2': 'font/woff2', '.png': 'image/png', '.webp': 'image/webp', '.glb': 'model/gltf-binary' };
 createServer((q, r) => {
   const p = decodeURIComponent(new URL(q.url, 'http://x').pathname); if (!p.startsWith(base)) { r.writeHead(404).end(); return; }

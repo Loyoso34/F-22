@@ -1,4 +1,5 @@
 import { MenuCamera } from '../camera/menu';
+import { SPOTS } from '../world/design';
 import { clamp, damp } from '../core/math';
 import { Deck } from '../input/deck';
 import { CockpitTouch } from '../input/cockpit';
@@ -46,18 +47,18 @@ export class Game {
   }
   // ---------------------------------------------------------------- preferences and size
   private applySettings(k: string | null) {
-    const v = this.set.v, all = k === null, { s } = this; if (all || k === 'lang') { setLang(v.lang); this.deck.relabel(); this.panels.refresh(); this.settings.draw(); } if (all || k === 'quality') this.governor.mode(v.quality); if (all || k === 'fov') s.rig.cockpitFov = v.fov; if (all || k === 'shake') s.rig.shake = v.shake; if (all || k === 'outsideHud') s.outsideHud = v.outsideHud; if (all || k === 'hudBright') s.sim.ac.sys.sw.kn_hud = v.hudBright; if (all || k === 'overlay') this.overlay.visible = v.overlay; if (all || k === 'dynamicWeather') s.env.dynamic = v.dynamicWeather; if (all || k === 'timeFlow') s.env.timeScale = v.timeFlow ? 1 : 0; if (all || k === 'motionBlur') s.motionBlur = v.motionBlur ? 1 : 0; if (k === 'size' || k === 'stick') this.deck.layout();
+    const v = this.set.v, all = k === null, { s } = this; if (all || k === 'lang') { setLang(v.lang); this.deck.relabel(); this.panels.refresh(); this.settings.draw(); } if (all || k === 'quality') this.governor.mode(v.quality); if (all || k === 'fov') s.rig.cockpitFov = v.fov; if (all || k === 'shake') s.rig.shake = v.shake; if (all || k === 'outsideHud') s.outsideHud = v.outsideHud; if (all || k === 'hudBright') s.sim.ac.sys.sw.kn_hud = v.hudBright; if (all || k === 'overlay') this.overlay.visible = v.overlay; if (all || k === 'dynamicWeather') s.env.dynamic = v.dynamicWeather; if (all || k === 'timeFlow') s.env.timeScale = v.timeFlow ? 1 : 0; if ((all || k === 'strain') && s.vision) s.vision.gain = v.strain ? 1 : 0; if (all || k === 'motionBlur') s.motionBlur = v.motionBlur ? 1 : 0; if (k === 'size' || k === 'stick') this.deck.layout();
   }
   resize() { const w = innerWidth, h = innerHeight; if (w < 2 || h < 2) return; const q = this.governor.q; this.s.quality = q; this.s.e.resize(w, h, Math.min(3, devicePixelRatio || 1), q.scale); this.deck.layout(); }
 
   // ---------------------------------------------------------------- state changes
   async toMenu(first = false) {
-    const id = ++this.job, { s } = this; if (!first) { this.fadeTo = 0; await wait(420); if (id !== this.job) return; } this.closeAll(); this.state = 'menu'; s.replay.playing = false; s.paused = true; const p = PRESETS[0]; await s.start({ ...p, camera: 'chase' }, { time: 17.18, weather: 'fair', fuel: 1 }); const sys = s.sim.ac.sys; sys.sw.canopy = false; sys.canopy = 0; s.sim.sync(); s.showHud = false; s.rig.script = this.cam.run; this.cam.reset(); await this.stream(id, 9000); if (id !== this.job) return; this.fadeTo = 1; this.menu.open('main'); this.infoT = 0; void this.lock?.release().catch(() => {}); this.lock = null;
+    const id = ++this.job, { s } = this; if (!first) { this.fadeTo = 0; await wait(420); if (id !== this.job) return; } this.closeAll(); this.state = 'menu'; s.replay.playing = false; s.paused = true; const p = PRESETS[0]; s.lamps.flood = { at: [-25, 15, -33], cd: 3.2e6 }; await s.start({ ...p, ...SPOTS.stage, camera: 'chase' }, { time: 16.95, weather: 'fair', fuel: 1 }); s.env.tune({ cover: 0.22, cirrus: 0.4, mie: 2.6 }); s.env.soaked = 0.6; s.env.holdWet = true; if (s.clouds) { s.clouds.set(s.env.now, s.quality.clouds); s.clouds.part([SPOTS.stage.x * 1000, 6, SPOTS.stage.z * 1000]); } const sys = s.sim.ac.sys; sys.sw.canopy = false; sys.canopy = 0; s.sim.sync(); s.showHud = false; s.rig.script = this.cam.run; this.cam.reset(); await this.stream(id, 9000); if (id !== this.job) return; this.fadeTo = 1; this.menu.open('main'); this.infoT = 0; void this.lock?.release().catch(() => {}); this.lock = null;
   }
   private closeAll() { const p = this.panels; for (const e of [p.pause, p.lost, p.rep, p.travel, this.settings.root]) show(e, false); p.toggleSide(false); p.hint(''); this.menu.open('none'); this.deck.mode('off'); this.lostT = -1; }
   /** Start a flight. The travel screen stays up until the terrain around the start point has arrived. */
   async start(id: PresetId, o: StartOptions = {}) {
-    const job = ++this.job, p = PRESETS.find((x) => x.id === id)!, { s, panels } = this; this.preset = p; this.options = o; this.closeAll(); panels.startTravel(p); this.state = 'travel'; await wait(430); if (job !== this.job) return; this.fadeTo = this.fade = 1; s.rig.script = null; s.replay.playing = false; s.paused = true; s.showHud = true; await s.start(p, o); if (job !== this.job) return; s.paused = true; s.sim.ac.sys.sw.kn_hud = this.set.v.hudBright; this.controls.sync(s.sim); s.e.post.fade.value = 1;
+    const job = ++this.job, p = PRESETS.find((x) => x.id === id)!, { s, panels } = this; this.preset = p; this.options = o; this.closeAll(); panels.startTravel(p); this.state = 'travel'; await wait(430); if (job !== this.job) return; this.fadeTo = this.fade = 1; s.rig.script = null; s.lamps.flood = null; s.replay.playing = false; s.paused = true; s.showHud = true; await s.start(p, o); if (job !== this.job) return; s.paused = true; s.sim.ac.sys.sw.kn_hud = this.set.v.hudBright; this.controls.sync(s.sim); s.e.post.fade.value = 1;
     await this.stream(job, 25000); if (job !== this.job) return; this.begin(); const h: Key | null = p.id === 'cold' ? 'h.cold' : p.id === 'takeoff' ? 'h.takeoff' : p.id === 'landing' ? 'h.landing' : 'h.look'; await wait(900); if (job === this.job && (this.state as State) === 'flight') panels.hint(t(h), 9);
   }
   private async stream(job: number, limit: number) {
@@ -104,7 +105,7 @@ export class Game {
       if (this.lostT >= 0) { this.lostT += dt; if (this.lostT > 2.6) { this.lostT = -1; this.state = 'lost'; s.paused = false; this.panels.crash(this.reason); } }
     } else if (this.state === 'replay') { r.looking = this.lookHeld; this.panels.updateReplay(); }
     else if (this.state === 'menu') { this.infoT -= dt; if (this.infoT < 0) { this.infoT = 5; const w = s.env.now; this.menu.setInfo('Cape Halcyon', `${clock(s.env.hours)}   ${String(Math.round(w.from / 10) * 10).padStart(3, '0')}\u00b0 / ${Math.round(w.wind / 0.5144)} kt   ${Math.round(15 + w.dT)} \u00b0C`); } }
-    s.hudOff = !live && this.state !== 'replay'; this.dip = damp(this.dip, this.fadeTo, 9, dt); s.e.post.fade.value = clamp(this.dip * (this.state === 'menu' ? this.fade : 1), 0, 1); s.frame(dt, draw);
+    s.hudOff = !live && this.state !== 'replay'; this.dip = damp(this.dip, this.fadeTo, 9, dt); s.e.post.fade.value = clamp(this.dip * (this.state === 'menu' ? this.fade : 1), 0, 1); s.e.post.exposureBias.value = this.state === 'menu' ? this.cam.ev : 1; s.frame(dt, draw);
   }
   private dip = 0;
 }

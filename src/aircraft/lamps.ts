@@ -11,6 +11,7 @@ import type { AircraftVisual } from './visual';
 /** Position, anti-collision, formation and landing lights: lamp glow on the skin, visible points and light cast on the ground. */
 export class AircraftLamps {
   readonly mesh: THREE.Mesh; private readonly d = new Float32Array(LIGHT_STRIDE * 7); private readonly buf: THREE.InstancedInterleavedBuffer; private readonly v = new THREE.Vector3(); private t = 0;
+  /** film light on the parked aircraft: position in its axes and intensity in candela */ flood: { at: readonly [number, number, number]; cd: number } | null = null;
   constructor(private readonly e: RenderEngine, private readonly ac: AircraftVisual, sprites: LightSprites) {
     this.mesh = sprites.make(this.d, 60); this.buf = (this.mesh.geometry.getAttribute('l0') as THREE.InterleavedBufferAttribute).data as THREE.InstancedInterleavedBuffer; this.buf.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.name = 'aircraft lamps'; e.scene.add(this.mesh);
   }
@@ -25,5 +26,6 @@ export class AircraftLamps {
     ac.formation.value = ess && v[CH.form] > 0.5 ? 14 * k * sat(night * 1.4) : 0; ac.landing.value = land * 90000 * k;
     // landing light beam on the ground
     const li = e.light; (li.spotPos.value as THREE.Vector3).copy(this.v.set(L.landing[0], L.landing[1], L.landing[2]).applyQuaternion(q)).add(pos); (li.spotDir.value as THREE.Vector3).set(0, -0.10, -1).normalize().applyQuaternion(q); const c = 52000 * land * k * night; (li.spotE.value as THREE.Color).setRGB(c, c * 0.95, c * 0.86);
+    if (this.flood) { const { at, cd } = this.flood, f = cd * k; this.v.set(...at).applyQuaternion(q); (li.spotPos.value as THREE.Vector3).copy(pos).add(this.v); (li.spotDir.value as THREE.Vector3).copy(this.v).normalize().negate(); (li.spotE.value as THREE.Color).setRGB(f, f * 0.84, f * 0.62); }
   }
 }

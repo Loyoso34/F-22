@@ -3,7 +3,7 @@ import { If, cameraProjectionMatrix, cameraViewMatrix, dot, float, length, max, 
 import type { N } from './tsl';
 import { makeTarget } from './gpu';
 import { LAYER } from './shadows';
-import { depthMode, makeCurve, mirrored } from './space';
+import { depthMode, makeCurve, mirrorY, mirrored } from './space';
 import type { RenderEngine } from './engine';
 
 /** The main camera reflected in the water plane. The picture comes out upside down, which keeps triangle winding intact. */
@@ -13,7 +13,7 @@ class MirrorCamera extends THREE.PerspectiveCamera {
     if (!this.main) return; this.projectionMatrix.copy(this.main.projectionMatrix); const e = this.projectionMatrix.elements; e[1] *= -1; e[5] *= -1; e[9] *= -1; e[13] *= -1; this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
   }
 }
-const FLIP = new THREE.Matrix4().makeScale(1, -1, 1), R_EARTH = 6.371e6;
+const FLIP = new THREE.Matrix4(), R_EARTH = 6.371e6;
 
 /**
  * Mirror image of coast, city, ships and lamps, drawn small and sampled by water through the shared screen atlas.
@@ -22,24 +22,24 @@ const FLIP = new THREE.Matrix4().makeScale(1, -1, 1), R_EARTH = 6.371e6;
 export class Mirror {
   readonly depth = new THREE.DepthTexture(4, 4, THREE.FloatType); readonly target = makeTarget(4, 4, { depth: this.depth, name: 'mirror' });
   /** strength, fades out with height */ readonly on = uniform(0);
-  /** draw every n-th frame */ every = 2; /** largest height at which the pass still runs */ ceiling = 2600;
+  /** draw every n-th frame */ every = 2; /** largest height at which the pass still runs */ ceiling = 2600; /** height of the reflecting surface */ plane = 0;
   private readonly cam = new MirrorCamera(); private n = 0; private readonly size = uniform(new THREE.Vector2(4, 4));
   /** reads the shared atlas: (screen uv, 1 distances | 2 colour) */
   read?: (suv: N, panel: number) => N;
   constructor(private readonly e: RenderEngine) { const c = this.cam; c.main = e.camera; c.layers.set(LAYER.MIRROR); c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false; }
 
   render(r: THREE.WebGPURenderer) {
-    const { e, cam } = this, h = e.camAbs[1], k = Math.min(1, Math.max(0, (this.ceiling - h) / (this.ceiling * 0.45))); this.on.value = k; if (k <= 0) { this.n = 0; return; }
+    const { e, cam } = this, h = e.camAbs[1] - this.plane; mirrorY.value = this.plane; const k = Math.min(1, Math.max(0, (this.ceiling - h) / (this.ceiling * 0.45))); this.on.value = k; if (k <= 0) { this.n = 0; return; }
     if (this.n++ % this.every && this.target.width > 4) return;
     const w = Math.max(32, Math.round(e.width / 3)), v = Math.max(16, Math.round(e.height / 3)); if (this.target.width !== w || this.target.height !== v) { this.target.setSize(w, v); this.size.value.set(w, v); }
-    e.scene.updateMatrixWorld(); cam.fov = e.camera.fov; cam.near = e.camera.near; cam.far = e.camera.far; cam.updateProjectionMatrix(); cam.matrixWorld.multiplyMatrices(FLIP, e.camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    FLIP.makeScale(1, -1, 1).setPosition(0, 2 * this.plane, 0); e.scene.updateMatrixWorld(); cam.fov = e.camera.fov; cam.near = e.camera.near; cam.far = e.camera.far; cam.updateProjectionMatrix(); cam.matrixWorld.multiplyMatrices(FLIP, e.camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
     const px = e.frame.pixel.value as number; e.frame.pixel.value = (px * e.height) / v; mirrored.value = 1; r.setRenderTarget(this.target); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(e.scene, cam); mirrored.value = 0; e.frame.pixel.value = px;
   }
   /** Distance in km to what the mirror shows at a screen position, 0 for sky. `ray` has unit depth along the view axis. */
   private depthAt(suv: N): N {
     const d = textureLoad(this.depth, ivec2(vec2(suv.x, suv.y.oneMinus()).mul(this.size).clamp(vec2(0), this.size.sub(1)))).r.toVar(), F = this.e.frame, ray = this.e.atm.viewRay(vec2(suv.x.mul(2).sub(1), suv.y.mul(-2).add(1))).toVar();
     const q = depthMode.reversed ? d.oneMinus().mul(2) : d.mul(2), g = dot(ray.xz, ray.xz).div(2 * R_EARTH), b = q.add(ray.y).negate();
-    const w = F.camAlt.mul(2).div(max(b.add(sqrt(max(b.mul(b).sub(g.mul(F.camAlt).mul(4)), 0))), 1e-6)).mul(length(ray)).div(1000);
+    const H = F.camAlt.sub(mirrorY), w = H.mul(2).div(max(b.add(sqrt(max(b.mul(b).sub(g.mul(H).mul(4)), 0))), 1e-6)).mul(length(ray)).div(1000);
     return select(depthMode.reversed ? d.lessThanEqual(1e-6) : d.greaterThanEqual(1 - 1e-6), float(0), min(w, 400));
   }
   /** The same, extended beyond the outline of things so that waves near it are displaced alike on both sides. */
