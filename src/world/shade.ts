@@ -21,6 +21,11 @@ export class TerrainShade {
     const near = smoothstep(at(a, 0).sub(this.soft), at(a, 0).add(this.soft), p.y), far = smoothstep(at(b, 1).sub(this.soft.mul(5)), at(b, 1).add(this.soft.mul(5)), p.y);
     const v = mix(near, far, smoothstep(0.42, 0.48, m)); return mix(float(1), saturate(mix(v, float(1), step(0.49, q))), this.on);
   });
+  private cpu: Float32Array | null = null;
+  /** Same test on the CPU for a single point in absolute coordinates. */
+  lit(p: V3): number {
+    const d = this.cpu; if (!d || !this.on.value) return 1; for (const lv of [0, 1]) { const S = SIZES[lv], u = (p[0] - this.abs[0]) / S + 0.5, v = (p[2] - this.abs[1]) / S + 0.5; if (Math.max(Math.abs(u - 0.5), Math.abs(v - 0.5)) > 0.46) continue; const h = d[lv * N * N + Math.min(N - 1, Math.floor(v * N)) * N + Math.min(N - 1, Math.floor(u * N))], w = (this.soft.value as number) * (lv ? 5 : 1), t = Math.min(1, Math.max(0, (p[1] - h + w) / (2 * w))); return t * t * (3 - 2 * t); } return 1;
+  }
   setOrigin(o: V3) { this.center.value.set(this.abs[0] - o[0], this.abs[1] - o[2]); }
   update(cam: V3, dir: THREE.Vector3, origin: V3) {
     if (dir.y > 0.55 || dir.y < 0.002) { this.on.value = dir.y > 0.55 ? 0 : this.on.value; if (dir.y > 0.55) this.last.x = 1e12; return; }
@@ -28,7 +33,7 @@ export class TerrainShade {
     this.busy = true; const c = SIZES[1] / N, cx = Math.round(cam[0] / c) * c, cz = Math.round(cam[2] / c) * c, hl = Math.hypot(dir.x, dir.z) || 1e-6; this.last = { x: cam[0], z: cam[2], dx: dir.x, dy: dir.y, dz: dir.z };
     this.pool.run<{ data: Float32Array }>({ kind: 'shade', cx, cz, dx: dir.x / hl, dz: dir.z / hl, tan: dir.y / hl, sizes: SIZES } as never, () => 5e5, (r) => {
       for (let i = 0; i < r.data.length; i++) this.data[i] = THREE.DataUtils.toHalfFloat(Math.max(-2000, Math.min(9000, r.data[i])));
-      this.tex.needsUpdate = true; this.abs = [cx, cz]; this.setOrigin(origin); this.soft.value = 2 + 30 * (dir.y / hl); this.on.value = 1; this.busy = false;
+      this.cpu = r.data; this.tex.needsUpdate = true; this.abs = [cx, cz]; this.setOrigin(origin); this.soft.value = 2 + 30 * (dir.y / hl); this.on.value = 1; this.busy = false;
     }, () => { this.busy = false; });
   }
 }

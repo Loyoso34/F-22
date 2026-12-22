@@ -1,0 +1,35 @@
+import { DEG, KT } from '../core/math';
+import type { CamMode } from '../camera/rig';
+import type { Waypoint } from '../hud/data';
+import type { WeatherId } from '../weather/environment';
+
+export type PresetId = 'cold' | 'takeoff' | 'free' | 'high' | 'supersonic' | 'canyon' | 'landing' | 'airshow' | 'sunset' | 'night' | 'skyline' | 'islands' | 'coastal';
+export interface Preset {
+  id: PresetId;
+  /** position in km, height in m (above ground when agl), heading in degrees */
+  x: number; z: number; alt: number; agl?: boolean; hdg: number;
+  /** calibrated airspeed in knots, or Mach when below 5 */
+  speed: number; gamma?: number; throttle?: number; gear?: boolean; cold?: boolean;
+  fuel: number; time: number; weather: WeatherId; camera: CamMode; route: Waypoint[]; thumb: string;
+}
+const W = (name: string, x: number, z: number, alt?: number): Waypoint => ({ name, x: x * 1000, z: z * 1000, alt });
+/** All starting points sit in the same continuous world. */
+export const PRESETS: Preset[] = [
+  { id: 'cold', x: 11.16, z: -11.47, alt: 0, agl: true, hdg: 128, speed: 0, gear: true, cold: true, fuel: 1, time: 8.4, weather: 'fair', camera: 'cockpit', route: [W('Runway 09R', 12.33, -14.5), W('Halcyon Gate', 8.2, -9.9), W('Solana Bay', 3.5, -3.5), W('Downtown', 0.6, 0), W('Cape Halcyon', 14.1, -14.6)], thumb: 'ramp' },
+  { id: 'takeoff', x: 12.42, z: -14.6, alt: 0, agl: true, hdg: 90, speed: 0, gear: true, fuel: 0.75, time: 17.15, weather: 'fair', camera: 'chase', route: [W('Meridian Beach', 8.6, -4.5), W('Downtown', 0.8, 0), W('Key Solano', 5.8, 11), W('Isla Serena', 24, 3.5), W('Cape Halcyon', 14.1, -14.6)], thumb: 'runway' },
+  { id: 'free', x: 14.5, z: 7.5, alt: 900, hdg: 292, speed: 380, fuel: 0.7, time: 10.2, weather: 'fair', camera: 'chase', route: [W('Downtown', 0.6, 0), W('Solana Intl', -11.2, -3.7), W('Lake Alder', -41, -30), W('Halcyon Gate', 8.2, -9.9), W('Cape Halcyon', 14.1, -14.6)], thumb: 'city' },
+  { id: 'high', x: -8, z: 18, alt: 16200, hdg: 300, speed: 1.35, fuel: 0.8, time: 9.0, weather: 'fair', camera: 'cockpit', route: [W('Sierra Halcyon', -95, -30), W('Redstone', -147, -20), W('Mirage Flats', -168, 52), W('Solana Bay', 3, -3)], thumb: 'high' },
+  { id: 'supersonic', x: 40, z: 40, alt: 10800, hdg: 330, speed: 1.55, throttle: 1, fuel: 0.75, time: 14.2, weather: 'clear', camera: 'chase', route: [W('Harbour Reach', 14.5, -100), W('Sierra Halcyon', -95, -30), W('Mirage Flats', -168, 52)], thumb: 'super' },
+  { id: 'canyon', x: -186.5, z: -9.0, alt: 260, agl: true, hdg: 75, speed: 390, fuel: 0.6, time: 16.4, weather: 'clear', camera: 'close', route: [W('Redstone', -147.5, -19.5), W('Mirage Flats', -168, 52)], thumb: 'canyon' },
+  { id: 'landing', x: 0, z: 0, alt: 0, hdg: 90, speed: 162, gamma: -3, gear: true, fuel: 0.35, time: 16.6, weather: 'fair', camera: 'cockpit', route: [W('Runway 09R', 12.3, -14.6)], thumb: 'approach' },
+  { id: 'airshow', x: 10.6, z: -14.0, alt: 230, agl: true, hdg: 92, speed: 420, fuel: 0.32, time: 15.4, weather: 'clear', camera: 'flyby', route: [W('Show Centre', 14.1, -14.3), W('Cape Halcyon', 14.1, -14.6)], thumb: 'airshow' },
+  { id: 'sunset', x: 20, z: 12, alt: 260, hdg: 262, speed: 340, fuel: 0.6, time: 17.42, weather: 'fair', camera: 'chase', route: [W('Meridian South', 7.6, 4.5), W('Downtown', 0.8, 0), W('Cape Halcyon', 14.1, -14.6)], thumb: 'sunset' },
+  { id: 'night', x: 12.5, z: 3.5, alt: 720, hdg: 285, speed: 320, fuel: 0.6, time: 20.6, weather: 'fair', camera: 'chase', route: [W('Downtown', 0.6, 0), W('Solana Intl', -11.2, -3.7), W('Cape Halcyon', 14.1, -14.6)], thumb: 'night' },
+  { id: 'skyline', x: 6.0, z: 1.9, alt: 190, hdg: 285, speed: 300, fuel: 0.5, time: 16.7, weather: 'clear', camera: 'chase', route: [W('Downtown', 0.5, 0), W('Bayline', 0.6, -3), W('Halcyon Gate', 8.2, -9.9), W('Cape Halcyon', 14.1, -14.6)], thumb: 'skyline' },
+  { id: 'islands', x: 17.6, z: 6.6, alt: 420, hdg: 108, speed: 330, fuel: 0.7, time: 11.4, weather: 'fair', camera: 'chase', route: [W('Isla Serena', 24, 3.5), W('Palmetto Cay', 29.5, 8), W('Monte Azul', 36.4, 8.6), W('Serrano Bay', 50.8, 18.9), W('Halcyon Key', 42, 92)], thumb: 'islands' },
+  { id: 'coastal', x: 9.6, z: -8.8, alt: 75, hdg: 186, speed: 420, fuel: 0.6, time: 8.0, weather: 'fair', camera: 'far', route: [W('Meridian South', 8.0, 3.5), W('Key Solano', 6.6, 12), W('Land\u2019s End', 9.6, 63.5)], thumb: 'coast' },
+];
+{ // a stabilised three degree approach, 7.4 km from the threshold of runway 09R
+  const p = PRESETS.find((q) => q.id === 'landing')!, d = 7.4; p.x = 12.3 - d; p.z = -14.6; p.alt = 3.4 + 1.8 + (d * 1000 + 300) * Math.tan(3 * DEG);
+}
+export const speedOf = (p: { speed: number }) => (p.speed < 5 ? { mach: p.speed } : { cas: p.speed * KT });

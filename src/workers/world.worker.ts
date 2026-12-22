@@ -4,6 +4,7 @@ import { WorldShape } from '../world/shape';
 import { TN, makeTile } from '../world/tilegen';
 import { MIPS } from '../world/tilegen';
 import { makeDetail } from '../world/detail';
+import { makeChart } from '../world/chart';
 import { AIRFIELDS } from '../world/design';
 import { buildField } from '../airfield/build';
 import { transfer } from '../city/mesh';
@@ -24,6 +25,7 @@ function run(j: Job) {
       post({ id: j.id, heights: t.heights, maps, lo: t.lo, hi: t.hi, sea: t.sea, land: t.land, ms: performance.now() - t0 }, [t.heights.buffer, maps.buffer]);
     } else if (j.kind === 'shade') { const d = shade(j); post({ id: j.id, data: d, ms: performance.now() - t0 }, [d.buffer]); }
     else if (j.kind === 'detail') { const d = makeDetail(); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.a.buffer, d.b.buffer, d.c.buffer]); }
+    else if (j.kind === 'chart') { const img = makeChart(S, j.level); post({ id: j.id, img }, [img.buffer]); }
     else if (j.kind === 'field') { const d = buildField(AIRFIELDS.find((a) => a.id === j.field)!); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.sdf.buffer, d.glow.buffer, d.lights.buffer, ...d.parts.flatMap((p) => transfer(p.m)), ...d.decals.flatMap((p) => transfer(p.m))]); }
   } catch (x) { post({ id: j.id, error: String((x as Error)?.stack ?? x) }); }
 }

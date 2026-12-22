@@ -1,0 +1,34 @@
+/** Development page: runs scripted flights headlessly and takes pictures. Not part of the production build. */
+import { AssetLoader } from '../core/assets';
+import { Session } from '../app/session';
+import type { StartOptions } from '../app/session';
+import { PRESETS } from '../app/presets';
+import type { PresetId } from '../app/presets';
+import type { CamMode } from '../camera/rig';
+import { CH } from '../sim/snapshot';
+import type { Channel } from '../sim/snapshot';
+import type { PilotInput } from '../sim/aircraft';
+import { attachFollowers } from '../app/followers';
+
+const qs = new URLSearchParams(location.search);
+const state: { errors: string[]; ready: boolean } = { errors: [], ready: false }; (window as unknown as Record<string, unknown>).lab = state;
+const oe = console.error.bind(console), ow = console.warn.bind(console);
+console.error = (...a) => { state.errors.push(a.map(String).join(' ').slice(0, 3000)); oe(...a); }; console.warn = (...a) => { state.errors.push('W ' + a.map(String).join(' ').slice(0, 600)); ow(...a); };
+addEventListener('unhandledrejection', (e) => state.errors.push('rejection ' + (e.reason?.stack ?? e.reason)));
+
+type Step = { t: number } & Partial<PilotInput>;
+interface Shot extends StartOptions { preset?: PresetId; cam?: CamMode; run?: number; script?: Step[]; look?: [number, number]; orbit?: [number, number]; zoom?: number; fov?: number; frames?: number; scale?: number; sw?: Record<string, boolean | number>; act?: string; wait?: number; auto?: number; }
+async function main() {
+  const canvas = document.getElementById('c') as HTMLCanvasElement, s = await Session.create(canvas, new AssetLoader(), { shadowAir: 1024, shadowWorld: 1024, samples: 4, force: qs.get('gl') ? 'webgl2' : undefined }, () => {}); state.errors.push('I ' + JSON.stringify(s.e.info)); await attachFollowers(s); s.build(); s.displays.range = 2;
+  async function shot(o: Shot) {
+    const t00 = performance.now(); s.e.resize(innerWidth, innerHeight, devicePixelRatio, o.scale ?? 1); s.w.uploadsPerFrame = 1000; if (o.preset) await s.start(PRESETS.find((p) => p.id === o.preset)!, o); if (o.cam) s.rig.set(o.cam, true); if (o.sw) Object.assign(s.sim.ac.sys.sw, o.sw); if (o.fov) s.rig.cockpitFov = o.fov; if (o.act) new Function('s', o.act)(s);
+    const T = o.run ?? 0, dt = 1 / 30, S = o.script ?? []; for (let t = 0; t < T; t += dt) { for (const k of S) if (k.t <= t) { const { t: _t, ...r } = k; Object.assign(s.sim.input, r); } s.frame(dt, false); if (Math.round(t / dt) % 60 === 0) await new Promise((r) => setTimeout(r, 0)); }
+    s.rig.looking = true; if (o.look) { s.rig.lookYaw = o.look[0]; s.rig.lookPitch = o.look[1]; } if (o.orbit) { s.rig.orbitYaw = o.orbit[0]; s.rig.orbitPitch = o.orbit[1]; } if (o.zoom) s.rig.zoom = o.zoom;
+    // freeze the simulation while tiles arrive, then draw a few frames
+    s.paused = true; for (let i = 0; i < 60; i++) s.frame(1 / 30, false); const t0 = performance.now(); let q = 0; while (q < 3 && performance.now() - t0 < (o.wait ?? 22000)) { s.w.update(0.016, s.time); q = s.w.tree.loading === 0 && s.w.pool.pending === 0 ? q + 1 : 0; await new Promise((r) => setTimeout(r, 15)); }
+    s.paused = false; s.e.cut(); const n = o.frames ?? 4; for (let i = 0; i < n; i++) { s.frame(1 / 60, true); await new Promise((r) => requestAnimationFrame(r)); } s.paused = true; await (s.e.renderer.backend as unknown as { device?: GPUDevice }).device?.queue.onSubmittedWorkDone(); s.rig.looking = false;
+    const v = s.view, g = (c: Channel) => +v[CH[c]].toFixed(3), i = s.e.renderer.info.render; return { ms: Math.round(performance.now() - t00), calls: i.drawCalls, tris: i.triangles, kias: Math.round(g('cas') / 0.5144), alt: Math.round(g('y')), agl: g('agl'), mach: g('mach'), nz: g('nz'), a: +(g('alpha') * 57.3).toFixed(1), thr: g('levL'), n2: g('n2L'), ab: g('abL'), crash: g('crashed'), al: s.data.alerts.map((a) => a.id).join() };
+  }
+  Object.assign(state, { s, shot }); state.ready = true;
+}
+main().catch((x) => { state.errors.push('FATAL ' + (x?.stack ?? x)); state.ready = true; });

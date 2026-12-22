@@ -56,7 +56,8 @@ export class World {
       if (inWater) { o.h = wet; o.nx = 0; o.ny = 1; o.nz = 0; o.surf = SURF.WATER; }
       else if (pv >= 0) { o.h = h; o.nx = 0; o.ny = 1; o.nz = 0; o.surf = pv; }
       else { const e = 3, sx = (S.at(x + e, z) - S.at(x - e, z)) / (2 * e), sz = (S.at(x, z + e) - S.at(x, z - e)) / (2 * e), l = 1 / Math.hypot(sx, 1, sz); o.h = h; o.nx = -sx * l; o.ny = l; o.nz = -sz * l; o.surf = h < 1.4 ? SURF.SAND : l < 0.8 ? SURF.ROCK : h > 2900 ? SURF.SNOW : S.biome.sample(x, z)[0] < 0.25 ? SURF.DIRT : SURF.GRASS; }
+      return o;
     },
     solid: (x: number, y: number, z: number) => { for (const f of this.solids) if (f(x, y, z)) return true; return false; },
-  } as SimWorld;
+  };
 }

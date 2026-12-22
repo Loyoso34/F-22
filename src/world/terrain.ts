@@ -72,7 +72,7 @@ export class Terrain {
         const back = pow(saturate(dot(V, light.dir)), 6).mul(0.35).mul(sand.oneMinus()), thru = wood.mul(0.10).mul(saturate(dot(V, light.dir).negate()));
         const L0 = L.mul(0.35).add(0.93), E = Lc.mul(sh);
         out.assign(alb.mul(E.mul(nl.mul(micro).mul(back.add(1)).add(thru)).div(Math.PI).add(amb.mul(ao).mul(L0)).add(light.ground.mul(0.35).mul(N0.y.oneMinus()).mul(ao))));
-        const rR = reflect(V.negate(), n), gl = pow(saturate(dot(n, V)).oneMinus(), 5); out.addAssign(light.env(normalize(vec3(rR.x, max(rR.y, 0.02), rR.z)), float(0.45)).mul(gl.mul(0.5).add(0.025)).mul(wet.mul(0.8).add(gl.mul(0.04))).mul(ao));
+        out.addAssign(alb.mul(light.local(P, n))); const rR = reflect(V.negate(), n), gl = pow(saturate(dot(n, V)).oneMinus(), 5); out.addAssign(light.env(normalize(vec3(rR.x, max(rR.y, 0.02), rR.z)), float(0.45)).mul(gl.mul(0.5).add(0.025)).mul(wet.mul(0.8).add(gl.mul(0.04))).mul(ao));
       });
       return vec4(atm.aerial(out, dist, screenUV), 1);
     })();

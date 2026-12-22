@@ -1,0 +1,110 @@
+import * as THREE from 'three/webgpu';
+import { AircraftLamps } from '../aircraft/lamps';
+import { AircraftVisual, loadAircraft } from '../aircraft/visual';
+import type { CockpitPose } from '../aircraft/parts';
+import { Airfields } from '../airfield/fields';
+import { CameraRig } from '../camera/rig';
+import type { CamWorld } from '../camera/rig';
+import { Replay } from '../camera/replay';
+import { StructureKit } from '../city/material';
+import type { AssetLoader } from '../core/assets';
+import { DEG, clamp, damp, sat } from '../core/math';
+import type { V3 } from '../core/math';
+import { FlightData } from '../hud/data';
+import { Hud } from '../hud/hud';
+import { Displays } from '../hud/mfd';
+import { setFont } from '../hud/vector';
+import { RenderEngine } from '../render/engine';
+import type { EngineOptions } from '../render/engine';
+import { LightSprites } from '../render/lights';
+import { Simulator } from '../sim/simulator';
+import type { SimEvent } from '../sim/aircraft';
+import { isa, machFromCas } from '../sim/isa';
+import { CH, newSnapshot } from '../sim/snapshot';
+import type { Snapshot } from '../sim/snapshot';
+import { Environment } from '../weather/environment';
+import type { WeatherId } from '../weather/environment';
+import { AIRFIELDS } from '../world/design';
+import { WORLD_FILES } from '../world/protocol';
+import { World } from '../world/world';
+import type { Preset } from './presets';
+
+export interface StartOptions { time?: number; weather?: WeatherId; fuel?: number; }
+/** Modules that follow the aircraft: effects, sound. They read snapshots only, so they work in replays too. */
+export interface Follower { update(v: Snapshot, s: Session, dt: number, live: boolean): void; event?(e: SimEvent, s: Session): void; reset?(s: Session): void; }
+
+/** One continuous world with one aircraft in it: owns the simulation and everything that presents it. */
+export class Session {
+  readonly data = new FlightData(); readonly hud = new Hud(); readonly rig: CameraRig; readonly replay = new Replay<SimEvent>(); readonly followers: Follower[] = [];
+  readonly pose: CockpitPose = { sw: {}, head: { yaw: 0, pitch: 0, roll: 0 }, press: {} };
+  /** snapshot being shown, live or replayed */
+  view: Snapshot; private readonly shown = newSnapshot(); time = 0; paused = false; preset: Preset | null = null; showHud = true; outsideHud = true; onEvent?: (e: SimEvent) => void;
+  readonly acPos = new THREE.Vector3(); readonly acQ = new THREE.Quaternion(); private sunVis = 1; private visT = 0; private readonly eyeM = new THREE.Matrix4();
+  private constructor(readonly e: RenderEngine, readonly w: World, readonly kit: StructureKit, readonly sprites: LightSprites, readonly fields: Airfields, readonly sim: Simulator, readonly env: Environment, readonly ac: AircraftVisual, readonly displays: Displays, readonly lamps: AircraftLamps) {
+    this.view = sim.view; const S = w.shape; const cw: CamWorld = { ground: (x, z) => Math.max(S.at(x, z), S.inland ? S.water : 0), blocked: (x, y, z) => w.sim.solid(x, y, z), observer: (x, z, o) => this.observer(x, z, o) }; this.rig = new CameraRig(cw); this.data.groundAt = cw.ground;
+    e.overlay.add(this.hud.mesh); e.scene.add(ac.root); sim.onEvent = (x) => { this.replay.event(x); this.emit(x); };
+  }
+  private emit(x: SimEvent) { for (const f of this.followers) f.event?.(x, this); this.onEvent?.(x); }
+
+  /** Build everything. Progress is reported by the asset loader and by `step` for the rest. */
+  static async create(canvas: HTMLCanvasElement, a: AssetLoader, o: EngineOptions & { layers?: number }, step: (id: string) => void): Promise<Session> {
+    const e = await RenderEngine.create(canvas, o); step('gpu'); const files: Record<string, Uint8Array> = {};
+    const [acA, font] = await Promise.all([loadAircraft(a), a.rdt('ui/font.rdt'), ...WORLD_FILES.map(async (f) => { files[f] = await a.bytes('world/' + f); })]); step('assets'); setFont(font as never);
+    const w = await World.create(e, files, { layers: o.layers }), kit = new StructureKit(w.deps), sprites = new LightSprites(e.frame), fields = new Airfields(w, kit, sprites), sim = new Simulator(w.sim), env = new Environment(e, w, sim.wind), displays = new Displays(); step('world');
+    const ac = new AircraftVisual(acA, { frame: e.frame, light: e.light, shadows: e.shadows, atm: e.atm, noise: e.noise, displays: displays.target.texture }), lamps = new AircraftLamps(e, ac, sprites); step('aircraft');
+    for (const k of [0, 1]) void w.pool.request<{ img: Uint8Array }>({ kind: 'chart', level: k } as never, 1).then((r) => displays.setChart(k, r.img));
+    return new Session(e, w, kit, sprites, fields, sim, env, ac, displays, lamps);
+  }
+  /** Finish materials once every system that affects lighting has been attached. */
+  build() { this.e.light.build(); this.w.build(); }
+
+  /** Put the aircraft at the start of a preset. Streaming continues in `frame`; `ready` tells when the surroundings are in. */
+  async start(p: Preset, o: StartOptions = {}) {
+    const { sim, w, env } = this; this.preset = p; env.hours = o.time ?? p.time; env.set(o.weather ?? p.weather, 0); const x = p.x * 1000, z = p.z * 1000, S = w.shape, gh = Math.max(S.at(x, z), S.inland ? S.water : 0), flying = p.speed > 0, y = p.agl ? gh + (flying ? p.alt : 1.81) : p.alt, air = isa(y), v = !flying ? 0 : p.speed < 5 ? p.speed * air.a : machFromCas((p.speed * 0.514444), air.p) * air.a;
+    sim.ac.tempOffset = env.now.dT; sim.ap.off(sim.ac); sim.ac.init({ pos: [x, y, z], heading: p.hdg * DEG, speed: v, gamma: (p.gamma ?? 0) * DEG, fuel: o.fuel ?? p.fuel, running: !p.cold, gearDown: p.gear ?? !flying, throttle: p.throttle }); sim.wind.reset();
+    const u = sim.input; u.pitch = u.roll = u.yaw = u.brakeL = u.brakeR = u.airbrake = 0; u.gearDown = p.gear ?? !flying; u.thrL = u.thrR = sim.ac.thr[0]; if (!flying && !p.cold) sim.ac.sys.sw.pbrake = true;
+    sim.sync(); this.replay.clear(); this.view = sim.view; this.data.route = p.route; this.data.leg = 0; this.data.resetPeaks(); this.paused = false; this.rig.set(p.camera, true); this.rig.orbitYaw = this.rig.orbitPitch = 0; this.rig.zoom = 1; for (const f of this.followers) f.reset?.(this); this.e.cut(); await this.fields.prepare(x, z, 30000);
+  }
+  /** Streaming state around the camera, 0..1. */
+  get ready() { return this.w.tree.loading === 0 ? 1 : this.w.tree.progress; }
+
+  /** Advance and draw one frame. */
+  frame(dt: number, draw = true) {
+    const { sim, e, w, rig, ac, env, data } = this, live = !this.replay.playing, run = this.paused && live ? 0 : dt; this.time += run;
+    if (live) { if (run) { sim.ac.cloudiness = this.cloudAt?.(sim.ac.pos) ?? 0; sim.advance(run); this.replay.record(sim.view, run); } this.view = sim.view; }
+    else { const ev = this.replay.play(dt, this.shown); this.view = this.shown; for (const x of ev) this.emit(x); }
+    const v = this.view, fdt = live ? run : this.replay.paused ? 0 : dt * this.replay.rate; env.update(run); w.waves.state; rig.update(v, Math.min(dt, 0.05)); e.setCamera(rig.pos, rig.q, rig.fov);
+    // --- aircraft pose and its light environment
+    e.rel([v[CH.x], v[CH.y], v[CH.z]], this.acPos); this.acQ.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]); this.cockpit(v, dt); ac.update(v, this.pose, fdt); ac.place(this.acPos, this.acQ, e.camera.position); e.shadowTarget = this.acPos;
+    const dist = this.acPos.distanceTo(e.camera.position); ac.showPilotHead = !rig.inside; ac.selectLod(rig.inside ? 1000 : e.height / (2 * Math.tan((rig.fov * DEG) / 2) * Math.max(1, dist)), rig.inside); this.lights(v, dt); this.lamps.update(v, this.acPos, this.acQ, fdt);
+    // --- instruments
+    const wind = Math.hypot(v[CH.windx], v[CH.windz]); void wind; const m = sim.wind.mean; data.windKt = Math.hypot(m[0], m[2]) / 0.514444; data.windDir = ((Math.atan2(-m[0], m[2]) * 180) / Math.PI + 360) % 360; const ap = sim.ap; data.ap.on = ap.on; data.ap.alt = !Number.isNaN(ap.alt); data.ap.hdg = !Number.isNaN(ap.hdg); data.update(v, fdt, live);
+    this.eyeM.copy(ac.root.matrix).invert(); _eye.copy(e.camera.position).applyMatrix4(this.eyeM); const sw = sim.ac.sys.sw; this.hud.conformal = rig.inside; this.hud.brightness = 0.35 + sw.kn_hud * 0.8; this.hud.update(v, data, e.camera, e.outH, _eye, dt, e.frame.night.value as number); this.hud.mesh.visible &&= this.showHud && (rig.inside || (this.outsideHud && live));
+    if (rig.inside || dist < 14) this.displays.update(e.renderer, v, data, dt, { battery: sim.ac.sys.battery, auto: sim.ac.sys.auto, tvc: sw.tvc });
+    for (const f of this.followers) f.update(v, this, fdt, live); w.update(dt, this.time); if (draw) e.render(dt, this.time);
+  }
+  /** cloud density at a point, provided by the cloud system */
+  cloudAt?: (p: V3) => number;
+
+  private cockpit(v: Snapshot, dt: number) {
+    const s = this.sim.ac.sys.sw, P = this.pose, ap = this.sim.ap; for (const [k, x] of Object.entries(s)) { const t = typeof x === 'number' ? x : x ? 1 : 0; P.sw[k] = damp(P.sw[k] ?? t, t, 18, dt); } for (const k of Object.keys(P.press)) P.press[k] = Math.max(0, P.press[k] - dt * 5); void ap;
+    // the pilot looks into the turn and checks the instruments
+    const lk = clamp(-Math.atan2(-this.data.ub[0], this.data.ub[1]) * -0.35, -0.6, 0.6), g = clamp((v[CH.nz] - 1) * 0.05, -0.1, 0.35); P.head.yaw = damp(P.head.yaw, lk + Math.sin(this.time * 0.31) * 0.12, 2.2, dt); P.head.pitch = damp(P.head.pitch, clamp((v[CH.nz] - 1) * 0.06, -0.1, 0.35) * 0.5 - g * 0.3 + Math.sin(this.time * 0.23) * 0.04, 2.4, dt); P.head.roll = damp(P.head.roll, clamp(v[CH.p] * -0.10, -0.2, 0.2), 4, dt);
+  }
+  private lights(v: Snapshot, dt: number) {
+    const { ac, e } = this, pre = e.frame.pre.value as number, night = e.frame.night.value as number, main = v[CH.main] > 0.5, ess = v[CH.ess] > 0.5, sw = this.sim.ac.sys.sw;
+    (ac.heat.value as THREE.Vector4).set(sat((v[CH.egtL] - 620) / 620), sat((v[CH.egtR] - 620) / 620), v[CH.abL], v[CH.abR]);
+    // displays keep their own brightness: bright enough by day, dimmed for the dark-adapted eye
+    ac.displayGain.value = (0.15 + sw.kn_mfd) * (0.34 * (1 - night) + 0.10 * night); ac.panelLight.value = ess ? sw.kn_panel * (0.02 + 0.10 * night) : 0; ac.flood.value = main ? sw.kn_flood * 0.035 * night : 0;
+    const ln = (n: string, leg: number) => { const d = leg > 0.99, m = leg > 0.01 && !d, on = ess ? 1 : 0; ac.setLamp(n, m ? 0.9 * on : 0, d ? 0.75 * on : 0, d ? 0.2 * on : 0); }; ln('lamp_gear_n', v[CH.legN]); ln('lamp_gear_l', v[CH.legL]); ln('lamp_gear_r', v[CH.legR]); const m = this.data.master, bl = (this.time * 3) % 1 < 0.6 ? 1 : 0; ac.setLamp('lamp_warning', m === 'W' ? 1.4 * bl : 0, 0.02, 0.01); ac.setLamp('lamp_caution', m === 'C' ? 1.1 : 0, m === 'C' ? 0.6 : 0, 0.01);
+    // sun visibility at the aircraft: terrain, buildings and cloud between it and the sun
+    this.visT -= dt; if (this.visT <= 0) { this.visT = 0.1; const d = e.light.dir.value as THREE.Vector3, p: V3 = [v[CH.x], v[CH.y], v[CH.z]]; let s = this.w.shade.lit(p); if (s > 0.01 && v[CH.agl] < 500) for (let t = 9; t < 420; t *= 1.32) if (this.w.sim.solid(p[0] + d.x * t, p[1] + d.y * t, p[2] + d.z * t)) { s = 0; break; } this.sunVis = s * (this.cloudShade?.(p) ?? 1); } ac.sunVis.value = damp(ac.sunVis.value as number, this.sunVis, 7, dt); void pre;
+  }
+  cloudShade?: (p: V3) => number;
+  /** A good place to watch from: beside the nearest runway, otherwise the closest open ground ahead of the aircraft. */
+  private observer(x: number, z: number, o: V3) {
+    let b = 1e12; for (const a of AIRFIELDS) for (const r of a.runways) { const t = r.hdg * DEG, ux = Math.sin(t), uz = -Math.cos(t), dx = x - r.x * 1000, dz = z - r.z * 1000, al = clamp(dx * ux + dz * uz, -r.len * 0.32, r.len * 0.32), side = Math.sign(-dx * uz + dz * ux) || 1, px = r.x * 1000 + ux * al - uz * (r.wid / 2 + 34) * side, pz = r.z * 1000 + uz * al + ux * (r.wid / 2 + 34) * side, d = Math.hypot(px - x, pz - z); if (d < b) { b = d; o[0] = px; o[1] = a.elev + 1.8; o[2] = pz; } }
+    if (b > 24000) { const v = this.view, V = Math.max(60, v[CH.gs]); o[0] = x + (v[CH.vx] / V) * 2600; o[2] = z + (v[CH.vz] / V) * 2600; o[1] = 0; }
+  }
+}
+const _eye = new THREE.Vector3();

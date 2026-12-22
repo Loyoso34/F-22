@@ -6,7 +6,8 @@ export interface TileJob { kind: 'tile'; id: number; x0: number; z0: number; siz
 export interface ShadeJob { kind: 'shade'; id: number; cx: number; cz: number; dx: number; dz: number; tan: number; sizes: [number, number]; }
 export interface DetailJob { kind: 'detail'; id: number; }
 export interface FieldJob { kind: 'field'; id: number; field: string; }
-export type Job = TileJob | ShadeJob | DetailJob | FieldJob | ExtraJob;
+export interface ChartJob { kind: 'chart'; id: number; level: number; }
+export type Job = TileJob | ShadeJob | DetailJob | FieldJob | ChartJob | ExtraJob;
 /** Jobs contributed by other modules (city chunks, vegetation, clouds). */
 export interface ExtraJob { kind: 'chunk' | 'cloud' | 'trees'; id: number; [k: string]: unknown; }
 export interface InitMsg { kind: 'init'; files: Record<string, Uint8Array>; }

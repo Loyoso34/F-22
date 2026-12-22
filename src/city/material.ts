@@ -152,7 +152,7 @@ export class StructureKit {
       // street-level lighting: strong near the ground, fading up the walls
       const lux = mix(exp(v.max(0).mul(-0.11)).mul(11), float(14), step(9.5, M)).mul(select(M.equal(MAT.ROAD).or(M.equal(MAT.SLAB)), float(1.2), float(1)));
       emit.addAssign(alb.mul(vec3(1.0, 0.72, 0.44)).mul(lux).mul(this.streetGlow).mul(glass.oneMinus()).div(Math.PI));
-      base.addAssign(emit.mul(F.pre.mul(NIT)).mul(night));
+      base.addAssign(alb.mul(light.local(P, n)).mul(glass.oneMinus())); base.addAssign(emit.mul(F.pre.mul(NIT)).mul(night));
       return vec4(atm.aerial(base, dist, screenUV), 1);
     })();
     return rawMaterial('structure', vertex, fragment);

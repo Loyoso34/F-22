@@ -116,7 +116,7 @@ export class AirfieldSurface {
       alb.mulAssign(smoothstep(-0.5, 2.2, e.add(pave.mul(9))).mul(0.4).add(0.6));
       const N0 = vec3(0, 1, 0), n = normalize(vec3(g2.r.sub(0.5).mul(0.05), 1, g2.g.sub(0.5).mul(0.05))), pud = smoothstep(0.45, 0.62, g1.r.add(F.wet.mul(0.18))).mul(F.wet).toVar(); alb.mulAssign(F.wet.mul(-0.5).add(1)); rough.assign(mix(mix(rough, float(0.30), F.wet), float(0.05), pud));
       const out = light.shade({ albedo: alb, N: normalize(mix(n, N0, pud)), V, rough, shadow: groundLight(this.d, P, N0), light: light.lightAt(P.y) }).toVar();
-      const flood = texture(glowMap, vU).r, lit = alb.div(Math.PI).mul(glow.mul(160 * Math.PI).add(vec3(1, 0.90, 0.74).mul(flood.mul(flood).mul(64)))); out.addAssign(lit.mul(F.pre.mul(NIT)).mul(this.lights));
+      out.addAssign(alb.mul(light.local(P, N0))); const flood = texture(glowMap, vU).r, lit = alb.div(Math.PI).mul(glow.mul(160 * Math.PI).add(vec3(1, 0.90, 0.74).mul(flood.mul(flood).mul(64)))); out.addAssign(lit.mul(F.pre.mul(NIT)).mul(this.lights));
       return vec4(atm.aerial(out, dist, screenUV), cov);
     })();
     return rawMaterial('airfield', vertex, fragment, { alphaToCoverage: true });

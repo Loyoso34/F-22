@@ -30,6 +30,13 @@ export class Lighting {
   readonly ground = uniform(new THREE.Color());       // average radiance of the surface below, for reflections
   readonly envRT = makeTarget(ENV_W, ENV_H, { mip: true, wrapS: THREE.RepeatWrapping, name: 'env' });
   private envPass?: Pass;
+  /** Aircraft lamps and afterburner glow lighting the world around them; colours are pre-exposed. */
+  readonly spotPos = uniform(new THREE.Vector3()); readonly spotDir = uniform(new THREE.Vector3(0, 0, -1)); readonly spotE = uniform(new THREE.Color(0, 0, 0)); readonly glowPos = uniform(new THREE.Vector3()); readonly glowE = uniform(new THREE.Color(0, 0, 0));
+  /** Irradiance over pi from those local lights at a surface point. */
+  readonly local = fn(([p, n]) => {
+    const a = this.spotPos.sub(p), r2 = max(dot(a, a), 1), l = a.div(sqrt(r2)), cone = smoothstep(0.86, 0.985, dot(l.negate(), this.spotDir)), b = this.glowPos.sub(p), q2 = dot(b, b), m = b.div(sqrt(max(q2, 0.01)));
+    return this.spotE.mul(cone.mul(saturate(dot(n, l))).div(r2)).add(this.glowE.mul(saturate(dot(n, m).mul(0.75).add(0.25))).div(q2.add(6))).div(Math.PI);
+  });
   /** Extra light occlusion supplied by the weather and terrain systems: (position) => 0..1 */
   occluders: ((p: N) => N)[] = [];
   /** Cloud radiance for reflections, supplied by the cloud system: (direction, colour) => colour */
