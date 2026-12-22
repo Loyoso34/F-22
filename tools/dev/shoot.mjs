@@ -15,7 +15,7 @@ const p = await b.newPage({ viewport: { width: W, height: H }, deviceScaleFactor
 p.on('pageerror', (e) => console.log('PAGEERROR', e.message));
 await p.goto(base + page0 + '?' + (gl ? 'gl=1&' : '') + q);
 const t0 = Date.now();
-await p.waitForFunction(() => window.lab && window.lab.ready, null, { timeout: 170000 });
+await p.waitForFunction(() => window.lab && window.lab.ready, null, { timeout: 60000 });
 let errs = await p.evaluate(() => window.lab.errors.splice(0)); console.log('ready', Date.now() - t0, 'ms'); for (const e of errs.slice(0, 12)) console.log(e.slice(0, 1200));
 for (const s of script) {
   const t = Date.now();

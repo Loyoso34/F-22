@@ -1,0 +1,34 @@
+import * as THREE from 'three/webgpu';
+import type { V3 } from '../core/math';
+import { dataTexture } from '../render/gpu';
+import { abs, float, fn, max, min, mix, saturate, smoothstep, step, texture, uniform, vec2 } from '../render/tsl';
+import type { WorkerPool } from './pool';
+
+const N = 512, SIZES: [number, number] = [24000, 260000];
+/**
+ * Long-range terrain shadows: a map of the height below which mountains hide the sun, swept along the light
+ * direction by a worker. Ground, buildings, aircraft and clouds all look it up.
+ */
+export class TerrainShade {
+  private readonly data = new Uint16Array(N * N * 2); private readonly tex: THREE.DataTexture;
+  private readonly center = uniform(new THREE.Vector2()); private readonly soft = uniform(4); private readonly on = uniform(0);
+  private abs: [number, number] = [0, 0]; private busy = false; private last = { x: 1e12, z: 1e12, dx: 9, dy: 9, dz: 9 };
+  constructor(private readonly pool: WorkerPool) { this.tex = dataTexture(this.data, N, N * 2, THREE.RedFormat, THREE.HalfFloatType); }
+  /** 1 lit .. 0 in the shadow of terrain. */
+  readonly visibility = fn(([p]) => {
+    const d = p.xz.sub(this.center), a = d.div(SIZES[0]), b = d.div(SIZES[1]), m = max(abs(a.x), abs(a.y)), q = max(abs(b.x), abs(b.y));
+    const at = (u: any, lv: number) => texture(this.tex, vec2(u.x.add(0.5), min(max(u.y.add(0.5), 0.5 / N), 1 - 0.5 / N).add(lv).mul(0.5))).level(0).r;
+    const near = smoothstep(at(a, 0).sub(this.soft), at(a, 0).add(this.soft), p.y), far = smoothstep(at(b, 1).sub(this.soft.mul(5)), at(b, 1).add(this.soft.mul(5)), p.y);
+    const v = mix(near, far, smoothstep(0.42, 0.48, m)); return mix(float(1), saturate(mix(v, float(1), step(0.49, q))), this.on);
+  });
+  setOrigin(o: V3) { this.center.value.set(this.abs[0] - o[0], this.abs[1] - o[2]); }
+  update(cam: V3, dir: THREE.Vector3, origin: V3) {
+    if (dir.y > 0.55 || dir.y < 0.002) { this.on.value = dir.y > 0.55 ? 0 : this.on.value; if (dir.y > 0.55) this.last.x = 1e12; return; }
+    const l = this.last, moved = Math.hypot(cam[0] - l.x, cam[2] - l.z), turn = Math.hypot(dir.x - l.dx, dir.y - l.dy, dir.z - l.dz); if (this.busy || (moved < 3500 && turn < 0.0045)) return;
+    this.busy = true; const c = SIZES[1] / N, cx = Math.round(cam[0] / c) * c, cz = Math.round(cam[2] / c) * c, hl = Math.hypot(dir.x, dir.z) || 1e-6; this.last = { x: cam[0], z: cam[2], dx: dir.x, dy: dir.y, dz: dir.z };
+    this.pool.run<{ data: Float32Array }>({ kind: 'shade', cx, cz, dx: dir.x / hl, dz: dir.z / hl, tan: dir.y / hl, sizes: SIZES } as never, () => 5e5, (r) => {
+      for (let i = 0; i < r.data.length; i++) this.data[i] = THREE.DataUtils.toHalfFloat(Math.max(-2000, Math.min(9000, r.data[i])));
+      this.tex.needsUpdate = true; this.abs = [cx, cz]; this.setOrigin(origin); this.soft.value = 2 + 30 * (dir.y / hl); this.on.value = 1; this.busy = false;
+    }, () => { this.busy = false; });
+  }
+}

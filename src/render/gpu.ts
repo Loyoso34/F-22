@@ -2,18 +2,21 @@ import * as THREE from 'three/webgpu';
 import type { N } from './tsl';
 
 /** Renderer creation with WebGPU first and WebGL2 as fallback, plus small helpers for full-screen passes. */
-export interface GpuInfo { api: 'webgpu' | 'webgl2'; adapter: string; reversed: boolean; }
+export interface GpuInfo { api: 'webgpu' | 'webgl2'; adapter: string; reversed: boolean; maxLayers: number; }
 
 export async function createRenderer(canvas: HTMLCanvasElement, force?: 'webgl2'): Promise<{ renderer: THREE.WebGPURenderer; info: GpuInfo }> {
+  // ask for more texture array layers than the default 256 when the adapter offers them
+  let layers = 256; const gpu = force === 'webgl2' ? undefined : (navigator as { gpu?: GPU }).gpu;
+  try { const a = await gpu?.requestAdapter({ powerPreference: 'high-performance' }); if (a) layers = Math.min(1024, a.limits.maxTextureArrayLayers); } catch { /* falls back below */ }
   const make = (forceWebGL: boolean) =>
-    new THREE.WebGPURenderer({ canvas, antialias: false, alpha: false, depth: false, stencil: false, reversedDepthBuffer: true, powerPreference: 'high-performance', forceWebGL, trackTimestamp: false } as never);
+    new THREE.WebGPURenderer({ requiredLimits: layers > 256 ? { maxTextureArrayLayers: layers } : {}, canvas, antialias: false, alpha: false, depth: false, stencil: false, reversedDepthBuffer: true, powerPreference: 'high-performance', forceWebGL, trackTimestamp: false } as never);
   let r = make(force === 'webgl2');
   try { await r.init(); } catch (e) {
     if (force === 'webgl2') throw e;
     r = make(true); await r.init();
   }
   const b = (r as N).backend;
-  const info: GpuInfo = { api: b.isWebGPUBackend ? 'webgpu' : 'webgl2', adapter: '', reversed: r.reversedDepthBuffer };
+  const info: GpuInfo = { api: b.isWebGPUBackend ? 'webgpu' : 'webgl2', adapter: '', reversed: r.reversedDepthBuffer, maxLayers: b.isWebGPUBackend ? layers : b.gl.getParameter(b.gl.MAX_ARRAY_TEXTURE_LAYERS) };
   try {
     const a = b.device?.adapterInfo; info.adapter = a ? [a.vendor, a.architecture, a.description].filter(Boolean).join(' ') : b.gl?.getParameter(b.gl.RENDERER) ?? '';
   } catch { /* adapter details are optional */ }

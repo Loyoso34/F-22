@@ -3,7 +3,7 @@ import { fbm2, noise2 } from './noise';
 import type { WorldShape } from './shape';
 
 /** Corner heights per side kept for the GPU, and texels per side of the surface maps (2-texel border). */
-export const HN = 65, TN = 132, QUADS = 128, BORDER = 2;
+export const HN = 65, TN = 132, QUADS = 128, BORDER = 2, MIPS = 5;
 export interface Tile { heights: Float32Array; maps: Uint8Array; lo: number; hi: number; sea: boolean; land: boolean; }
 /** Paints streets, lots, pavement and roofs into a tile. Supplied by the city layout. */
 export interface Painter { paint(x0: number, z0: number, cell: number, n: number, rgb: Float32Array, mat: Float32Array, h: Float32Array): void; }
@@ -105,7 +105,7 @@ function seabed(x: number, z: number, d: number, murk: number, cell: number, t: 
   const s = 0.86 + 0.16 * p + 0.10 * f;
   for (let c = 0; c < 3; c++) {
     let b = ALB.sand[c] * (0.92 - 0.35 * murk) * s; b = lerp(b, [0.030, 0.042, 0.018][c], grass * 0.88); b = lerp(b, [0.075, 0.062, 0.040][c], reef * 0.7);
-    const k = lerp(K0[c], K1[c], murk * murk), e = Math.exp(-1.9 * k * d);
+    const k = lerp(K0[c], K1[c], murk * murk), e = Math.exp(-k * (1.9 * d + 0.55));
     rgb[t * 3 + c] = b * e + lerp(DEEP[c], SILT[c], smooth(0.25, 0.95, murk)) * (1 - e);
   }
 }

@@ -44,6 +44,7 @@ export class RenderEngine {
     this.frame = frame; this.scene.matrixWorldAutoUpdate = false; this.overlay.matrixWorldAutoUpdate = false; this.camera.matrixAutoUpdate = false;
   }
   post!: Post;
+  get maxLayers() { return this.info.maxLayers; }
 
   static async create(canvas: HTMLCanvasElement, o: EngineOptions): Promise<RenderEngine> {
     const { renderer, info } = await createRenderer(canvas, o.force);
