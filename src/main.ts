@@ -3,6 +3,7 @@ import { AssetLoader } from './core/assets';
 import { BootScreen } from './app/boot';
 import { Game, RESTORE_KEY } from './app/game';
 import { attachFollowers } from './app/followers';
+import { AudioEngine } from './audio/engine';
 import { setLang, t } from './app/i18n';
 import { Session } from './app/session';
 import { SettingsStore } from './app/settings';
@@ -20,7 +21,7 @@ async function main() {
   try {
     const canvas = document.getElementById('view') as HTMLCanvasElement, loader = new AssetLoader(); loader.expect(__ASSET_SIZES__); loader.onProgress = (f) => boot.set('assets', f);
     const session = await Session.create(canvas, loader, { shadowAir: 2048, shadowWorld: 1536, samples: 4, force: query.has('gl') ? 'webgl2' : undefined }, (id) => { if (id === 'gpu' || id === 'assets' || id === 'world' || id === 'aircraft') boot.set(id, 1); });
-    await attachFollowers(session); session.build(); const game = new Game(session, settings, document.getElementById('ui')!); game.resize(); watchGpu(session, boot, game); game.blind = query.has('blind');
+    await attachFollowers(session); session.build(); const game = new Game(session, settings, document.getElementById('ui')!); game.sound = new AudioEngine(session, settings); game.resize(); watchGpu(session, boot, game); game.blind = query.has('blind');
     game.onStream = (f) => boot.set('stream', f); const menu = game.toMenu(true); game.run(); if (!game.blind || query.has('warm')) await session.warmup((f) => boot.set('shaders', f)); boot.set('shaders', 1); await menu; boot.set('stream', 1); game.onStream = undefined;
     if (query.has('dev')) (await import('./dev/hook')).install(game);
     const back = restore(); await boot.ready(); game.sound?.unlock(); boot.close(); if (back) { await game.start(back.preset, back.o); game.panels.toast(t('restored')); }
