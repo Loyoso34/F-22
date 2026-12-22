@@ -4,7 +4,7 @@ import { Pass, makeTarget } from './gpu';
 import type { N } from './tsl';
 
 /** Object layers: what the main camera draws and which shadow maps an object is drawn into. */
-export const LAYER = { MAIN: 0, SHADOW_AIR: 1, SHADOW_NEAR: 2, SHADOW_MID: 3, SHADOW_FAR: 4 } as const;
+export const LAYER = { MAIN: 0, SHADOW_AIR: 1, SHADOW_NEAR: 2, SHADOW_MID: 3, SHADOW_FAR: 4, MIRROR: 5 } as const;
 
 const MASK = 1024;
 

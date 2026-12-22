@@ -15,6 +15,7 @@ import { buildChunk } from '../city/chunk';
 import { makeLeaves } from '../nature/leaves';
 import { plantCell } from '../nature/place';
 import { buildBridge, buildRoad } from '../city/roadmesh';
+import { baseSlices, cloudMap, detailVolume, equalise } from '../weather/cloudnoise';
 
 let S: WorldShape, blocks: BlockMap, painter: CityPainter; const post = (m: unknown, t: Transferable[] = []) => (self as unknown as Worker).postMessage(m, t);
 let waiting: Job[] | null = [];
@@ -36,6 +37,7 @@ function run(j: Job) {
     else if (j.kind === 'chunk') { const d = buildChunk(S, blocks, j.level as number, j.cx as number, j.cz as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.solids.buffer, d.lights.buffer, ...(d.m ? transfer(d.m) : [])]); }
     else if (j.kind === 'trees') { const d = plantCell(S, blocks, j.cx as number, j.cz as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.pos.buffer, d.aux.buffer]); }
     else if (j.kind === 'road' || j.kind === 'bridge') { const d = (j.kind === 'road' ? buildRoad : buildBridge)(S, j.path as number, j.n as number, j.lod as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.lights.buffer, d.wires.buffer, d.solids.buffer, ...(d.m ? transfer(d.m) : [])]); }
+    else if (j.kind === 'cloud') { const d = j.part === 'base' ? baseSlices(j.z0 as number, j.z1 as number) : j.part === 'detail' ? equalise(detailVolume()) : cloudMap(); post({ id: j.id, d, ms: performance.now() - t0 }, [d.buffer]); }
     else if (j.kind === 'leaves') { const d = makeLeaves(); post({ id: j.id, d, ms: performance.now() - t0 }, [d.buffer]); }
     else if (j.kind === 'field') { const d = buildField(AIRFIELDS.find((a) => a.id === j.field)!); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.sdf.buffer, d.glow.buffer, d.lights.buffer, ...d.parts.flatMap((p) => transfer(p.m)), ...d.decals.flatMap((p) => transfer(p.m))]); }
   } catch (x) { post({ id: j.id, error: String((x as Error)?.stack ?? x) }); }

@@ -31,7 +31,7 @@ export class World {
     const shapeP = decodeWorld(files).then((d) => new WorldShape(d)), detail = await pool.request<{ a: Uint8Array; b: Uint8Array; c: Uint8Array }>({ kind: 'detail' } as never, 2e9), shape = await shapeP;
     const store = new TileStore(e.renderer, Math.min(o.layers ?? 512, e.maxLayers), 4), tree = new TileTree(store, pool), shade = new TerrainShade(pool), waves = new Waves();
     e.light.occluders.push((p) => shade.visibility(p));
-    const deps: SurfaceDeps = { light: e.light, shadows: e.shadows, atm: e.atm, noise: e.noise, store }, foam = dataTexture(detail.c, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true, mip: true, aniso: 4 });
+    const deps: SurfaceDeps = { light: e.light, shadows: e.shadows, atm: e.atm, noise: e.noise, store, mirror: e.mirror }, foam = dataTexture(detail.c, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true, mip: true, aniso: 4 });
     const land = new PatchList(900), water = new PatchList(900);
     return new World(e, pool, shape, store, tree, land, water, new Terrain(deps, land, detail), new Ocean(deps, waves, water, foam), waves, shade, deps);
   }

@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, If, abs, dFdx, dFdy, dot, float, length, max, min, mix, normalize, pow, reflect, saturate, sign, smoothstep, sqrt, step, texture, varyingProperty, vec2, vec3, vec4, screenUV } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { dataTexture, rawMaterial } from '../render/gpu';
+import type { Mirror } from '../render/mirror';
 import type { Lighting } from '../render/lighting';
 import type { Shadows } from '../render/shadows';
 import type { Atmosphere } from '../render/atmosphere/sky';
@@ -13,7 +14,7 @@ import type { TileStore } from './store';
 import { DETAIL_N } from './detail';
 import type { UrbanGround } from '../city/ground';
 
-export interface SurfaceDeps { light: Lighting; shadows: Shadows; atm: Atmosphere; noise: THREE.Texture; store: TileStore; }
+export interface SurfaceDeps { light: Lighting; shadows: Shadows; atm: Atmosphere; noise: THREE.Texture; store: TileStore; mirror?: Mirror; }
 /** Light reaching the ground: soft regional shadow from terrain, cloud shadows, cascades and the aircraft's own shadow. */
 export function groundLight(d: SurfaceDeps, p: N, n: N): N { return d.shadows.world(p, n).mul(d.shadows.fromAircraft(p)).mul(d.light.occlusion(p)); }
 
@@ -25,7 +26,7 @@ export class Terrain {
   constructor(readonly d: SurfaceDeps, list: PatchList, detail: { a: Uint8Array; b: Uint8Array }) {
     this.patches = new PatchMesh(list, true);
     this.detailA = dataTexture(detail.a, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true, mip: true, aniso: 8 }); this.detailB = dataTexture(detail.b, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true, mip: true, aniso: 4 });
-    this.mesh = new THREE.Mesh(this.patches.geometry); this.mesh.frustumCulled = false; this.mesh.layers.set(LAYER.MAIN); this.mesh.renderOrder = 10; this.mesh.matrixAutoUpdate = false; this.mesh.name = 'terrain';
+    this.mesh = new THREE.Mesh(this.patches.geometry); this.mesh.frustumCulled = false; this.mesh.layers.set(LAYER.MAIN); this.mesh.layers.enable(LAYER.MIRROR); this.mesh.renderOrder = 10; this.mesh.matrixAutoUpdate = false; this.mesh.name = 'terrain';
   }
   build() { this.mesh.material = this.material(); }
   private material() {
@@ -66,7 +67,7 @@ export class Terrain {
         const wn = normalize(vec3(w1.x.add(w2.x).mul(near.mul(0.05).add(0.03)), 1, w1.y.add(w2.y).mul(near.mul(0.05).add(0.03)))), nv = saturate(dot(wn, V)), R = reflect(V.negate(), wn).toVar(); R.y.assign(max(R.y, 0.01));
         const fr = pow(nv.oneMinus(), 5).mul(0.86).add(0.02), H = normalize(V.add(light.dir)), g = max(dot(wn, H), 0), a2 = 0.0032, dd = g.mul(g).mul(a2 - 1).add(1), spec = min(float(a2 / Math.PI).div(dd.mul(dd)), 220).mul(0.25);
         const up = alb.div(Math.PI).mul(Lc.mul(sh).mul(max(light.dir.y, 0))).add(alb.mul(light.skyDiffuse(vec3(0, 1, 0))));
-        out.assign(mix(up, light.env(normalize(R), float(0.12)), fr).add(Lc.mul(sh).mul(spec).mul(fr.add(0.02))));
+        const sky = light.env(normalize(R), float(0.12)); out.assign(mix(up, this.d.mirror ? this.d.mirror.reflect(P, normalize(R), float(0.03), sky, screenUV, dist) : sky, fr).add(Lc.mul(sh).mul(spec).mul(fr.add(0.02))));
       }).Else(() => {
         const wet = smoothstep(0.35, 0.02, dep).mul(sand).add(F.wet.mul(0.6)).add(smoothstep(0.3, 0.1, cityR).mul(town)).toVar(); alb.mulAssign(mix(float(1), float(0.55), wet.min(1).mul(step(0.3, cityR))));
         const nl = saturate(dot(n, light.dir)), micro = saturate(dot(N0, light.dir).mul(3)), amb = light.skyDiffuse(n);

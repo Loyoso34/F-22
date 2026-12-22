@@ -16,7 +16,8 @@ export interface AtmoParams {
 export type RGB = [number, number, number];
 export const RAY: RGB = [5.802e-3, 13.558e-3, 33.1e-3], H_RAY = 8;
 export const MIE_S = 3.996e-3, MIE_A = 0.444e-3, H_MIE = 1.2, MIE_G = 0.8;
-export const OZ: RGB = [0.65e-3, 1.881e-3, 0.085e-3];
+/** Ozone averaged over the bands of the display primaries. Single wavelengths miss the absorption peak near 600 nm and turn twilight purple. */
+export const OZ: RGB = [1.65e-3, 1.75e-3, 0.11e-3];
 
 export const distTop = (h: number, mu: number) => { const r = RG + h; return Math.max(0, -r * mu + Math.sqrt(Math.max(0, r * r * (mu * mu - 1) + RT * RT))); };
 export const distGround = (h: number, mu: number) => { const r = RG + h, d = r * r * (mu * mu - 1) + RG * RG; return d < 0 || mu > 0 ? -1 : -r * mu - Math.sqrt(d); };

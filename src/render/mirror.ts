@@ -1,0 +1,67 @@
+import * as THREE from 'three/webgpu';
+import { If, cameraProjectionMatrix, cameraViewMatrix, dot, float, length, max, min, normalize, saturate, ivec2, select, smoothstep, sqrt, textureLoad, uniform, vec2, vec3, vec4 } from './tsl';
+import type { N } from './tsl';
+import { makeTarget } from './gpu';
+import { LAYER } from './shadows';
+import { depthMode, makeCurve, mirrored } from './space';
+import type { RenderEngine } from './engine';
+
+/** The main camera reflected in the water plane. The picture comes out upside down, which keeps triangle winding intact. */
+class MirrorCamera extends THREE.PerspectiveCamera {
+  main?: THREE.PerspectiveCamera;
+  override updateProjectionMatrix() {
+    if (!this.main) return; this.projectionMatrix.copy(this.main.projectionMatrix); const e = this.projectionMatrix.elements; e[1] *= -1; e[5] *= -1; e[9] *= -1; e[13] *= -1; this.projectionMatrixInverse.copy(this.projectionMatrix).invert();
+  }
+}
+const FLIP = new THREE.Matrix4().makeScale(1, -1, 1), R_EARTH = 6.371e6;
+
+/**
+ * Mirror image of coast, city, ships and lamps, drawn small and sampled by water through the shared screen atlas.
+ * Colour is premultiplied by coverage; where nothing stands the water falls back to the sky panorama.
+ */
+export class Mirror {
+  readonly depth = new THREE.DepthTexture(4, 4, THREE.FloatType); readonly target = makeTarget(4, 4, { depth: this.depth, name: 'mirror' });
+  /** strength, fades out with height */ readonly on = uniform(0);
+  /** draw every n-th frame */ every = 2; /** largest height at which the pass still runs */ ceiling = 2600;
+  private readonly cam = new MirrorCamera(); private n = 0; private readonly size = uniform(new THREE.Vector2(4, 4));
+  /** reads the shared atlas: (screen uv, 1 distances | 2 colour) */
+  read?: (suv: N, panel: number) => N;
+  constructor(private readonly e: RenderEngine) { const c = this.cam; c.main = e.camera; c.layers.set(LAYER.MIRROR); c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false; }
+
+  render(r: THREE.WebGPURenderer) {
+    const { e, cam } = this, h = e.camAbs[1], k = Math.min(1, Math.max(0, (this.ceiling - h) / (this.ceiling * 0.45))); this.on.value = k; if (k <= 0) { this.n = 0; return; }
+    if (this.n++ % this.every && this.target.width > 4) return;
+    const w = Math.max(32, Math.round(e.width / 3)), v = Math.max(16, Math.round(e.height / 3)); if (this.target.width !== w || this.target.height !== v) { this.target.setSize(w, v); this.size.value.set(w, v); }
+    e.scene.updateMatrixWorld(); cam.fov = e.camera.fov; cam.near = e.camera.near; cam.far = e.camera.far; cam.updateProjectionMatrix(); cam.matrixWorld.multiplyMatrices(FLIP, e.camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    const px = e.frame.pixel.value as number; e.frame.pixel.value = (px * e.height) / v; mirrored.value = 1; r.setRenderTarget(this.target); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(e.scene, cam); mirrored.value = 0; e.frame.pixel.value = px;
+  }
+  /** Distance in km to what the mirror shows at a screen position, 0 for sky. `ray` has unit depth along the view axis. */
+  private depthAt(suv: N): N {
+    const d = textureLoad(this.depth, ivec2(vec2(suv.x, suv.y.oneMinus()).mul(this.size).clamp(vec2(0), this.size.sub(1)))).r.toVar(), F = this.e.frame, ray = this.e.atm.viewRay(vec2(suv.x.mul(2).sub(1), suv.y.mul(-2).add(1))).toVar();
+    const q = depthMode.reversed ? d.oneMinus().mul(2) : d.mul(2), g = dot(ray.xz, ray.xz).div(2 * R_EARTH), b = q.add(ray.y).negate();
+    const w = F.camAlt.mul(2).div(max(b.add(sqrt(max(b.mul(b).sub(g.mul(F.camAlt).mul(4)), 0))), 1e-6)).mul(length(ray)).div(1000);
+    return select(depthMode.reversed ? d.lessThanEqual(1e-6) : d.greaterThanEqual(1 - 1e-6), float(0), min(w, 400));
+  }
+  /** The same, extended beyond the outline of things so that waves near it are displaced alike on both sides. */
+  distance(suv: N): N {
+    const a = this.e.atm, up = vec2(a.camRight.y, a.camUp.y.negate()).toVar(), dir = up.div(max(length(up), 1e-4)), d = this.depthAt(suv).toVar();
+    for (const k of [0.02, 0.045, 0.08, 0.13, 0.2, 0.3]) If(d.lessThanEqual(0), () => { const q = suv.add(dir.mul(k)); If(q.x.greaterThan(0).and(q.x.lessThan(1)).and(q.y.greaterThan(0)).and(q.y.lessThan(1)), () => { d.assign(this.depthAt(q)); }); });
+    return d;
+  }
+  /** Replace sky by reflected scenery. `p` surface point, `r` reflected direction, `sig` slope spread of waves too small to see. */
+  reflect(p: N, r: N, sig: N, sky: N, suv: N, dist: N): N {
+    const F = this.e.frame, out = vec3(sky).toVar(), d0 = this.read!(suv, 1).a.toVar();
+    If(d0.greaterThan(0).and(this.on.greaterThan(0)), () => {
+      // how far away the reflected thing is decides how much waves displace it
+      const P = makeCurve(F)(p).toVar(), t = max(d0.mul(1000).sub(dist), 8).toVar(), sum = vec4(0).toVar(), N2 = 4, step = sig.mul(1.9 / N2).toVar();
+      for (let i = -N2; i <= N2; i++) {
+        const q = normalize(vec3(r.x, max(r.y.add(step.mul(i)), 0.0015), r.z)), c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(P.add(vec3(q.x, q.y.negate(), q.z).mul(t)), 1))).toVar(), u = vec2(c.x.div(c.w).mul(0.5).add(0.5), c.y.div(c.w).mul(-0.5).add(0.5)).toVar();
+        const edge = smoothstep(0, 0.03, u.x).mul(smoothstep(1, 0.97, u.x)).mul(smoothstep(1.02, 0.98, u.y)).mul(smoothstep(-0.02, 0.02, u.y)); sum.addAssign(this.read!(saturate(u), 2).mul(edge.mul(GAUSS[Math.abs(i)])));
+      }
+      sum.mulAssign(this.on); out.assign(out.mul(saturate(sum.a).oneMinus()).add(sum.rgb));
+    });
+    return out;
+  }
+}
+/** Weights of nine samples spread over almost two standard deviations. */
+const GAUSS = [0, 1, 2, 3, 4].map((k) => Math.exp(-((k * 0.475) ** 2) / 2) / [0, 1, 2, 3, 4].reduce((s, j) => s + Math.exp(-((j * 0.475) ** 2) / 2) * (j ? 2 : 1), 0));

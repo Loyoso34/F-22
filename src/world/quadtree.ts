@@ -7,7 +7,7 @@ import type { TileStore } from './store';
 /** Smallest tile with its own data; levels double in size from here. */
 export const LEAF = 512;
 const LEVELS = 11, ROOT = LEAF * 2 ** (LEVELS - 1), R_EARTH = 6.371e6;
-interface Node { key: number; lv: number; ix: number; iz: number; slot: number; lo: number; hi: number; sea: boolean; land: boolean; flat: boolean; used: number; want: number; prio: number; kids: (Node | null)[]; parent: Node | null; born: number; }
+interface Node { key: number; lv: number; ix: number; iz: number; slot: number; lo: number; hi: number; sea: boolean; land: boolean; flat: boolean; rise: number; used: number; want: number; prio: number; kids: (Node | null)[]; parent: Node | null; born: number; }
 
 /** Instance record: 16 floats. */
 export const STRIDE = 16;
@@ -33,14 +33,14 @@ export class TileTree {
   }
   private node(lv: number, ix: number, iz: number, parent: Node | null): Node {
     const key = ((lv * 8192 + (ix + 4096)) * 8192 + (iz + 4096)); let n = this.nodes.get(key);
-    if (!n) { n = { key, lv, ix, iz, slot: -1, lo: parent ? parent.lo : -3000, hi: parent ? parent.hi : 4300, sea: true, land: true, flat: false, used: 0, want: 0, prio: 0, kids: [null, null, null, null], parent, born: 0 }; this.nodes.set(key, n); }
+    if (!n) { n = { key, lv, ix, iz, slot: -1, lo: parent ? parent.lo : -3000, hi: parent ? parent.hi : 4300, sea: true, land: true, flat: false, rise: 1e4, used: 0, want: 0, prio: 0, kids: [null, null, null, null], parent, born: 0 }; this.nodes.set(key, n); }
     return n;
   }
   /** Fraction of tiles needed for the current view that are ready. */
   progress = 0;
 
   /** Walk the tree for a view and fill the terrain and ocean patch lists. */
-  select(v: ViewSpec, land: PatchList, water: PatchList, minLand = LEAF / 4, minWater = LEAF / 8) {
+  select(v: ViewSpec, land: PatchList, water: PatchList, minLand = LEAF / 4, minWater = LEAF / 16) {
     this.frame++; land.count = water.count = 0; this.V = v; this.L = land; this.W = water; this.minL = minLand; this.minW = minWater; this.need = this.have = 0;
     // stay inside the tile cache: first give up detail behind the camera, then everywhere
     const load = this.visited / this.store.layers; this.visited = 0;
@@ -87,10 +87,16 @@ export class TileTree {
       const h = s / 2; for (let q = 0; q < 4; q++) { const x = x0 + (q & 1) * h, z = z0 + (q >> 1) * h; if (this.visible(x, z, h, n.lo, n.hi, this.dist(x, z, h, n.lo, n.hi))) this.emit(n, x, z, h, lv - 1, depth + 1, out, min, land); }
       return;
     }
+    // relief and shorelines need the full resolution of the height data, flat ground and open water do not
+    if (land && s > min && (n.rise > Math.max(d, s) * 0.025 || (n.sea && n.land && s <= 4096))) { const h = s / 2; for (let q = 0; q < 4; q++) { const x = x0 + (q & 1) * h, z = z0 + (q >> 1) * h; if (this.visible(x, z, h, n.lo, n.hi, this.dist(x, z, h, n.lo, n.hi))) this.write(n, a, x, z, h, s, depth, out); } }
+    else this.write(n, a, x0, z0, s, s, depth, out);
+  }
+  /** One instance record: a square of side `s` whose detail level hands over to the next one as decided by `level`. */
+  private write(n: Node, a: Node, x0: number, z0: number, s: number, level: number, depth: number, out: PatchList) {
     if (out.count >= out.cap) return;
     const o = out.count++ * STRIDE, D = out.data, A = LEAF * 2 ** a.lv, own = depth === 1 && a === n;
     let p: Node | null = own ? a.parent : a; while (p && p.slot < 0) p = p.parent; if (!p) p = a; const P = LEAF * 2 ** p.lv;
-    D[o] = x0 - this.V.origin[0]; D[o + 1] = z0 - this.V.origin[2]; D[o + 2] = s; D[o + 3] = this.kin * 2 * s;
+    D[o] = x0 - this.V.origin[0]; D[o + 1] = z0 - this.V.origin[2]; D[o + 2] = s; D[o + 3] = this.kin * 2 * level;
     D[o + 4] = (x0 - a.ix * A) / A; D[o + 5] = (z0 - a.iz * A) / A; D[o + 6] = s / A; D[o + 7] = a.slot;
     D[o + 8] = (x0 - p.ix * P) / P; D[o + 9] = (z0 - p.iz * P) / P; D[o + 10] = s / P; D[o + 11] = p.slot;
     D[o + 12] = own && p !== a ? 1 : 0; D[o + 13] = a.lv; D[o + 14] = n.lo; D[o + 15] = n.hi;
@@ -108,7 +114,7 @@ export class TileTree {
       const [n, t] = this.ready.shift()!; if (this.nodes.get(n.key) !== n) continue;
       let slot = this.store.take();
       if (slot < 0) { const v = this.victim(); if (!v) { n.born = 0; continue; } slot = v.slot; this.drop(v); }
-      this.store.upload(slot, t); n.slot = slot; n.lo = Math.min(t.lo, 0) - 2; n.hi = t.hi + 2; if (t.sea) n.hi = Math.max(n.hi, 1); n.sea = t.sea; n.land = t.land; n.flat = !t.land && t.hi < -45; n.born = 1; if (n.lv === 0) this.onTile?.(n.lv, n.ix, n.iz, true);
+      this.store.upload(slot, t); n.slot = slot; n.lo = Math.min(t.lo, 0) - 2; n.hi = t.hi + 2; n.rise = t.hi - t.lo; if (t.sea) n.hi = Math.max(n.hi, 1); n.sea = t.sea; n.land = t.land; n.flat = !t.land && t.hi < -45; n.born = 1; if (n.lv === 0) this.onTile?.(n.lv, n.ix, n.iz, true);
     }
   }
   /** Least recently used tile that no drawn patch depends on. */

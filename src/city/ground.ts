@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { If, abs, clamp, cos, dot, exp, float, floor, fract, int, ivec2, length, max, min, mix, mod, saturate, select, sin, smoothstep, step, texture, textureLoad, uniform, uniformArray, vec2, vec3, vec4 } from '../render/tsl';
+import { If, abs, clamp, cos, dot, exp, exp2, log2, float, floor, fract, int, ivec2, length, max, min, mix, mod, pow, saturate, select, sin, smoothstep, step, texture, textureLoad, uniform, uniformArray, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { V3 } from '../core/math';
 import { dataTexture } from '../render/gpu';
@@ -118,7 +118,17 @@ export class UrbanGround {
       const w = smoothstep(95, 34, fp).toVar(); alb.assign(mix(painted, c, w)); mask.assign(tileMask.mul(select(is(K.PARK, K.GOLF), max(max(rx, ry), max(wx, wy)), float(1)))); flat.assign(w);
     }).Else(() => {
       // whole blocks inside a pixel: average glow
-      mask.assign(tileMask); emit.assign(vec3(1, 0.72, 0.44).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT * 1.1))); flat.assign(0);
+      mask.assign(tileMask); emit.assign(vec3(1, 0.72, 0.44).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT * 0.35))); flat.assign(0);
+    });
+    // a carpet of single lamps wherever they are too small to draw: one light per cell of a grid that coarsens with
+    // distance, each as wide as a pixel and carrying the light of its whole cell
+    If(this.F.night.greaterThan(0.01).and(tileMask.greaterThan(0.02)).and(fp.greaterThan(5)), () => {
+      const det = dx.x.mul(dy.y).sub(dx.y.mul(dy.x)).toVar(), area = abs(det).max(1e-3).toVar(), wide = clamp(fp.mul(1.7), 16, area.sqrt().mul(6).max(16)), lv = log2(wide).toVar(), k = floor(lv).toVar(), f = smoothstep(0.25, 0.75, lv.sub(k)), sum = vec3(0).toVar(), G = vec2(X, Z).toVar();
+      const layer = (e: N, w: N) => {
+        const S = exp2(e), c = floor(G.div(S)), a1 = hash21(mod(c, 4096).add(e.mul(7.3))).toVar(), a2 = fract(a1.mul(97.13)), a3 = fract(a1.mul(611.7)), d2 = c.add(vec2(a1, a2).mul(0.6).add(0.2)).mul(S).sub(G), px = vec2(d2.x.mul(dy.y).sub(d2.y.mul(dy.x)), d2.y.mul(dx.x).sub(d2.x.mul(dx.y))).div(det);
+        sum.addAssign(mix(vec3(1, 0.52, 0.20), mix(vec3(1, 0.80, 0.56), vec3(0.85, 0.93, 1.0), step(0.86, a3)), step(0.45, a3)).mul(exp(dot(px, px).mul(-1.3)).mul(min(S.mul(S).div(area.mul(2.4)), 60)).mul(pow(a3, 6).mul(5.6).add(0.2)).mul(w)));
+      };
+      layer(k, f.oneMinus()); layer(k.add(1), f); emit.addAssign(sum.mul(smoothstep(5, 16, fp)).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT * 0.9)));
     });
     void K; void cos; void C; return { alb, rough, emit, mask, flat };
   }

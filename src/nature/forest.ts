@@ -92,7 +92,7 @@ export class Forest {
   private build(c: Cell, t: TreeCell) {
     c.state = 2; c.t = t; const n = t.pos.length / 4; if (!n) return; let lo = 1e9, hi = -1e9; for (let k = 1; k < t.pos.length; k += 4) { lo = Math.min(lo, t.pos[k]); hi = Math.max(hi, t.pos[k]); } c.lo = lo; c.hi = hi + 24;
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', this.quad.getAttribute('position')); g.setIndex(this.quad.getIndex()); g.setAttribute('tPos', new THREE.InstancedBufferAttribute(t.pos, 4)); g.setAttribute('tAux', new THREE.InstancedBufferAttribute(t.aux, 4, true)); g.instanceCount = n; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (c.lo + c.hi) / 2, 0), Math.hypot(S * 0.72, (c.hi - c.lo) / 2) + 12);
-    c.o = new THREE.Mesh(g, this.card); c.o.layers.set(LAYER.MAIN); c.o.renderOrder = 4; c.o.visible = false; c.cast = new THREE.Mesh(g, this.cardCast); c.cast.layers.set(LAYER.SHADOW_MID); c.cast.layers.enable(LAYER.SHADOW_FAR); c.cast.visible = false; this.root.add(c.o, c.cast); this.place(c); this.dirty = true;
+    c.o = new THREE.Mesh(g, this.card); c.o.layers.set(LAYER.MAIN); c.o.layers.enable(LAYER.MIRROR); c.o.renderOrder = 4; c.o.visible = false; c.cast = new THREE.Mesh(g, this.cardCast); c.cast.layers.set(LAYER.SHADOW_MID); c.cast.layers.enable(LAYER.SHADOW_FAR); c.cast.visible = false; this.root.add(c.o, c.cast); this.place(c); this.dirty = true;
   }
   private update(cam: V3) {
     this.tick++; const k = this.detail, R = 2600 * k; this.rFar.value = R; this.rFull.value = 700 * k; this.rNear.value = 135 * Math.max(0.6, k); this.rMid.value = 45 * Math.max(0.6, k); this.count = 0;

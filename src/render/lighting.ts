@@ -26,6 +26,7 @@ const ENV_W = 256, ENV_H = 128;
 export class Lighting {
   readonly dir = uniform(new THREE.Vector3(0, 1, 0));
   readonly E = uniform(new THREE.Color());            // outer-space irradiance of the active light, pre-exposed
+  readonly sea = uniform(new THREE.Color());          // the same light at sea level, for materials short of texture slots
   readonly sh = uniformArray(Array.from({ length: 9 }, () => new THREE.Vector3()), 'vec3');
   readonly ground = uniform(new THREE.Color());       // average radiance of the surface below, for reflections
   readonly envRT = makeTarget(ENV_W, ENV_H, { mip: true, wrapS: THREE.RepeatWrapping, name: 'env' });

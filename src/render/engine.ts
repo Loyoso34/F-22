@@ -4,6 +4,7 @@ import type { GpuInfo } from './gpu';
 import { Atmosphere } from './atmosphere/sky';
 import { FrameUniforms, Lighting } from './lighting';
 import { Shadows } from './shadows';
+import { Mirror } from './mirror';
 import { Post } from './post/post';
 import { depthMode } from './space';
 import { makeNoiseTexture } from './noise';
@@ -46,7 +47,7 @@ export class RenderEngine {
   private constructor(readonly renderer: THREE.WebGPURenderer, readonly info: GpuInfo, readonly atm: Atmosphere, readonly light: Lighting, readonly shadows: Shadows, readonly opt: EngineOptions, frame: FrameUniforms) {
     this.frame = frame; this.scene.matrixWorldAutoUpdate = false; this.overlay.matrixWorldAutoUpdate = false; this.camera.matrixAutoUpdate = false;
   }
-  post!: Post;
+  post!: Post; readonly mirror = new Mirror(this);
   get maxLayers() { return this.info.maxLayers; }
 
   static async create(canvas: HTMLCanvasElement, o: EngineOptions): Promise<RenderEngine> {
@@ -96,19 +97,25 @@ export class RenderEngine {
     const mk = this.moonLight * smooth(-0.05, 0.12, moon.y);
     const level = SUN_E * (day * 0.10 * (1 - 0.72 * this.overcast) + mk * MOON_K * 0.16 * (1 - 0.6 * this.overcast) + 1.1e-6);
     const pre = clamp(0.19 / level, 0.02, PRE_MAX);
-    frame.pre.value = pre; frame.night.value = 1 - smooth(-0.12, 0.03, sun.y); this.post.setDark(1 - smooth(-0.20, -0.02, sun.y));
+    frame.pre.value = pre; frame.night.value = 1 - smooth(-0.12, 0.03, sun.y); this.post.setDark(1 - smooth(-0.24, -0.09, sun.y));
     this.sunE.setRGB(1, 0.985, 0.955).multiplyScalar(SUN_E * pre); this.moonE.setRGB(0.78, 0.88, 1.0).multiplyScalar(SUN_E * pre * MOON_K * this.moonLight);
     if (sun.y < -0.32) this.sunE.setScalar(0);
     atm.sunDir.value.copy(sun); atm.moonDir.value.copy(moon); atm.sunE.value.copy(this.sunE); atm.moonE.value.copy(this.moonE);
     const floor = SUN_E * pre * 1.0e-7; atm.nightSky.value = floor * (1 - smooth(-0.16, -0.05, sun.y));
     const useSun = sun.y > -0.012 - 0.02 * Math.sqrt(h) || mk <= 0.001;
     light.dir.value.copy(useSun ? sun : moon); light.E.value.copy(useSun ? this.sunE : this.moonE);
-    atm.model.sunColor(h, light.dir.value.y, light.sunAtCam as RGB);
+    atm.model.sunColor(h, light.dir.value.y, light.sunAtCam as RGB); atm.model.sunColor(0.002, light.dir.value.y, T); light.sea.value.copy(light.E.value); light.sea.value.r *= T[0]; light.sea.value.g *= T[1]; light.sea.value.b *= T[2];
     const k = this.lastAmb, key = [sun.y, h, pre, this.overcast];
     if (Math.abs(k.x - key[0]) > 0.0015 || Math.abs(k.y - key[1]) > 0.02 + h * 0.03 || Math.abs(k.z / key[2] - 1) > 0.015 || Math.abs(k.w - key[3]) > 0.02 || this.frameNo % 90 === 0) {
       k.set(key[0], key[1], key[2], key[3]);
       light.updateAmbient(h, sun, this.sunE, moon, this.moonE, floor, this.groundAlbedo, this.overcast);
     }
+  }
+  private sunOnScreen() {
+    const c = this.camera, d = _f.copy(this.sun).transformDirection(c.matrixWorldInverse), ty = Math.tan((c.fov * Math.PI) / 360) / c.zoom, tx = ty * c.aspect, p = this.post, z = -d.z, x = d.x / Math.max(z, 1e-3) / tx, y = d.y / Math.max(z, 1e-3) / ty, T = this.light.sunAtCam, sun = this.light.dir.value.dot(this.sun) > 0.99;
+    p.tan.value.set(tx, ty); p.sunR.value.set(0.00475 / tx / 2, 0.00475 / ty / 2); p.sunUv.value.set(x * 0.5 + 0.5, 0.5 - y * 0.5, sun && z > 0.05 ? smooth(1.06, 0.97, Math.max(Math.abs(x), Math.abs(y))) : 0); p.sunCol.value.setRGB(this.sunE.r * T[0], this.sunE.g * T[1], this.sunE.b * T[2]);
+    // eyes and cameras adapt to a low, orange sun, but only partly: evening light should still look like evening light
+    const L = T[0] * 0.2126 + T[1] * 0.7152 + T[2] * 0.0722 + 0.02, k = 0.26 * (sun ? 1 : 0) * smooth(0.0, 0.10, L), g = (x: number) => Math.min(1.5, ((x + 0.02) / L) ** -k); p.balance.value.set(g(T[0]), g(T[1]), g(T[2]));
   }
   /** Skip temporal exposure adaptation for a few frames, after a cut or teleport. */
   cut() { this.exposureInstant = 6; this.lastAmb.set(9, 9, 9, 9); }
@@ -121,13 +128,14 @@ export class RenderEngine {
     this.atm.update(r, this.camera, this.camAbs[1]);
     const cut = this.exposureInstant > 0;
     if (cut || this.frameNo % 3 === 0) this.light.renderEnv(r);
+    this.mirror.render(r);
     for (const p of this.prePasses) p(r, dt);
     this.scene.updateMatrixWorld();
     const e = this.camera.matrixWorld.elements;
     this.shadows.update(r, this.scene, { light: this.light.dir.value, cam: this.camera.position, fwd: _f.set(-e[8], -e[9], -e[10]), aircraft: this.shadowTarget, world: this.worldShadows, force: cut });
     r.setRenderTarget(this.main); r.clear(true, true, false);
     r.render(this.scene, this.camera);
-    this.post.render(r, dt, cut);
+    this.sunOnScreen(); this.post.render(r, dt, cut);
     if (cut) this.exposureInstant--;
     if (this.overlay.children.length) { r.setRenderTarget(null); this.overlay.updateMatrixWorld(); r.render(this.overlay, this.camera); }
   }

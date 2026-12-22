@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraProjectionMatrix, dot, exp, float, floor, fract, length, max, min, mix, modelWorldMatrix, normalize, pow, saturate, select, sin, smoothstep, step, uniform, varyingProperty, vec2, vec3, vec4 } from './tsl';
+import { Fn, abs, attribute, cameraProjectionMatrix, dot, exp, float, floor, fract, length, max, min, mix, modelWorldMatrix, normalize, pow, saturate, select, sin, smoothstep, step, uniform, varyingProperty, vec2, vec3, vec4 } from './tsl';
 import { rawMaterial } from './gpu';
 import type { FrameUniforms } from './lighting';
 import { LAYER } from './shadows';
@@ -39,7 +39,7 @@ export class LightSprites {
       const px = F.pixel, sz = max(float(0.10).div(d), px.mul(1.25)).toVar(), L = e.mul(F.pre).div(sz.mul(sz).mul(1.6)).toVar(), grow = saturate(L.div(6).log2().mul(0.12)).mul(3.5).add(1).toVar();
       const sx = fract(ph.sub(this.signal.div(8)).add(2)).mul(8), sig = select(sx.greaterThan(7.65).or(sx.lessThan(2.6)), vec3(0.08, 1, 0.55), select(sx.greaterThan(7.0), vec3(1, 0.62, 0.10), vec3(1, 0.05, 0.02)));
       const col = select(m.equal(6), sig, select(m.equal(5), mix(vec3(1, 0.05, 0.02), vec3(1, 0.93, 0.8), smoothstep(-0.0009, 0.0009, to.y.asin().sub(c.z))), vec3(a.w, b.x, b.y))); vC.assign(col.mul(min(L, 60)).mul(step(0.002, L))); vQ.assign(q.mul(grow));
-      const cp = toClipNear(p, 0.0012).toVar(); return vec4(cp.xy.add(q.mul(sz).mul(grow).mul(d).mul(vec2(cameraProjectionMatrix.element(0).x, cameraProjectionMatrix.element(1).y))), cp.z, select(L.lessThan(0.002), float(-1), cp.w));
+      const cp = toClipNear(p, 0.0012).toVar(); return vec4(cp.xy.add(q.mul(sz).mul(grow).mul(d).mul(vec2(cameraProjectionMatrix.element(0).x, abs(cameraProjectionMatrix.element(1).y)))), cp.z, select(L.lessThan(0.002), float(-1), cp.w));
     })();
     const fragment = Fn(() => { const r = dot(vQ, vQ); return vec4(vC.mul(exp(r.mul(-3.2))).add(vC.mul(0.012).div(r.add(0.35)).mul(saturate(r.mul(-0.08).add(1)))), 0); })();
     const m = rawMaterial('lights', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendEquation = THREE.AddEquation; return m;
@@ -48,6 +48,6 @@ export class LightSprites {
   make(data: Float32Array, radius: number): THREE.Mesh {
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', this.quad.getAttribute('position')); g.setIndex(this.quad.getIndex()); const b = new THREE.InstancedInterleavedBuffer(data, LIGHT_STRIDE, 1);
     g.setAttribute('l0', new THREE.InterleavedBufferAttribute(b, 4, 0)); g.setAttribute('l1', new THREE.InterleavedBufferAttribute(b, 4, 4)); g.setAttribute('l2', new THREE.InterleavedBufferAttribute(b, 4, 8));
-    g.instanceCount = data.length / LIGHT_STRIDE; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius); const m = new THREE.Mesh(g, this.material); m.layers.set(LAYER.MAIN); m.renderOrder = 55; m.name = 'lights'; return m;
+    g.instanceCount = data.length / LIGHT_STRIDE; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius); const m = new THREE.Mesh(g, this.material); m.layers.set(LAYER.MAIN); m.layers.enable(LAYER.MIRROR); m.renderOrder = 55; m.name = 'lights'; return m;
   }
 }

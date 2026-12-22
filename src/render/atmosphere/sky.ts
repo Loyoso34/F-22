@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { Fn, Loop, If, abs, acos, asin, atan, clamp, cos, dot, exp, float, floor, fract, int, max, min, mix, normalize, pow, saturate, select, sin, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4, fn, cross, twoOutputs, varying, positionGeometry } from '../tsl';
+import { Fn, Loop, If, abs, acos, asin, atan, clamp, cos, dot, exp, float, floor, fract, int, max, min, mix, normalize, pow, saturate, select, sin, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4, fn, cross, varying, positionGeometry, screenUV } from '../tsl';
 import type { N } from '../tsl';
 import { Pass, dataTexture, makeTarget, rawMaterial, toHalf } from '../gpu';
+import { mirrored } from '../space';
 import { AtmosphereModel, H_MIE, H_RAY, MIE_A, MIE_G, MIE_S, MS_N, OZ, RAY, RG, RT, T_H, T_W } from './model';
 import type { AtmoParams, RGB } from './model';
 
@@ -20,13 +21,14 @@ export class Atmosphere {
   readonly camH = uniform(0.1);
   private readonly mie = uniform(1); private readonly fog = uniform(0); private readonly fogH = uniform(0.1);
   readonly apRange = uniform(120);            // km covered by the froxels
-  private readonly camRight = uniform(new THREE.Vector3()); private readonly camUp = uniform(new THREE.Vector3()); private readonly camFwd = uniform(new THREE.Vector3());
+  readonly camRight = uniform(new THREE.Vector3()); readonly camUp = uniform(new THREE.Vector3()); private readonly camFwd = uniform(new THREE.Vector3());
   readonly nightSky = uniform(0);
   readonly starRot = uniform(new THREE.Matrix3());
   readonly discs = uniform(1);
   private readonly tTex: THREE.DataTexture; private readonly mTex: THREE.DataTexture;
   readonly skyRT = makeTarget(SV_W, SV_H * 2, { name: 'skyview' });
-  readonly apRT = makeTarget(AP_X * AP_Z, AP_Y, { count: 2, name: 'aerial' });
+  /** upper half: scattered light, lower half: transmittance */
+  readonly apRT = makeTarget(AP_X * AP_Z, AP_Y * 2, { name: 'aerial' });
   private readonly skyPass: Pass; private readonly apPass: Pass;
 
   constructor(p: AtmoParams) {
@@ -170,25 +172,27 @@ export class Atmosphere {
 
   // ------------------------------------------------------------------ aerial perspective froxels in a 2D atlas
   private aerialNode() {
-    return twoOutputs(() => {
-      const p = uv().mul(vec2(AP_X * AP_Z, AP_Y)), sl = floor(p.x.div(AP_X)).toVar(), q = vec2(p.x.sub(sl.mul(AP_X)), p.y);
+    return Fn(() => {
+      const u2 = uv(), p = vec2(u2.x, fract(u2.y.mul(2))).mul(vec2(AP_X * AP_Z, AP_Y)), sl = floor(p.x.div(AP_X)).toVar(), q = vec2(p.x.sub(sl.mul(AP_X)), p.y);
       const n = q.sub(0.5).div(vec2(AP_X - 1, AP_Y - 1)).mul(2).sub(1);
       const dir = normalize(this.camFwd.add(this.camRight.mul(n.x)).sub(this.camUp.mul(n.y))).toVar();
       const w = sl.add(1).div(AP_Z), h = max(this.camH, 0.002);
       const dist = min(w.mul(w).mul(this.apRange), this.rayLength(h, dir.y).add(select(dir.y.lessThan(0), float(3), float(1e5))));
       const { L, T } = this.march(h, dir, dist, int(sl.mul(0.4).add(5)), [{ dir: this.sunDir, E: this.sunE }, { dir: this.moonDir, E: this.moonE }], false);
-      return [vec4(L, 1), vec4(T, 1)];
-    });
+      return vec4(select(u2.y.lessThan(0.5), L, T), 1);
+    })();
   }
-  /** Apply aerial perspective to a colour at a distance in metres for a given screen position (0..1, y down). */
-  readonly aerial = fn(([color, dist, suv]) => {
+  /** Light scattered in and light getting through between the camera and a distance in metres. */
+  aerialAt(dist: N, suv: N): { L: N; T: N } {
     const w = sqrt(saturate(dist.div(1000).div(this.apRange))).mul(AP_Z).toVar(), k = clamp(w.sub(1), 0, AP_Z - 1).toVar(), s0 = floor(k), f = k.sub(s0), s1 = min(s0.add(1), AP_Z - 1);
-    const q = clamp(suv, 0, 1).mul(vec2(AP_X - 1, AP_Y - 1)).add(0.5), at = (s: N) => vec2(s.mul(AP_X).add(q.x).div(AP_X * AP_Z), q.y.div(AP_Y));
-    const u0 = at(s0).toVar(), u1 = at(s1).toVar(), near = saturate(w);
-    const L = mix(texture(this.apRT.textures[0], u0).level(0).rgb, texture(this.apRT.textures[0], u1).level(0).rgb, f).mul(near.mul(near));
-    const T = mix(vec3(1), mix(texture(this.apRT.textures[1], u0).level(0).rgb, texture(this.apRT.textures[1], u1).level(0).rgb, f), near.mul(near));
-    return color.mul(T).add(L);
-  });
+    const q = clamp(suv, 0, 1).mul(vec2(AP_X - 1, AP_Y - 1)).add(0.5).toVar(), at = (s: N, half: number) => texture(this.apRT.texture, vec2(s.mul(AP_X).add(q.x).div(AP_X * AP_Z), q.y.div(AP_Y * 2).add(half * 0.5))).level(0).rgb, near = saturate(w), n2 = near.mul(near);
+    const L = mix(at(s0, 0), at(s1, 0), f).mul(n2);
+    const T = mix(vec3(1), mix(at(s0, 1), at(s1, 1), f), n2); return { L, T };
+  }
+  /** Cloud in front of a surface, and in front of the open sky; supplied by the weather system before materials are built. */
+  clouds?: (color: N, dist: N, suv: N) => N; cloudSky?: (color: N, dir: N, suv: N) => N;
+  /** Apply aerial perspective and clouds to a colour at a distance in metres for a given screen position (0..1, y down). */
+  readonly aerial = fn(([color, dist, at]) => { const suv = vec2(at.x, mix(at.y, at.y.oneMinus(), mirrored)).toVar(), a = this.aerialAt(dist, suv), c = color.mul(a.T).add(a.L); return this.clouds ? this.clouds(c, dist, suv) : c; });
 
   /** World direction through a point in normalised device coordinates. */
   viewRay(ndc: N): N { return this.camFwd.add(this.camRight.mul(ndc.x)).add(this.camUp.mul(ndc.y)); }
@@ -196,7 +200,7 @@ export class Atmosphere {
   background(reversed: boolean): THREE.Mesh {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     const ray = varying(this.viewRay(positionGeometry.xy), 'vSkyRay');
-    const m = rawMaterial('sky', vec4(positionGeometry.xy, reversed ? 0 : 1, 1), Fn(() => vec4(this.sky(normalize(ray)), 1))(), { depthWrite: false });
+    const m = rawMaterial('sky', vec4(positionGeometry.xy, reversed ? 0 : 1, 1), Fn(() => { const d = normalize(ray).toVar(), c = this.sky(d); return vec4(this.cloudSky ? this.cloudSky(c, d, screenUV) : c, 1); })(), { depthWrite: false });
     const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 50; o.name = 'sky';
     return o;
   }

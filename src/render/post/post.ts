@@ -14,6 +14,9 @@ export class Post {
   readonly fade = uniform(1); readonly saturation = uniform(1.04);
   readonly rain = uniform(0); readonly time = uniform(0);
   readonly motion = uniform(new THREE.Vector4(0, 0, 0, 0));        // screen-space blur: focus of expansion xy, radial amount, roll amount
+  /** position of the sun on screen (uv, 1 when it can be seen), its disc radius in uv, its colour, and tangents of the half field of view */
+  readonly sunUv = uniform(new THREE.Vector3(0, 0, 0)); readonly sunR = uniform(new THREE.Vector2(0.01, 0.01)); readonly sunCol = uniform(new THREE.Color(0, 0, 0)); readonly tan = uniform(new THREE.Vector2(1, 0.5)); readonly glare = uniform(1);
+  /** partial adaptation of the eye to the colour of the light */ readonly balance = uniform(new THREE.Vector3(1, 1, 1)); private readonly dark = uniform(0);
   readonly sharpen = uniform(0.35);
   readonly passes: Pass[] = [];
   private levels: THREE.RenderTarget[] = []; private ups: THREE.RenderTarget[] = [];
@@ -33,7 +36,7 @@ export class Post {
     this.build();
   }
   /** Night settings: a darker target and less automatic gain, so night stays night. */
-  setDark(k: number) { this.key.value = 0.235 + (0.10 - 0.235) * k; (this.limits.value as THREE.Vector2).set(0.3, 5 + (1.7 - 5) * k); }
+  setDark(k: number) { this.dark.value = k; this.key.value = 0.235 + (0.10 - 0.235) * k; (this.limits.value as THREE.Vector2).set(0.3, 5 + (1.7 - 5) * k); }
   /** Current exposure multiplier, for materials that must hold a constant screen brightness. */
   get exposure(): N { return this.expCur.sample(vec2(0.5)).level(0).r; }
 
@@ -71,7 +74,10 @@ export class Post {
         sum.addAssign(log(max(min(l, 30), 1e-4)).mul(k)); wt.addAssign(k);
       });
       const target = clamp(this.key.div(exp(sum.div(wt))), this.limits.x, this.limits.y), prev = this.expPrev.sample(vec2(0.5)).level(0).r;
-      return vec4(mix(select(prev.greaterThan(0), prev, target), target, this.adapt), 0, 0, 1);
+      // how much of the sun's disc is in view: bright samples in a small spiral around it
+      const seen = float(0).toVar(); for (let k = 0; k < 14; k++) { const a = k * 2.399963, r = Math.sqrt((k + 0.5) / 14) * 0.85; seen.addAssign(step(45, dot(this.src.sample(this.sunUv.xy.add(this.sunR.mul(vec2(Math.cos(a) * r, Math.sin(a) * r)))).level(0).rgb, LUMA))); }
+      const vis = seen.div(14).mul(this.sunUv.z), was = this.expPrev.sample(vec2(0.5)).level(0).g;
+      return vec4(mix(select(prev.greaterThan(0), prev, target), target, this.adapt), mix(was, vis, max(this.adapt, 0.35)), 0, 1);
     })(), 'meter');
 
     // --- composite: ACES-style curve (fitted RRT and ODT), grading, dither
@@ -94,10 +100,15 @@ export class Post {
       for (let k = 1; k <= 4; k++) b.addAssign(this.src.sample(q.sub(vel.mul(n.add(k - 1).div(4)))).level(0).rgb);
       c.assign(mix(c, b.div(5), blurOn));
       c.assign(mix(c, bloom.sample(q).level(0).rgb, this.bloomStrength));
+      // light of the sun scattered inside the lens: a tight core and a faint wide veil
+      const g = length(q0.sub(this.sunUv.xy).mul(this.tan).mul(2 * 57.3)).toVar(), sv = this.expCur.sample(vec2(0.5)).level(0).g;
+      c.addAssign(this.sunCol.mul(sv.mul(this.glare)).mul(exp(g.mul(-1.5)).mul(2.2).add(exp(g.mul(-0.42)).mul(0.24)).add(exp(g.mul(-0.10)).mul(0.030))));
       c.mulAssign(this.exposure.mul(this.exposureBias));
       const p = q0.sub(0.5), d2 = dot(p, p);
       c.mulAssign(d2.mul(this.vignette).mul(2).oneMinus());
-      const l = dot(c, LUMA); c.assign(max(mix(vec3(l), c, this.saturation), vec3(0)));
+      c.mulAssign(this.balance); const l = dot(c, LUMA); c.assign(max(mix(vec3(l), c, this.saturation), vec3(0)));
+      // in the dark the eye loses colour and shifts towards blue
+      c.assign(mix(c, vec3(0.70, 0.92, 1.35).mul(l), smoothstep(0.10, 0.004, l).mul(this.dark).mul(0.8)));
       // load effects: colour fades first, then vision narrows
       const tun = smoothstep(float(1.05).sub(this.blackout.mul(1.25)), float(1.35).sub(this.blackout.mul(0.95)), length(p.mul(vec2(1.7, 2.0))));
       c.assign(mix(c, vec3(dot(c, LUMA)), saturate(this.blackout.mul(1.6)))); c.mulAssign(tun.mul(saturate(this.blackout.mul(3))).oneMinus()); c.mulAssign(saturate(this.blackout.sub(0.8).mul(5)).oneMinus());

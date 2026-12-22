@@ -34,7 +34,7 @@ export class StructureKit {
   /** Wrap mesh data in scene objects: one visible mesh and one shadow caster. `scale` must match the MeshBuf. */
   make(m: MeshData, scale: number, name: string, radius: number, cast = true): THREE.Group {
     const g = StructureKit.geometry(m), o = new THREE.Group(), k = (32767 / 64) * scale; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius / k); o.name = name;
-    const a = new THREE.Mesh(g, this.material); a.layers.set(LAYER.MAIN); a.renderOrder = 0; a.scale.setScalar(k); a.name = name; o.add(a);
+    const a = new THREE.Mesh(g, this.material); a.layers.set(LAYER.MAIN); a.layers.enable(LAYER.MIRROR); a.renderOrder = 0; a.scale.setScalar(k); a.name = name; o.add(a);
     if (cast) { const s = new THREE.Mesh(g, this.shadow); s.layers.set(LAYER.SHADOW_NEAR); s.layers.enable(LAYER.SHADOW_MID); s.layers.enable(LAYER.SHADOW_FAR); s.scale.setScalar(k); o.add(s); }
     return o;
   }
@@ -83,9 +83,11 @@ export class StructureKit {
       const alb = col.toVar(), rough = float(0.85).toVar(), metal = float(0).toVar(), f0 = float(0.04).toVar(), glass = float(0).toVar(), emit = vec3(0).toVar(), ao = vN.w.toVar(), tint = vec3(0.03, 0.035, 0.04).toVar();
       const night = F.night, up = step(0.6, n.y);
       /** lit window: which cell, how likely */
-      const window = (cell: N, share: N, cover: N) => {
-        const h = hash21(cell.add(seed.mul(631))).toVar(), h2 = hash21(cell.yx.add(seed.mul(97)).add(17)).toVar(), on = step(h, share), warm = mix(vec3(1.0, 0.62, 0.30), mix(vec3(1.0, 0.82, 0.58), vec3(0.80, 0.92, 1.0), step(0.85, h2)), step(0.35, h2));
-        emit.addAssign(warm.mul(on.mul(cover).mul(h2.mul(h2).mul(1.3).add(0.2)).mul(85)));
+      const window = (cell: N, share: N, cover: N, wide: N, high: N) => {
+        // too small to resolve: the average of a group of rooms, so distant towers glow unevenly instead of flickering
+        const far = smoothstep(0.35, 1.1, max(fu.div(wide), fv.div(high))).toVar(), group = hash21(floor(cell.div(vec2(3, 2))).add(seed.mul(419))).toVar();
+        const h = hash21(cell.add(seed.mul(631))).toVar(), h2 = hash21(cell.yx.add(seed.mul(97)).add(17)).toVar(), on = step(h, share), warm = mix(vec3(1.0, 0.60, 0.27), mix(vec3(1.0, 0.80, 0.54), vec3(0.80, 0.92, 1.0), step(0.85, h2)), step(0.35, h2));
+        const one = warm.mul(on.mul(h2.mul(h2).mul(h2).mul(2.0).add(0.16))), many = mix(vec3(1.0, 0.70, 0.40), vec3(1.0, 0.82, 0.60), group).mul(share.mul(0.66).mul(group.mul(group).mul(2.1).add(0.3))); emit.addAssign(mix(one, many, far).mul(cover.mul(30)));
       };
       If(is(MAT.CURTAIN), () => {
         // curtain wall: glass panels, opaque band at each floor slab, fine mullions
@@ -94,23 +96,23 @@ export class StructureKit {
         glass.assign(mul.oneMinus().mul(mix(float(1), float(0.82), span))); tint.assign(col.mul(mix(float(0.55), float(1.0), span)).mul(j.sub(0.5).mul(0.5).mul(near).add(1)));
         const tang = normalize(cross(vec3(0, 1, 0), n)); n.assign(normalize(n.add(tang.mul(j.sub(0.5).mul(0.020))).add(vec3(0, hash21(cell.yx).sub(0.5).mul(0.016), 0))));
         alb.assign(mix(vec3(0.34, 0.35, 0.36), vec3(0.08), step(0.5, seed))); rough.assign(0.35); metal.assign(0.6);
-        const share = select(ext.greaterThan(0.5), ext.div(255), this.litShare.mul(hash21(vec2(floor(y), seed.mul(91))).mul(1.7).add(0.15))); window(vec2(floor(x.div(2)), floor(y)), share, mul.oneMinus().mul(span.oneMinus()).mul(0.8));
+        const share = select(ext.greaterThan(0.5), ext.div(255), this.litShare.mul(hash21(vec2(floor(y), seed.mul(91))).mul(1.7).add(0.15))); window(vec2(floor(x.div(2)), floor(y)), share, mul.oneMinus().mul(span.oneMinus()).mul(0.8), float(mw * 2), float(fh));
       }).ElseIf(is(MAT.BALCONY), () => {
         // apartment tower: white slab edges, glass balustrades, recessed glazing
         const fh = 3.2, bay = 7.2, y = v.div(fh).toVar(), x = u.div(bay).toVar(), slab = stripe(y, float(0.09), fv.div(fh)).toVar(), rail = stripe(y.sub(0.09), float(0.30), fv.div(fh)).toVar(), wall = stripe(x, float(0.07), fu.div(bay)).toVar(), pier = stripe(x.sub(0.42), float(0.16), fu.div(bay)).toVar();
         const open = slab.oneMinus().mul(wall.oneMinus()).toVar(); glass.assign(open.mul(mix(pier.oneMinus(), float(0.75), rail))); tint.assign(mix(vec3(0.045, 0.055, 0.06), col.mul(0.25).add(vec3(0.05, 0.075, 0.08)), rail));
         alb.assign(mix(col, col.mul(0.62), open.mul(pier))); ao.mulAssign(mix(float(1), float(0.62), open.mul(rail.oneMinus()))); rough.assign(0.8);
-        window(vec2(floor(x), floor(y)), this.litShare.mul(1.25), open.mul(pier.oneMinus()).mul(0.75));
+        window(vec2(floor(x), floor(y)), this.litShare.mul(1.25), open.mul(pier.oneMinus()).mul(0.75), float(bay), float(fh));
       }).ElseIf(is(MAT.OFFICE, MAT.STUCCO), () => {
         const st = step(MAT.STUCCO - 0.5, M), fh = mix(float(3.7), float(3.15), st), bay = mix(float(3.0), float(3.4), st), y = v.div(fh).toVar(), x = u.div(bay).toVar(), a = fu.div(bay), b = fv.div(fh);
         const win = stripe(x.sub(0.2), mix(float(0.62), float(0.46), st), a).mul(stripe(y.sub(0.27), mix(float(0.55), float(0.44), st), b)).toVar(), frame = stripe(x.sub(0.17), mix(float(0.68), float(0.52), st), a).mul(stripe(y.sub(0.235), mix(float(0.62), float(0.51), st), b)).sub(win).toVar();
         glass.assign(win.mul(stripe(x.sub(0.505), float(0.02), a).oneMinus())); alb.assign(mix(col, col.mul(0.55), frame.mul(0.8))); alb.mulAssign(stripe(y, float(0.05), b).mul(st).mul(-0.22).add(1)); tint.assign(vec3(0.035, 0.042, 0.048));
-        window(vec2(floor(x), floor(y)), this.litShare.mul(mix(float(0.8), float(1.2), st)), win.mul(0.8));
+        window(vec2(floor(x), floor(y)), this.litShare.mul(mix(float(0.8), float(1.2), st)), win.mul(0.8), bay, fh);
       }).ElseIf(is(MAT.HOUSE), () => {
         // walls of houses: a few windows per facade, a door, darker base
         const fh = 3.1, bay = 4.2, y = v.div(fh).toVar(), x = u.div(bay).toVar(), a = fu.div(bay), b = fv.div(fh), cell = vec2(floor(x), floor(y)), h = hash21(cell.add(seed.mul(53))).toVar();
         const big = step(0.62, h), has = step(0.22, h), win = stripe(x.sub(0.28), mix(float(0.34), float(0.60), big), a).mul(stripe(y.sub(mix(float(0.32), float(0.06), big)), mix(float(0.42), float(0.68), big), b)).mul(has).toVar(), fr = stripe(x.sub(0.255), mix(float(0.39), float(0.65), big), a).mul(stripe(y.sub(mix(float(0.29), float(0.03), big)), mix(float(0.48), float(0.74), big), b)).mul(has).sub(win);
-        glass.assign(win); alb.assign(mix(col, vec3(0.62, 0.61, 0.58), fr.mul(0.9))); tint.assign(vec3(0.035, 0.04, 0.045)); window(cell, this.litShare.mul(1.3), win.mul(0.6));
+        glass.assign(win); alb.assign(mix(col, vec3(0.62, 0.61, 0.58), fr.mul(0.9))); tint.assign(vec3(0.035, 0.04, 0.045)); window(cell, this.litShare.mul(1.3), win.mul(0.6), float(bay), float(fh));
       }).ElseIf(is(MAT.PARKING), () => {
         const fh = 3.1, y = v.div(fh), x = u.div(8.4), gap = stripe(y.sub(0.36), float(0.56), fv.div(fh)).mul(stripe(x, float(0.09), fu.div(8.4)).oneMinus()).toVar(); alb.assign(mix(col, vec3(0.035), gap)); emit.addAssign(vec3(1, 0.92, 0.78).mul(gap.mul(9)));
       }).ElseIf(is(MAT.TILE), () => {

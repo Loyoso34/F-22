@@ -18,8 +18,6 @@ export class Ocean {
   /** 0 glassy .. 1 full strength, for sheltered presets */
   readonly strength = uniform(1);
   readonly windDir = uniform(new THREE.Vector2(1, 0)); readonly windSpeed = uniform(7);
-  /** reflected light from things the sky panorama does not contain: (position, reflected direction, roughness, sky colour) => colour */
-  reflections?: (p: N, r: N, rough: N, sky: N) => N;
   constructor(readonly d: SurfaceDeps, readonly waves: Waves, list: PatchList, readonly foamTex: THREE.Texture) {
     this.patches = new PatchMesh(list, false);
     this.mesh = new THREE.Mesh(this.patches.geometry); this.mesh.frustumCulled = false; this.mesh.layers.set(LAYER.MAIN); this.mesh.renderOrder = 30; this.mesh.matrixAutoUpdate = false; this.mesh.name = 'ocean';
@@ -64,7 +62,7 @@ export class Ocean {
       const lace = smoothstep(0.16, 0.015, bed.add(run).sub(0.02).max(0)).mul(surf.mul(0.62).add(0.03)), caps = n0.z.mul(g.x).add(n1.z.mul(g.y).mul(0.8)).mul(r1.mul(0.6).add(0.4)).mul(smoothstep(4.5, 9, this.windSpeed));
       const amount = saturate(brk.add(lace).add(caps)).toVar(), th = amount.oneMinus(), foam = mix(smoothstep(th.sub(0.04), th.add(0.34), ft.a.mul(0.74).add(ft2.a.mul(0.28))).mul(0.94), amount.mul(0.55), smoothstep(0.5, 3.5, px)).mul(smoothstep(0.02, 0.2, amount)).toVar();
       // --- light from below the surface; near the camera the bottom shimmers with refraction
-      const N0 = vec3(0, 1, 0), sh = groundLight(this.d, P, N0).toVar(), Lc = light.lightAt(float(1)).toVar(), sunUp = max(light.dir.y, 0);
+      const N0 = vec3(0, 1, 0), sh = groundLight(this.d, P, N0).toVar(), Lc = vec3(light.sea).toVar(), sunUp = max(light.dir.y, 0);
       const caus = texture(this.foamTex, W.mul(521 / 4096).add(vec2(F.time.mul(0.02), F.time.mul(-0.013))).add(sl.mul(0.03))).r.mul(texture(this.foamTex, W.yx.mul(433 / 4096).add(F.time.mul(0.017))).r).mul(3.2).sub(0.8);
       alb.mulAssign(caus.mul(smoothstep(300, 60, dist)).mul(smoothstep(7, 1.0, dep)).mul(0.42).add(1));
       const nv = saturate(dot(n, V)).toVar(), sig = sqrt(var2).toVar(), fr = pow(nv.oneMinus(), exp(sig.mul(-2.69)).mul(5)).div(pow(sig, 1.5).mul(22.7).add(1)).mul(0.98).add(0.02).toVar();
@@ -72,7 +70,7 @@ export class Ocean {
       const under = alb.div(Math.PI).mul(Lc.mul(sh).mul(sunUp.mul(0.94))).add(alb.mul(light.skyDiffuse(N0)).mul(0.94)).add(vec3(0.02, 0.11, 0.10).mul(Lc).mul(sh).mul(thru));
       // --- mirror image of sky and clouds, blurred by unresolved waves
       const R = reflect(V.negate(), n).toVar(); R.y.assign(max(R.y, 0.004).add(sig.mul(0.35).mul(nv.oneMinus()))); R.assign(normalize(R));
-      const rough = sqrt(saturate(sig.mul(1.9))).mul(0.75).toVar(), sky = light.env(R, rough).toVar(); if (this.reflections) sky.assign(this.reflections(P, R, rough, sky));
+      const rough = sqrt(saturate(sig.mul(1.9))).mul(0.75).toVar(), sky = light.env(R, rough).toVar(); if (this.d.mirror) sky.assign(this.d.mirror.reflect(P, R, sig, sky, screenUV, dist));
       // --- glitter: probability that a facet mirrors the sun towards the eye
       const H = normalize(V.add(light.dir)), hn = max(dot(H, n), 0.05), tx = H.div(hn).sub(n), z2 = dot(tx, tx), vs = max(var2, 0.0009), pdf = exp(z2.div(vs).mul(-0.5)).div(vs.mul(2 * Math.PI)), hv = saturate(dot(H, V));
       const Fh = pow(hv.oneMinus(), 5).mul(0.98).add(0.02), glit = min(pdf.mul(Fh).div(max(nv, 0.05).mul(hn.pow(4)).mul(4)), 240).mul(step(0, light.dir.y));

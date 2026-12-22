@@ -7,7 +7,8 @@ import { BORDER, HN, QUADS, TN } from './tilegen';
 import { STRIDE } from './quadtree';
 import type { PatchList } from './quadtree';
 
-export const GRID = 32;
+/** Quads per patch side. Rugged ground and coasts use four patches per tile instead of one: tiny triangles are what multisampling pays for. */
+export const GRID = 16;
 /** Grid of GRID x GRID quads on 0..1 with an optional skirt (third component 1 marks skirt vertices). */
 function gridGeometry(skirt: boolean): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry(), n = GRID + 1, P: number[] = [], I: number[] = [];
