@@ -145,7 +145,7 @@ export class StructureKit {
       const base = light.shade({ albedo: alb, N: n, V, rough: light.filterRough(rough, n), metal, ao, shadow: sh, light: Lc, f0, bounce }).toVar();
       If(glass.greaterThan(0.01), () => {
         // coated glass: mirror of sky and surroundings over a dark interior
-        const nv = saturate(dot(n, V)), R = reflect(V.negate(), n).toVar(), fr = pow(nv.oneMinus(), 5).mul(0.88).add(0.12).toVar(), env = light.env(normalize(vec3(R.x, max(R.y, -0.25), R.z)), float(0.10)).mul(mix(float(0.5), float(1), smoothstep(-0.30, 0.10, R.y))).toVar();
+        const nv = saturate(dot(n, V)), R = reflect(V.negate(), n).toVar(), f1 = select(M.equal(MAT.CURTAIN), float(0.27), float(0.11)), fr = pow(nv.oneMinus(), 5).mul(f1.oneMinus()).add(f1).toVar(), env = light.env(normalize(vec3(R.x, max(R.y, -0.25), R.z)), float(0.10)).mul(mix(float(0.5), float(1), smoothstep(-0.30, 0.10, R.y))).toVar();
         const H = normalize(V.add(light.dir)), nh = saturate(dot(n, H)), a2 = float(0.0022), dd = nh.mul(nh).mul(a2.sub(1)).add(1), sp = min(a2.div(dd.mul(dd).mul(Math.PI)), 400).mul(0.25).mul(fr).mul(saturate(dot(n, light.dir).mul(8)));
         const inside = tint.mul(light.skyDiffuse(n).mul(ao).add(Lc.mul(sh).mul(saturate(dot(n, light.dir))).mul(0.22))); base.assign(mix(base, mix(inside, env.mul(mix(vec3(1), tint.mul(5).clamp(0, 1.4), 0.45)), fr).add(Lc.mul(sh).mul(sp)), glass));
       });

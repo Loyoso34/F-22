@@ -38,7 +38,7 @@ class ShadowMap {
   /** Light-space coordinates: xy in texture space, z as stored depth. */
   coords(p: N, bias: N): N {
     const d = p.sub(this.center), r = this.radius;
-    const z = dot(d, this.to).add(bias).div(this.range.mul(2)).add(0.5);
+    const z = dot(d, this.to).add(bias).div(this.range.mul(2)).add(0.5).clamp(0, 1);          // beyond either plane nothing was drawn: treat as lit
     return vec3(dot(d, this.right).div(r).mul(0.5).add(0.5), dot(d, this.up).div(r).mul(-0.5).add(0.5), this.reversed ? z : z.oneMinus());
   }
 }
@@ -112,7 +112,7 @@ export class Shadows {
       if (!o.force && f % every !== (i === 0 ? 0 : i - 1) % every) return;
       const R = this.radii[i], ctr = _c.copy(o.cam).addScaledVector(_h.set(o.fwd.x, 0, o.fwd.z).normalize(), R * 0.62);
       ctr.y = Math.min(o.cam.y, [60, 260, 500][i]);
-      c.fit(ctr, R, Math.max(R * 1.7, 700), o.light, true); this.draw(r, scene, c); c.valid.value = 1;
+      c.fit(ctr, R, R * 2.6 + 700, o.light, true); this.draw(r, scene, c); c.valid.value = 1;
     });
   }
   private draw(r: THREE.WebGPURenderer, scene: THREE.Scene, m: ShadowMap) {

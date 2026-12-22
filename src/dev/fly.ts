@@ -1,4 +1,5 @@
 /** Development page: runs scripted flights headlessly and takes pictures. Not part of the production build. */
+import * as THREE from 'three/webgpu';
 import { AssetLoader } from '../core/assets';
 import { Session } from '../app/session';
 import type { StartOptions } from '../app/session';
@@ -17,11 +18,11 @@ console.error = (...a) => { state.errors.push(a.map(String).join(' ').slice(0, 3
 addEventListener('unhandledrejection', (e) => state.errors.push('rejection ' + (e.reason?.stack ?? e.reason)));
 
 type Step = { t: number } & Partial<PilotInput>;
-interface Shot extends StartOptions { preset?: PresetId; cam?: CamMode; run?: number; script?: Step[]; look?: [number, number]; orbit?: [number, number]; zoom?: number; fov?: number; frames?: number; scale?: number; sw?: Record<string, boolean | number>; act?: string; wait?: number; auto?: number; }
+interface Shot extends StartOptions { preset?: PresetId; cam?: CamMode; run?: number; script?: Step[]; look?: [number, number]; orbit?: [number, number]; zoom?: number; fov?: number; frames?: number; scale?: number; sw?: Record<string, boolean | number>; act?: string; wait?: number; auto?: number; /** free camera: x, y, z in metres, yaw and pitch in degrees, field of view */ view?: [number, number, number, number, number, number?]; }
 async function main() {
   const canvas = document.getElementById('c') as HTMLCanvasElement, s = await Session.create(canvas, new AssetLoader(), { shadowAir: 1024, shadowWorld: 1024, samples: 4, force: qs.get('gl') ? 'webgl2' : undefined }, () => {}); state.errors.push('I ' + JSON.stringify(s.e.info)); await attachFollowers(s); s.build(); s.displays.range = 2;
   async function shot(o: Shot) {
-    const t00 = performance.now(); s.e.resize(innerWidth, innerHeight, devicePixelRatio, o.scale ?? 1); s.w.uploadsPerFrame = 1000; if (o.preset) await s.start(PRESETS.find((p) => p.id === o.preset)!, o); if (o.cam) s.rig.set(o.cam, true); if (o.sw) Object.assign(s.sim.ac.sys.sw, o.sw); if (o.fov) s.rig.cockpitFov = o.fov; if (o.act) new Function('s', o.act)(s);
+    const t00 = performance.now(); s.e.resize(innerWidth, innerHeight, devicePixelRatio, o.scale ?? 1); s.w.uploadsPerFrame = 1000; if (o.preset) await s.start(PRESETS.find((p) => p.id === o.preset)!, o); if (o.cam) s.rig.set(o.cam, true); if (o.sw) Object.assign(s.sim.ac.sys.sw, o.sw); if (o.fov) s.rig.cockpitFov = o.fov; if (o.view) { const [x, y, z, yaw, pitch, fov] = o.view; s.rig.script = (r) => { r.pos[0] = x; r.pos[1] = y; r.pos[2] = z; r.q.setFromEuler(new THREE.Euler((pitch * Math.PI) / 180, (-yaw * Math.PI) / 180, 0, 'YXZ')); r.fov = fov ?? 55; }; s.showHud = false; } else { s.rig.script = null; s.showHud = true; } if (o.act) new Function('s', o.act)(s);
     const T = o.run ?? 0, dt = 1 / 30, S = o.script ?? []; for (let t = 0; t < T; t += dt) { for (const k of S) if (k.t <= t) { const { t: _t, ...r } = k; Object.assign(s.sim.input, r); } s.frame(dt, false); if (Math.round(t / dt) % 60 === 0) await new Promise((r) => setTimeout(r, 0)); }
     s.rig.looking = true; if (o.look) { s.rig.lookYaw = o.look[0]; s.rig.lookPitch = o.look[1]; } if (o.orbit) { s.rig.orbitYaw = o.orbit[0]; s.rig.orbitPitch = o.orbit[1]; } if (o.zoom) s.rig.zoom = o.zoom;
     // freeze the simulation while tiles arrive, then draw a few frames

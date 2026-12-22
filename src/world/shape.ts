@@ -7,7 +7,7 @@ import { G, fbm2, gully, noise2 } from './noise';
 import { BiomeRaster, HeightRaster } from './raster';
 import type { RasterMeta } from './raster';
 
-export interface WorldData { macro: Rdt; metro: Rdt; canyon: Rdt; biome: Rdt; rivers: Uint8Array; meta: Record<'macro' | 'metro' | 'canyon', RasterMeta> & { biome: { n: number; cell: number; x0: number; z0: number } }; }
+export interface WorldData { macro: Rdt; metro: Rdt; canyon: Rdt; biome: Rdt; /** street-grid block map */ blocks?: Rdt; rivers: Uint8Array; meta: Record<'macro' | 'metro' | 'canyon', RasterMeta> & { biome: { n: number; cell: number; x0: number; z0: number } }; }
 
 /** Closed polygon in metres with fast signed distance (positive inside). */
 export class Poly {
@@ -43,8 +43,10 @@ export class WorldShape {
   /** outputs of the last at() / finish() call */
   h = 0; water = 0; inland = false; bank = 1e9;
   private readonly lakes = LAKES.map((l) => ({ x: l.x * 1000, z: l.z * 1000, a: l.a * 1000, b: l.b * 1000, c: Math.cos((l.ang * Math.PI) / 180), s: Math.sin((l.ang * Math.PI) / 180), level: l.level }));
+  /** kinds of city blocks, for the street grids */
+  readonly blocks: Uint8Array | null;
   constructor(d: WorldData) {
-    this.macro = new HeightRaster(d.macro as never, d.meta.macro); this.metro = new HeightRaster(d.metro as never, d.meta.metro); this.canyon = new HeightRaster(d.canyon as never, d.meta.canyon);
+    this.blocks = (d.blocks?.data as Uint8Array | undefined) ?? null; this.macro = new HeightRaster(d.macro as never, d.meta.macro); this.metro = new HeightRaster(d.metro as never, d.meta.metro); this.canyon = new HeightRaster(d.canyon as never, d.meta.canyon);
     this.biome = new BiomeRaster(d.biome, d.meta.biome);
     this.fills = SHAPES.map((s) => ({ p: new Poly(s.pts), kind: s.kind, h: s.h, edge: s.edge, name: s.name }));
     this.fields = AIRFIELDS.map((a) => {
@@ -149,7 +151,7 @@ export class WorldShape {
     if (rb < 420) {
       const grow = Math.min(rh, Math.max(0, spacing * 0.45 - rh)), b = rb - grow + noise2(x / 60, z / 60, 90) * Math.min(6, rh * 0.2) * (spacing < 40 ? 1 : 0);
       if (b < 0) h = Math.min(h, rl - 0.5 - (1.2 + rh * 0.07) * (1 - (1 + b / (rh + grow)) ** 2));
-      else { const B = clamp(Math.abs(h - rl) * 2.3, 22, 360); h = rl + 0.55 + (h - rl - 0.55) * smooth(0, B, b); }
+      else if (h > rl - 0.2) { const B = clamp(Math.abs(h - rl) * 2.3, 22, 360); h = rl + 0.55 + (h - rl - 0.55) * smooth(0, B, b); }
       if (rl > 0.35 && b < Math.max(30, spacing)) { this.water = rl; this.inland = true; }
     }
     // --- artificial land and basins

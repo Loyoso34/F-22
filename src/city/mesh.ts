@@ -26,7 +26,9 @@ export class MeshBuf {
   constructor(readonly scale = 1) {}
   ox = 0; oy = 0; oz = 0; private c = 1; private s = 0;
   mat = 0; col = 0; seed = 0; ext = 0; ao = 1;
-  frame(x: number, y: number, z: number, heading = 0) { this.ox = x; this.oy = y; this.oz = z; this.c = Math.cos(heading); this.s = Math.sin(heading); return this; }
+  /** heading of the current frame */
+  heading = 0;
+  frame(x: number, y: number, z: number, heading = 0) { this.heading = heading; this.ox = x; this.oy = y; this.oz = z; this.c = Math.cos(heading); this.s = Math.sin(heading); return this; }
   /** Set surface type, palette colour, random seed and an extra parameter for the following primitives. */
   use(mat: number, col: number, seed = this.seed, ext = 0) { this.mat = mat; this.col = col; this.seed = seed & 255; this.ext = ext & 255; return this; }
   private grow() {
@@ -44,6 +46,8 @@ export class MeshBuf {
     this.d[a] = this.mat; this.d[a + 1] = this.col; this.d[a + 2] = this.seed; this.d[a + 3] = this.ext; return k;
   }
   tri(a: number, b: number, c: number) { if (this.ni + 6 > this.i.length) this.grow(); this.i[this.ni++] = a; this.i[this.ni++] = b; this.i[this.ni++] = c; }
+  /** Reverse the winding of the last n indices. */
+  swap(n: number) { for (let k = this.ni - n; k < this.ni; k += 3) { const t = this.i[k + 1]; this.i[k + 1] = this.i[k + 2]; this.i[k + 2] = t; } }
   /** Planar quad, counter-clockwise seen from its front, with texture coordinates in metres measured from the first corner. */
   quad(a: number[], b: number[], c: number[], d: number[], u0 = 0, v0 = 0) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
@@ -98,6 +102,8 @@ export class MeshBuf {
     const P = (q: number[], s: number, w: number) => [q[0] + r[0] * s + u[0] * w, q[1] + r[1] * s + u[1] * w, q[2] + r[2] * s + u[2] * w];
     this.quad(P(a, -1, -1), P(a, 1, -1), P(b, 1, -1), P(b, -1, -1)); this.quad(P(a, 1, -1), P(a, 1, 1), P(b, 1, 1), P(b, 1, -1)); this.quad(P(a, 1, 1), P(a, -1, 1), P(b, -1, 1), P(b, 1, 1)); this.quad(P(a, -1, 1), P(a, -1, -1), P(b, -1, -1), P(b, -1, 1));
   }
+  /** Move everything added since vertex n0 by a local offset. */
+  nudge(n0: number, x: number, y: number, z: number) { const q = POS_K / this.scale, dx = Math.round((x * this.c - z * this.s) * q), dy = Math.round(y * q), dz = Math.round((x * this.s + z * this.c) * q); for (let k = n0; k < this.nv; k++) { this.p[k * 4] += dx; this.p[k * 4 + 1] += dy; this.p[k * 4 + 2] += dz; } }
   get empty() { return this.ni === 0; }
   done(): MeshData {
     const idx = this.nv < 65536 ? new Uint16Array(this.i.subarray(0, this.ni)) : this.i.slice(0, this.ni);

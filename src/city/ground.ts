@@ -1,0 +1,124 @@
+import * as THREE from 'three/webgpu';
+import { If, abs, clamp, cos, dot, exp, float, floor, fract, int, ivec2, length, max, min, mix, mod, saturate, select, sin, smoothstep, step, texture, textureLoad, uniform, uniformArray, vec2, vec3, vec4 } from '../render/tsl';
+import type { N } from '../render/tsl';
+import type { V3 } from '../core/math';
+import { dataTexture } from '../render/gpu';
+import type { FrameUniforms } from '../render/lighting';
+import { GRIDS, K, MAP_H, MAP_W } from './lattice';
+import type { BlockMap, Grid } from './lattice';
+import { NIT, bandAA, hash21 } from './material';
+import { PALETTE } from './mesh';
+import { ROOFS, ROOFS_DESERT, ROOFS_WHITE } from './lots';
+
+const C = (i: number) => vec3(...PALETTE[i]);
+/** Streets, pavements, lots, pools and distant roofs, evaluated per pixel from the block map. Mirrors lots.ts. */
+export class UrbanGround {
+  readonly map: THREE.DataTexture;
+  /** origin of the floating frame relative to each grid in use: city, barrier island, nearest town */
+  private readonly off = uniformArray([0, 1, 2].map(() => new THREE.Vector4()), 'vec4');
+  private readonly tn = uniformArray([0, 1, 2].map(() => new THREE.Vector4()), 'vec4');
+  readonly abs = uniform(new THREE.Vector2());
+  /** beyond this distance houses exist only as painted roofs, and larger buildings beyond the second value */
+  readonly houseFar = uniform(2300); readonly bigFar = uniform(7500);
+  readonly lamps = uniform(1); readonly litShare = uniform(0.5);
+  private readonly roofs = uniformArray([...ROOFS, ...ROOFS_WHITE, ...ROOFS_DESERT].map((i) => new THREE.Vector3(...PALETTE[i])), 'vec3');
+  constructor(m: BlockMap, private readonly F: FrameUniforms, private readonly noise: THREE.Texture) { this.map = dataTexture(m.d, MAP_W, MAP_H, THREE.RGBAFormat, THREE.UnsignedByteType, {}); this.map.minFilter = this.map.magFilter = THREE.NearestFilter; }
+  /** Call every frame: the nearest town becomes the third grid. */
+  update(o: V3, cam: V3) {
+    let t = GRIDS[2], b = 1e18; for (let i = 2; i < GRIDS.length; i++) { const g = GRIDS[i], d = (g.ox - cam[0]) ** 2 + (g.oz - cam[2]) ** 2; if (d < b) { b = d; t = g; } }
+    [GRIDS[0], GRIDS[1], t].forEach((g: Grid, i) => { (this.off.array[i] as THREE.Vector4).set(o[0] - g.ox, o[2] - g.oz, g.c, g.s); (this.tn.array[i] as THREE.Vector4).set(g.tx - g.i0, g.ty - g.j0, g.ni, g.nj); }); this.abs.value.set(o[0], o[2]);
+    this.town = t; this.tp.value.set(t.cu, t.cv, t.au, t.av);
+  }
+  town: Grid = GRIDS[2]; private readonly tp = uniform(new THREE.Vector4(150, 90, 4, 5));
+
+  /**
+   * Surface at a point: `p` relative position, `dx`/`dy` its screen derivatives, `painted` the tile colour to fall back
+   * to when a pixel covers whole blocks. Returns nodes assigned inside the caller's branch.
+   */
+  surface(p: N, dx: N, dy: N, dist: N, painted: N, tileMask: N): { alb: N; rough: N; emit: N; mask: N; flat: N } {
+    const alb = vec3(painted).toVar(), rough = float(0.9).toVar(), emit = vec3(0).toVar(), mask = float(0).toVar(), flat = float(1).toVar(), X = p.x.add(this.abs.x).toVar(), Z = p.z.add(this.abs.y).toVar();
+    const metro = X.greaterThan(-23800).and(X.lessThan(11700)).and(Z.greaterThan(-26300)).and(Z.lessThan(23400)).toVar(), mer = X.greaterThan(6180).and(X.lessThan(11700)).and(Z.greaterThan(-8300)).and(Z.lessThan(5450)).toVar(), gi = select(mer, int(1), select(metro, int(0), int(2))).toVar();
+    const o = this.off.element(gi).toVar(), d = vec2(p.x.add(o.x), p.z.add(o.y)).toVar(), a = d.x.mul(o.z).add(d.y.mul(o.w)).toVar(), b = d.y.mul(o.z).sub(d.x.mul(o.w)).toVar(), u = a.toVar(), v = b.toVar(), gp = select(mer, vec4(105, 165, 3, 6), select(metro, vec4(190, 95, 8, 8), this.tp)).toVar();
+    If(gi.equal(0), () => { u.addAssign(smoothstep(3000, 9000, abs(b)).mul(sin(b.div(5200).add(0.6)).mul(180).add(sin(b.div(2300).add(2.1)).mul(70)))); v.addAssign(smoothstep(4500, 11000, abs(u.add(1500))).mul(sin(u.div(6100).add(1.1)).mul(160).add(sin(u.div(2700)).mul(60)))); })
+      .ElseIf(gi.equal(1), () => { u.addAssign(smoothstep(-300, 1500, b).mul(95).add(smoothstep(3000, 5000, b).mul(140))); });
+    const ij = floor(vec2(u, v).div(gp.xy)).toVar(), q = vec2(u, v).sub(ij.mul(gp.xy)).toVar(), t = this.tn.element(gi), at = ij.add(t.xy).toVar();
+    const g2 = at.sub(t.xy).sub(0), inside = step(0, at.x).mul(step(0, at.y)); void g2;
+    const bl = textureLoad(this.map, ivec2(clamp(at.x, 0, MAP_W - 1), clamp(at.y, 0, MAP_H - 1))).mul(255).round().toVar(), kind = bl.x.mul(inside).toVar(), fl = bl.y.mul(inside).toVar(), seed = bl.z.toVar(), bit = (n: number) => step(0.5, mod(floor(fl.div(n)), 2));
+    // pixel footprint along the grid axes
+    const fw = vec2(abs(dot(dx, o.zw)).add(abs(dot(dy, o.zw))), abs(dx.y.mul(o.z).sub(dx.x.mul(o.w))).add(abs(dy.y.mul(o.z).sub(dy.x.mul(o.w))))).max(0.01).toVar(), fp = max(fw.x, fw.y).toVar(), is = (...k: number[]) => k.slice(1).reduce((s: N, m) => s.or(kind.equal(m)), kind.equal(k[0]));
+    If(kind.greaterThan(0.5).or(fl.greaterThan(0.5)).and(fp.lessThan(110)), () => {
+      const n = (s: number, r: N) => texture(this.noise, vec2(X.sub(floor(X.div(4096)).mul(4096)), Z.sub(floor(Z.div(4096)).mul(4096))).mul(s)).grad(dx.mul(s), dy.mul(s)).r.sub(0.5).mul(r);
+      const art = (l: N, per: N) => step(mod(l.add(per.mul(4096)), per), 0.5);
+      const hi = step(gp.xy.mul(0.5), q).toVar(), ln = ij.add(hi).toVar(), aU = art(ln.x, gp.z).toVar(), aV = art(ln.y, gp.w).toVar(), on = vec2(mix(bit(4), bit(8), hi.x), mix(bit(1), bit(2), hi.y)).toVar();
+      const s = min(q, gp.xy.sub(q)).toVar(), half = is(K.MIDTOWN, K.CORE, K.FINANCE).toVar(), mid = abs(q.x.sub(gp.x.mul(0.5))).toVar();
+      If(half.and(mid.lessThan(s.x)), () => { s.x.assign(mid); aU.assign(0); on.x.assign(1); });
+      const row = vec2(mix(float(8.5), float(16), aU), mix(float(8.5), float(16), aV)).toVar(), car = vec2(mix(float(4.6), float(9.5), aU), mix(float(4.6), float(9.5), aV)).toVar(), urban = is(K.MIDTOWN, K.CORE, K.FINANCE, K.BEACH, K.DECO, K.MIXED, K.STRIP).toVar();
+      const inR = (x: N, y: N, x0: N, x1: N, y0: N, y1: N, fx: N, fy: N) => bandAA(x, x0, x1, fx).mul(bandAA(y, y0, y1, fy));
+      // ---- block coordinates: p along the lots, r across
+      const sw = gi.equal(1).toVar(), size = select(sw, gp.yx, gp.xy).toVar(), pq = select(sw, vec2(q.y, gp.x.sub(q.x)), q).toVar(), f2 = select(sw, fw.yx, fw).toVar();
+      const e = vec4(art(ij.x, gp.z), art(ij.x.add(1), gp.z), art(ij.y, gp.w), art(ij.y.add(1), gp.w)).mul(7.5).add(8.5).toVar(), ends = select(sw, vec4(e.z, e.w, e.y, e.x), e).toVar();   // p low, p high, q low, q high
+      const L = size.sub(ends.xz).sub(ends.yw).toVar(), l = pq.sub(ends.xz).toVar();
+      const houses = is(K.SUBURB, K.VILLAGE, K.RESORT, K.DESERT, K.FARM).toVar(), dry = is(K.DESERT).toVar(), nl = select(is(K.SUBURB, K.VILLAGE), float(7), select(is(K.DESERT, K.DECO), float(5), select(is(K.RESORT, K.FARM, K.MIXED), float(4), select(is(K.BAYSIDE), float(3), select(is(K.STRIP), float(1), float(2)))))).toVar(), two = select(houses.or(is(K.MIXED, K.DECO)), float(1), float(0)).toVar();
+      const LW = L.x.div(nl).toVar(), lot = floor(l.x.div(LW)).clamp(0, nl.sub(1)).toVar(), back = step(L.y.mul(0.5), l.y).mul(two).toVar(), D = L.y.mul(mix(float(1), float(0.5), two)).toVar(), y = mix(l.y, L.y.sub(l.y), back).toVar(), x0 = l.x.sub(lot.mul(LW)).toVar(), x = mix(x0, LW.sub(x0), back).toVar();
+      const h = mod(seed.add(lot.mul(37)).add(back.mul(101)), 256).toVar(), bits = (at2: number, m: number) => mod(floor(h.div(at2)), m), lawnV = n(1 / 47, float(0.7)).add(n(1 / 7.3, float(0.5))).toVar();
+      const c = vec3(0).toVar(), fine = smoothstep(0.9, 0.25, fp).toVar(), nightE = vec3(0).toVar();
+      const green = mix(vec3(0.062, 0.098, 0.033), vec3(0.115, 0.115, 0.050), smoothstep(-0.25, 0.45, lawnV.add(hash21(vec2(h, seed)).sub(0.5).mul(0.9)))).mul(lawnV.mul(0.5).add(1)).toVar();
+      const canopy = smoothstep(0.02, 0.11, n(1 / 23, float(1)).add(n(1 / 61, float(0.8))).add(select(houses, float(0.0), float(-0.12)))).mul(smoothstep(700, 1500, dist)).toVar();
+      If(houses, () => {
+        const w = min(LW.sub(5), bits(1, 4).mul(1.4).add(13.5)), hd = bits(4, 4).mul(1.3).add(10.5), sb = bits(16, 2).mul(2).add(7), sd = bits(2, 2), dcx = mix(float(4.2), LW.sub(4.2), sd), ground = select(dry, mix(vec3(0.36, 0.265, 0.175), vec3(0.22, 0.17, 0.10), smoothstep(0, 0.5, lawnV)), green).toVar(); c.assign(ground);
+        c.assign(mix(c, vec3(0.022, 0.040, 0.014).mul(lawnV.mul(0.9).add(1)), canopy.mul(select(dry, float(0.15), float(0.85)))));
+        const pave = mix(vec3(0.34, 0.33, 0.31), mix(vec3(0.40, 0.30, 0.22), vec3(0.17, 0.17, 0.165), step(0.5, bits(64, 2))), step(0.5, bits(8, 2))), dw = inR(x, y, dcx.sub(2.7), dcx.add(2.7), float(-3.6), sb.add(1), f2.x, f2.y), walk = inR(x, y, LW.mul(0.5).sub(0.7), LW.mul(0.5).add(0.7), float(-0.5), sb, f2.x, f2.y);
+        c.assign(mix(c, pave.mul(lawnV.mul(0.25).add(1)), max(dw, walk)));
+        const pool = step(0.5, bits(4 / 3, 4)).mul(select(is(K.FARM), float(0), float(1))), px = LW.mul(0.5).add(mix(float(-2.5), float(2.5), bits(8, 2))), py = sb.add(hd).add(3.2), deck = inR(x, y, px.sub(6), px.add(6), py.sub(3), py.add(5.8), f2.x, f2.y).mul(pool), wat = inR(x, y, px.sub(4.2), px.add(4.2), py, py.add(4), f2.x, f2.y).mul(pool);
+        c.assign(mix(c, mix(vec3(0.55, 0.50, 0.42), vec3(0.42, 0.33, 0.26), step(0.5, bits(16, 2))), deck)); c.assign(mix(c, vec3(0.065, 0.33, 0.39).mul(n(1 / 3.1, float(0.5)).mul(fine).add(1)), wat)); rough.assign(mix(rough, float(0.08), wat.mul(fine)));
+        // a car on the driveway
+        const cx = abs(x.sub(dcx.add(1.25))), cy = y.sub(sb.sub(3)), cc = mix(vec3(0.55), mix(vec3(0.03), vec3(0.22, 0.03, 0.03), step(0.75, bits(32, 8).div(8))), step(0.45, bits(32, 8).div(8))); c.assign(mix(c, mix(cc, vec3(0.02), bandAA(cy, float(-1.1), float(0.2), f2.y).mul(0.8)), inR(cx, cy, float(-1), float(0.92), float(-2.3), float(2.3), f2.x, f2.y).mul(step(0.4, bits(16, 8).div(8))).mul(smoothstep(60, 200, dist))));
+        // the house itself, once its geometry is no longer drawn
+        const far = smoothstep(this.houseFar.mul(0.86), this.houseFar, dist), ridge = y.sub(sb.add(hd.mul(0.5))), rc = this.roofs.element(bits(32, 8).add(select(is(K.RESORT, K.BAYSIDE), float(8), select(dry, float(16), float(0)))).toInt()), roof = inR(x, y, LW.sub(w).mul(0.5), LW.add(w).mul(0.5), sb, sb.add(hd), f2.x, f2.y);
+        c.assign(mix(c, rc.mul(clamp(ridge.mul(back.mul(2).sub(1)).mul(0.6), -1, 1).mul(0.16).mul(smoothstep(6, 2, fp)).add(0.95)), roof.mul(far)));
+        const por = length(vec2(x.sub(LW.mul(0.5)), y.sub(sb.sub(0.5)))), lit = step(hash21(vec2(h, seed.add(3))), this.litShare); nightE.addAssign(vec3(1, 0.70, 0.40).mul(exp(por.mul(por).div(float(6).add(fp.mul(fp).mul(0.35))).negate()).mul(float(6).div(float(6).add(fp.mul(fp).mul(0.35)))).mul(lit).mul(smoothstep(500, 1500, dist).mul(30).add(5))));
+        nightE.addAssign(vec3(0.1, 0.65, 0.85).mul(wat.mul(step(0.5, bits(32, 2))).mul(90)));
+      }).ElseIf(is(K.VERGE), () => { c.assign(mix(green, vec3(0.022, 0.040, 0.014), canopy.mul(0.9))); })
+        .ElseIf(is(K.PARK, K.GOLF), () => { c.assign(painted); })
+        .ElseIf(kind.lessThan(0.5), () => { c.assign(green); })
+        .Else(() => {
+          // paved lots: parking bays between buildings, or plazas downtown
+          const plaza = is(K.CORE, K.FINANCE, K.MIDTOWN, K.BEACH, K.DECO, K.BAYSIDE).toVar(), slab = mix(vec3(0.40, 0.385, 0.36), vec3(0.30, 0.29, 0.275), step(0.5, bits(2, 2))).mul(lawnV.mul(0.25).add(1)), joints = max(bandAA(fract(l.x.div(2.4)), float(0), float(0.02), f2.x.div(2.4)), bandAA(fract(l.y.div(2.4)), float(0), float(0.02), f2.y.div(2.4))).mul(fine); c.assign(slab.mul(joints.mul(-0.35).add(1)));
+          c.assign(mix(c, green, select(is(K.CAMPUS), float(0.9), select(is(K.BEACH, K.BAYSIDE, K.DECO), smoothstep(0.02, 0.06, n(1 / 19, float(1))), float(0)))));
+          If(plaza.not().and(is(K.CAMPUS).not()), () => {
+            const asp = vec3(0.105, 0.106, 0.108).mul(lawnV.mul(0.5).add(1)).toVar(), my = l.y.div(17).toVar(), rr = fract(my).mul(17).toVar(), stall = floor(l.x.div(2.65)).toVar(), sx = l.x.sub(stall.mul(2.65)).toVar(), rowId = floor(my).toVar(), side = step(8.5, rr), sy = mix(rr, rr.sub(11.8), side).toVar();   // two bays of 5.2 m around a 6.6 m aisle
+            const bay = bandAA(sy, float(0), float(5.2), f2.y).toVar(), edge = smoothstep(1, 3, min(l.x, L.x.sub(l.x))).mul(smoothstep(1, 3, min(l.y, L.y.sub(l.y)))).toVar(), hs = hash21(vec2(stall.add(rowId.mul(131)).add(seed.mul(17)), side.add(rowId.mul(2)))).toVar(), occ = step(hs, 0.62), line = bandAA(sx, float(-0.06), float(0.06), f2.x).add(bandAA(sx, float(2.59), float(2.71), f2.x)).mul(bay);
+            asp.assign(mix(asp, vec3(0.55), line.mul(0.7).mul(edge).mul(smoothstep(3, 0.8, fp)))); const hc = fract(hs.mul(57.31)), cc = mix(mix(vec3(0.60), vec3(0.30, 0.31, 0.33), step(0.35, hc)), mix(vec3(0.025), mix(vec3(0.28, 0.02, 0.02), vec3(0.03, 0.08, 0.22), step(0.5, fract(hc.mul(9)))), step(0.82, hc)), step(0.55, hc)), gls = bandAA(sy, float(1.5), float(2.3), f2.y).add(bandAA(sy, float(3.7), float(4.2), f2.y));
+            const carM = inR(sx, sy, float(0.38), float(2.25), float(0.4), float(4.9), f2.x, f2.y).mul(occ).mul(edge).mul(smoothstep(4, 1.5, fp)), shd = inR(sx, sy, float(0.2), float(2.55), float(0.2), float(5.1), f2.x, f2.y).mul(occ).mul(edge).mul(smoothstep(3, 1, fp)); asp.assign(mix(asp, asp.mul(0.35), shd)); asp.assign(mix(asp, mix(cc, vec3(0.02, 0.022, 0.025), gls.mul(0.9)), carM)); asp.assign(mix(asp, vec3(0.17), smoothstep(1.5, 4, fp).mul(bay).mul(0.45)));
+            const isl = step(14.5, mod(stall, 16)).mul(bay); asp.assign(mix(asp, green, isl.mul(edge))); c.assign(mix(asp, select(is(K.MIXED), green, slab.mul(0.8)), select(is(K.MIXED), smoothstep(0.0, 0.04, n(1 / 29, float(1))), edge.oneMinus()))); nightE.addAssign(vec3(1, 0.90, 0.74).mul(select(is(K.STRIP), float(20), float(7))));
+          });
+          const far = smoothstep(this.bigFar.mul(0.86), this.bigFar, dist), b1 = hash21(vec2(h, seed.mul(3))).toVar(), br = mix(vec3(0.24), vec3(0.62, 0.61, 0.58), b1); c.assign(mix(c, br, inR(x.div(LW), y.div(D), float(0.12), float(0.86), float(0.16), float(0.84), f2.x.div(LW), f2.y.div(D)).mul(far))); nightE.addAssign(vec3(1, 0.86, 0.66).mul(select(plaza, float(16), float(4))));
+        });
+      // ---- pavements, then carriageways with markings
+      const wk = select(urban, vec2(4.6, 0.4), vec2(2.2, 0.35)).toVar(), wx = bandAA(s.x, car.x.add(select(urban, float(0.3), float(2.0))), row.x.sub(wk.y), fw.x).mul(on.x), wy = bandAA(s.y, car.y.add(select(urban, float(0.3), float(2.0))), row.y.sub(wk.y), fw.y).mul(on.y), walkC = vec3(0.36, 0.35, 0.33).mul(n(1 / 5.1, float(0.4)).add(1)).toVar();
+      const jt = bandAA(fract(q.y.div(1.8)), float(0), float(0.03), fw.y.div(1.8)).mul(wx).add(bandAA(fract(q.x.div(1.8)), float(0), float(0.03), fw.x.div(1.8)).mul(wy)).mul(fine); const verge = max(bandAA(s.x, float(0), row.x, fw.x).mul(on.x), bandAA(s.y, float(0), row.y, fw.y).mul(on.y)); c.assign(mix(c, green, verge)); c.assign(mix(c, walkC.mul(jt.mul(-0.4).add(1)), max(wx, wy)));
+      const rx = bandAA(s.x, float(-1e3), car.x, fw.x).mul(on.x).toVar(), ry = bandAA(s.y, float(-1e3), car.y, fw.y).mul(on.y).toVar(), curb = max(bandAA(s.x, car.x, car.x.add(0.3), fw.x).mul(on.x).mul(ry.oneMinus()), bandAA(s.y, car.y, car.y.add(0.3), fw.y).mul(on.y).mul(rx.oneMinus())); c.assign(mix(c, vec3(0.42, 0.41, 0.39), curb.mul(0.8)));
+      const tar = mix(vec3(0.115, 0.115, 0.114), vec3(0.075, 0.077, 0.080), hash21(vec2(ln.x.add(ln.y.mul(3)), 5)).mul(0.8)).mul(n(1 / 37, float(0.55)).add(n(1 / 4.1, float(0.30))).add(1)).toVar();
+      // the street running north-south is measured across x, the other across z; arterials win at crossings
+      const mk = (S: N, T: N, fS: N, fT: N, A: N, cross: N, cw: N) => {
+        const clear = smoothstep(cw.add(4.8), cw.add(5.4), cross), dash = bandAA(fract(T.div(12)), float(0), float(0.27), fT.div(12)), y2 = bandAA(S, float(0.10), float(0.24), fS).mul(A), w1 = bandAA(S, float(3.38), float(3.52), fS).mul(dash).mul(A), w2 = bandAA(S, float(6.82), float(6.96), fS).mul(A), zebra = bandAA(cross, cw.add(1.2), cw.add(4.0), fT).mul(bandAA(fract(S.div(1.3)), float(0), float(0.5), fS.div(1.3))).mul(select(urban, float(1), float(0))), stop = bandAA(cross, cw.add(4.7), cw.add(5.1), fT).mul(select(urban, float(1), A));
+        return vec2(w1.add(w2).mul(clear).add(zebra).add(stop).mul(0.8), y2.mul(clear));
+      };
+      const mU = mk(s.x, q.y, fw.x, fw.y, aU, s.y, car.y).mul(rx).mul(ry.oneMinus()), mV = mk(s.y, q.x, fw.y, fw.x, aV, s.x, car.x).mul(ry).mul(rx.oneMinus()), mm = mU.add(mV).mul(smoothstep(-0.35, 0.25, n(1 / 2.3, float(1))).mul(0.4).add(0.5)).toVar(), road = max(rx, ry).toVar(); tar.assign(mix(tar, vec3(0.60), saturate(mm.x))); tar.assign(mix(tar, vec3(0.52, 0.32, 0.04), saturate(mm.y)));
+      // cars parked along the kerb
+      const pk = (S: N, T: N, fS: N, fT: N, cw: N, cross: N, id: N, k: N) => { const cl = floor(T.div(6.6)), ty = T.sub(cl.mul(6.6)), hh = hash21(vec2(cl.add(id.mul(77)), k.add(ij.x.mul(3)).add(ij.y.mul(7)))), hc = fract(hh.mul(91.7)), cc = mix(vec3(0.58), mix(vec3(0.03), vec3(0.20, 0.04, 0.04), step(0.8, hc)), step(0.45, hc)); return vec4(mix(cc, vec3(0.02), bandAA(ty, float(2.0), float(2.8), fT).mul(0.8)), inR(S, ty, cw.sub(2.15), cw.sub(0.25), float(0.9), float(5.5), fS, fT).mul(step(hh, 0.42)).mul(smoothstep(cw.add(8), cw.add(9), cross)).mul(smoothstep(4, 1.5, fp))); };
+      const pu = pk(s.x, q.y, fw.x, fw.y, car.x, s.y, hi.x, float(1)), pv = pk(s.y, q.x, fw.y, fw.x, car.y, s.x, hi.y, float(2)); tar.assign(mix(tar, pu.rgb, pu.a.mul(rx).mul(ry.oneMinus()))); tar.assign(mix(tar, pv.rgb, pv.a.mul(ry).mul(rx.oneMinus())));
+      c.assign(mix(c, tar, road)); rough.assign(mix(rough, float(0.85), road));
+      // ---- street lighting: lamps every 38 m, warm in quiet streets and white on main ones
+      const lampRow = (S: N, T: N, A: N, w: N, f: N) => { const g0 = float(70), g = g0.add(f.mul(f).mul(0.25)), dt = abs(fract(T.div(38)).sub(0.5)).mul(38), ds = S.sub(w), k = exp(dt.mul(dt).add(ds.mul(ds)).div(g).negate()).mul(g0.div(g).sqrt()), av = smoothstep(14, 40, f), core = exp(dt.mul(dt).add(ds.mul(ds)).div(f.mul(f).mul(0.3).add(1.2)).negate()).mul(float(3).div(f.mul(f).mul(0.3).add(1.2)).min(1)); return mix(k, float(0.33).mul(exp(ds.mul(ds).div(g).negate())), av).mul(mix(float(16), float(34), A)).add(core.mul(mix(float(150), float(420), A)).mul(smoothstep(900, 2600, dist)).mul(av.oneMinus())); };
+      const lU = lampRow(s.x, q.y, aU, car.x, fp).mul(on.x), lV = lampRow(s.y, q.x, aV, car.y, fp).mul(on.y), warm = vec3(1, 0.60, 0.26), white = vec3(1, 0.86, 0.66); nightE.addAssign(mix(warm, white, max(aU, select(urban, float(0.8), float(0)))).mul(lU)); nightE.addAssign(mix(warm, white, max(aV, select(urban, float(0.8), float(0)))).mul(lV)); nightE.addAssign(vec3(1, 0.66, 0.36).mul(1.5));
+      emit.assign(max(c, vec3(0.07)).mul(nightE).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT / Math.PI)));
+      const w = smoothstep(95, 34, fp).toVar(); alb.assign(mix(painted, c, w)); mask.assign(tileMask.mul(select(is(K.PARK, K.GOLF), max(max(rx, ry), max(wx, wy)), float(1)))); flat.assign(w);
+    }).Else(() => {
+      // whole blocks inside a pixel: average glow
+      mask.assign(tileMask); emit.assign(vec3(1, 0.72, 0.44).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT * 1.1))); flat.assign(0);
+    });
+    void K; void cos; void C; return { alb, rough, emit, mask, flat };
+  }
+  dispose() { this.map.dispose(); }
+}

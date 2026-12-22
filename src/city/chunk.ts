@@ -1,0 +1,118 @@
+import { smooth } from '../core/math';
+import { LC, LM, LightList } from '../render/lights';
+import { hash01, fbm2 } from '../world/noise';
+import type { WorldShape } from '../world/shape';
+import { construction, midrise, shops, tower, warehouse } from './buildings';
+import type { Build } from './buildings';
+import { corridor } from './corridor';
+import { Dice, dock, dwelling, villa } from './houses';
+import { hoods, walk } from './hoods';
+import { LANDMARKS, landmark } from './landmarks';
+import { GRIDS, HALVED, K, isArt, rowW, toGrid, toWorld } from './lattice';
+import type { BlockMap, Grid } from './lattice';
+import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, lotHash, place, street } from './lots';
+import type { Block, House } from './lots';
+import { MAT, MeshBuf } from './mesh';
+import type { MeshData } from './mesh';
+
+/** Detail levels: 0 everything, 1 plain houses, 2 larger buildings as simple volumes, 3 skyline only. */
+export const CELL = [512, 512, 1024, 4096] as const, MESH_K = [1, 1, 2, 8] as const;
+/** x, z, heading, half width, half depth, bottom, top; relative to the chunk centre horizontally */
+export const SOLID_N = 7;
+export interface ChunkOut { m: MeshData | null; solids: Float32Array; lights: Float32Array; }
+const W: number[] = [0, 0], A: number[] = [0, 0], H0: House = { h: 0, w: 0, d: 0, setback: 0, side: 0, roof: 0, pool: false, px: 0 };
+
+class Out implements Build {
+  readonly b: MeshBuf; readonly lights = new LightList(); readonly solids: number[] = [];
+  constructor(readonly lod: number, k: number) { this.b = new MeshBuf(k); }
+  private at(x: number, z: number) { const { b } = this, c = Math.cos(b.heading), s = Math.sin(b.heading); A[0] = b.ox + x * c - z * s; A[1] = b.oz + x * s + z * c; }
+  solid(x: number, z: number, hw: number, hd: number, y0: number, y1: number) { this.at(x, z); this.solids.push(A[0], A[1], this.b.heading, hw, hd, this.b.oy + y0 - 1, this.b.oy + y1); }
+  light(x: number, y: number, z: number, kind: 'beacon' | 'flood' | 'lamp', cd = 700) { if (this.lod > 2 && cd < 1000) return; this.at(x, z); this.lights.add(A[0], this.b.oy + y, A[1], kind === 'beacon' ? LC.red : LC.white, cd, kind === 'beacon' ? { mode: LM.RED_BLINK, phase: hash01(Math.round(A[0]), Math.round(A[1]), 3) } : {}); }
+}
+const seedOf = (b: Block, n: number) => (b.i * 7919 + b.j * 104729 + n * 1299709 + b.g.id * 31) & 0x3fffffff;
+
+/** Everything standing in one cell of the world. */
+export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: number, cz: number): ChunkOut {
+  const size = CELL[level], x0 = cx - size / 2, z0 = cz - size / 2, q = new Out(level, MESH_K[level]), { b } = q;
+  for (const g of GRIDS) {
+    const R = Math.max(g.ni * g.cu, g.nj * g.cv); if (Math.abs(g.ox + ((g.i0 + g.ni / 2) * g.cu) * g.c - cx) > R + size || Math.abs(g.oz + (g.j0 + g.nj / 2) * g.cv - cz) > R + size) continue;
+    let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9; for (let k = 0; k < 9; k++) { toGrid(g, x0 + ((k % 3) * size) / 2, z0 + (Math.floor(k / 3) * size) / 2, W); i0 = Math.min(i0, W[0]); i1 = Math.max(i1, W[0]); j0 = Math.min(j0, W[1]); j1 = Math.max(j1, W[1]); }
+    i0 = Math.max(g.i0, Math.floor(i0 / g.cu) - 1); i1 = Math.min(g.i0 + g.ni - 1, Math.ceil(i1 / g.cu) + 1); j0 = Math.max(g.j0, Math.floor(j0 / g.cv) - 1); j1 = Math.min(g.j0 + g.nj - 1, Math.ceil(j1 / g.cv) + 1);
+    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, W); if (W[0] < x0 || W[0] >= x0 + size || W[1] < z0 || W[1] >= z0 + size) continue;
+      const k = blockAt(g, map, i, j); if (k) block(q, S, k, cx, cz);
+    }
+  }
+  if (level < 2) for (const h of hoods(S)) for (const l of h.lots) if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(q, S, l, cx, cz);
+  if (level < 2) lanes(q, S, x0, z0, size, cx, cz);
+  for (const l of LANDMARKS) if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) { b.frame(l.x - cx, S.at(l.x, l.z), l.z - cz, l.a); landmark(q, l.kind, 77 + l.x); }
+  return { m: b.empty ? null : b.done(), solids: new Float32Array(q.solids), lights: q.lights.done() };
+}
+
+function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
+  const { b, lod } = q, spec = LOTS[k.k], big = !isHouses(k.k); if (lod < 2) streetLamps(q, S, k, cx, cz);
+  if (!spec || (lod >= 2 && !big)) return; const [n, rows] = spec, L = k.P - k.p0 - k.p1, Q = k.Q - k.q0 - k.q1, LW = L / n, D = Q / rows, hav = HALVED(k.k), water = (k.flags & 16) !== 0;
+  for (let row = 0; row < rows; row++) for (let i = 0; i < n; i++) {
+    const s = seedOf(k, row * 16 + i), pc = k.p0 + (i + 0.5) * LW, qc = k.q0 + (row + 0.5) * D; place(k, pc, qc, W); const x = W[0], z = W[1], h = S.at(x, z); if (S.inland || h < 1.15) continue;
+    if (water) { let ok = true; for (const [a, c] of [[-0.42, -0.4], [0.42, -0.4], [0.42, 0.4], [-0.42, 0.4]]) { place(k, pc + a * LW, qc + c * D, W); if (S.at(W[0], W[1]) < 0.95 || S.inland) ok = false; } if (!ok) continue; }
+    if (corridor(x, z) < Math.min(LW, D) * 0.5 + 6) continue; if (LANDMARKS.some((l) => Math.hypot(l.x - x, l.z - z) < l.r)) continue;
+    const a = angle(k, pc, qc) + (row ? Math.PI : 0);
+    if (isHouses(k.k)) {
+      place(k, row ? pc + LW / 2 : pc - LW / 2, row ? k.Q - k.q1 : k.q0, W); const hh = lotHash(k.seed, i, row); b.frame(W[0] - cx, h, W[1] - cz, a);
+      if (k.k === K.RESORT) { const c = Math.cos(a), t = Math.sin(a); b.frame(W[0] - cx + (LW / 2) * c, h, W[1] - cz + (LW / 2) * t, a); villa(b, LW - 1, D, s & 65535, lod, { water: false, big: false }); q.solid(0, D * 0.42, 10, 7, 0, 7); continue; }
+      house(hh, LW, H0); const R = k.k === K.DESERT ? ROOFS_DESERT : ROOFS, H = dwelling(b, H0, LW, D, R[H0.roof], k.seed, lod); q.solid(LW / 2, H0.setback + H0.d / 2, H0.w / 2, H0.d / 2, 0, H + 2.4); continue;
+    }
+    // larger lots: origin in the middle, front at local -z
+    const frame = (p: number, r: number, turn = 0) => { place(k, pc + p, qc + r, W); b.frame(W[0] - cx, h, W[1] - cz, a + turn); }; frame(0, 0); lot(q, S, k, i, row, s, LW, D, x, z, frame, hav);
+  }
+}
+function lot(q: Out, S: WorldShape, k: Block, i: number, row: number, s: number, w: number, d: number, x: number, z: number, frame: (p: number, r: number, turn?: number) => void, halved: boolean) {
+  const { lod } = q, r = new Dice(s, 12), kd = k.k, sg = row ? -1 : 1; void S;
+  if (kd === K.CORE || kd === K.FINANCE || kd === K.MIDTOWN) {
+    void halved; const W2 = w - 8.5 - 2, bay = smooth(-600, 1300, x), cl = 0.5 + 0.5 * fbm2(x / 520, z / 520, 2, 301), e = hash01(k.i * 2 + i, k.j, 302), pk = kd === K.CORE ? 1 : kd === K.FINANCE ? 0.95 : 0.62; let H = pk * (38 + 150 * e * e + 95 * cl * (0.35 + 0.65 * bay)) * (kd === K.MIDTOWN ? 0.55 + 0.75 * bay : 1); H = Math.min(H, 252);
+    frame((i ? 1 : -1) * 4.25, 0); if (kd === K.MIDTOWN && e < 0.30) { if (r.chance(0.55)) midrise(q, s, W2 * 0.86, d * 0.7, 3 + r.int(6), { office: r.chance(0.4) }); else shops(q, s, W2 * 0.8, d * 0.5, false); return; } if (e < 0.035) return; if (r.chance(0.045)) { construction(q, s, W2, d - 3, H * 0.8); return; }
+    if (lod === 3 && H < 25) return; tower(q, s, W2, d - 3, H, r.chance(kd === K.CORE ? 0.62 : kd === K.FINANCE ? 0.40 : 0.28)); return;
+  }
+  if (kd === K.BEACH) { const e = hash01(k.i, k.j * 2 + i, 303), H = 28 + 95 * e * e + 26 * smooth(-1500, -5200, z); if (e < 0.06) return; frame(0, 2); if (e < 0.22) { midrise(q, s, w * 0.7, d * 0.55, 4 + r.int(6), { deco: z > 0 && r.chance(0.6) }); return; } tower(q, s, w - 9, d - 6, H, false, { podium: 1 + r.int(3), col: r.pick([0, 0, 6, 0, 1]) }); return; }
+  if (kd === K.BAYSIDE) { const e = hash01(k.i, k.j * 3 + i, 304); if (e < 0.35) { if (lod < 3) midrise(q, s, w * 0.72, d * 0.4, 4 + r.int(5)); return; } tower(q, s, w - 6, Math.min(d, 74) - 6, 34 + 86 * e * e, false, { podium: r.int(4) }); return; }
+  if (lod === 3) return;
+  if (kd === K.DECO) { if (r.chance(0.06)) return; frame(0, -sg * (d * 0.5 - 3 - d * 0.33)); midrise(q, s, w * 0.84, d * 0.66, 2 + r.int(4), { deco: true }); return; }
+  if (kd === K.MIXED) { const u = r.next(); if (u < 0.13) return; frame(0, -sg * d * 0.04); if (u < 0.3) shops(q, s, w * 0.8, d * 0.46, false); else midrise(q, s, w * r.range(0.62, 0.84), d * r.range(0.45, 0.62), 2 + r.int(u > 0.86 ? 10 : 4), { office: u > 0.76 }); return; }
+  if (kd === K.STRIP) {
+    const t = k.seed & 3, f = k.seed & 4 ? 1 : -1, turn = f > 0 ? Math.PI : 0;           // f: side of the lot the shops stand on
+    if (t === 0) { frame(-w * 0.14, f * d * 0.22 * -1, turn + Math.PI); shops(q, s, w * 0.52, d * 0.5, true); frame(w * 0.33, f * d * 0.26, turn); shops(q, s + 1, 17, 12, false); }
+    else if (t === 1) { frame(0, -f * d * 0.34, turn + Math.PI); shops(q, s, w * 0.9, d * 0.26, false); for (const e of [-0.32, 0.3]) { frame(w * e, f * d * 0.36, turn); shops(q, s + 3, 18, 12, false); } }
+    else if (t === 2) { frame(w * 0.04, -f * d * 0.34, turn + Math.PI); shops(q, s, w * 0.72, d * 0.26, false); frame(-w * 0.40, f * d * 0.02, f * Math.PI / 2 + Math.PI); shops(q, s + 1, d * 0.62, w * 0.12, false); }
+    else { frame(-w * 0.24, 0, turn); midrise(q, s, w * 0.3, d * 0.5, 3 + r.int(5), { office: true }); frame(w * 0.24, -f * d * 0.26, turn + Math.PI); shops(q, s + 1, w * 0.36, d * 0.36, r.chance(0.5)); }
+    return;
+  }
+  if (kd === K.INDUSTRIAL) { frame(0, d * 0.10); if (r.chance(0.1)) return; warehouse(q, s, w * r.range(0.68, 0.9), d * r.range(0.44, 0.62)); return; }
+  if (kd === K.CAMPUS) { frame(0, 0, r.chance(0.5) ? 0 : Math.PI / 2); midrise(q, s, 46 * r.range(0.7, 1), 22, 2 + r.int(4), { office: true }); }
+}
+function villaLot(q: Out, S: WorldShape, l: { x: number; z: number; hdg: number; w: number; d: number; seed: number; water: boolean; big: boolean }, cx: number, cz: number) {
+  const { b } = q, y = S.at(l.x, l.z); b.frame(l.x - cx, y, l.z - cz, l.hdg); const h = villa(b, l.w, l.d, l.seed, q.lod, l); q.solid(0, l.d * 0.45, Math.min(l.w - 7, l.big ? 30 : 20) / 2, l.d * 0.17, 0, h + 1);
+  if (l.water && hash01(l.seed, 3, 9) < 0.8) { const e = l.d + 4.5, off = (hash01(l.seed, 4, 9) - 0.5) * l.w * 0.4; b.frame(l.x - cx - Math.sin(l.hdg) * e + Math.cos(l.hdg) * off, 0, l.z - cz + Math.cos(l.hdg) * e + Math.sin(l.hdg) * off, l.hdg); const big = l.big && hash01(l.seed, 5, 9) < 0.7; dock(b, big ? 20 : 11, l.seed, q.lod, hash01(l.seed, 6, 9) < 0.78 ? (big ? 22 + 16 * hash01(l.seed, 7, 9) : 7 + 8 * hash01(l.seed, 7, 9)) : 0, 1.5); }
+}
+/** Private roads of the villa districts and the promenade along their sea walls. */
+function lanes(q: Out, S: WorldShape, x0: number, z0: number, size: number, cx: number, cz: number) {
+  const { b } = q; b.frame(0, 0, 0);
+  for (const h of hoods(S)) for (const l of h.lanes) {
+    const p = walk(l.p, 16), y = 0.14; for (let i = 1; i < p.length; i++) { const a = p[i - 1], c = p[i], mx = (a[0] + c[0]) / 2, mz = (a[1] + c[1]) / 2; if (mx < x0 || mx >= x0 + size || mz < z0 || mz >= z0 + size) continue; const n0 = p[Math.max(0, i - 2)], n1 = p[Math.min(p.length - 1, i + 1)], na = nor(n0, c), nc = nor(a, n1), w = l.w / 2, ha = S.at(a[0], a[1]) + y, hc = S.at(c[0], c[1]) + y;
+      const Q = (o: number[], n: number[], s: number, yy: number) => [o[0] - cx + n[0] * s, yy, o[1] - cz + n[1] * s]; b.use(MAT.ROAD, 40, 7, 32); strip(b, Q(a, na, -w, ha), Q(a, na, w, ha), Q(c, nc, w, hc), Q(c, nc, -w, hc), l.w, a[4], c[4]); b.use(MAT.SLAB, 39, 3); for (const s of [-1, 1]) { const e0 = Q(a, na, s * (w + 0.1), ha + 0.12), e1 = Q(a, na, s * (w + 1.7), ha + 0.12), f1 = Q(c, nc, s * (w + 1.7), hc + 0.12), f0 = Q(c, nc, s * (w + 0.1), hc + 0.12); if (s > 0) strip(b, e0, e1, f1, f0, 1.6, a[4], c[4]); else strip(b, e1, e0, f0, f1, 1.6, a[4], c[4]); }
+      if (i % 2 === 0) { const s = w + 1.2; lampPost(q, a[0] + na[0] * s, a[1] + na[1] * s, S.at(a[0], a[1]), Math.atan2(-na[1], -na[0]), 5.5, 650, cx, cz); b.frame(0, 0, 0); } }
+  }
+}
+const nor = (a: number[], c: number[]) => { const dx = c[0] - a[0], dz = c[1] - a[1], l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; };
+/** Upward-facing ribbon quad: left/right at the start, right/left at the end; u across, v along. */
+export function strip(b: MeshBuf, l0: number[], r0: number[], r1: number[], l1: number[], w: number, v0: number, v1: number) { const m = Math.floor(v0 / 1000) * 1000, k = b.v(l0[0], l0[1], l0[2], 0, 1, 0, 0, v0 - m); b.v(r0[0], r0[1], r0[2], 0, 1, 0, w, v0 - m); b.v(r1[0], r1[1], r1[2], 0, 1, 0, w, v1 - m); b.v(l1[0], l1[1], l1[2], 0, 1, 0, 0, v1 - m); b.tri(k, k + 1, k + 2); b.tri(k, k + 2, k + 3); const p = [l0, r0, r1].map((q) => q), ny = (p[1][2] - p[0][2]) * (p[2][0] - p[0][0]) - (p[1][0] - p[0][0]) * (p[2][2] - p[0][2]); if (ny < 0) { b.swap(6); } }
+
+export function lampPost(q: Out | Build, x: number, z: number, y: number, dir: number, h: number, cd: number, cx: number, cz: number, white = false) {
+  const { b } = q; b.frame(x - cx, y, z - cz, dir); if (q.lod === 0) { b.use(MAT.STEEL, 29, 1); b.beam([0, 0, 0], [0, h, 0], 0.16); b.beam([0, h, 0], [1.8, h + 0.25, 0], 0.1); b.use(MAT.LAMP, white ? 0 : 10, 1, 60); b.box(1.8, 0, 0.7, 0.26, h + 0.12, h + 0.22, false, true); } const c = Math.cos(dir), s = Math.sin(dir); q.lights.add(x - cx + 1.8 * c, y + h, z - cz + 1.8 * s, white ? LC.white : LC.sodium, cd);
+}
+function streetLamps(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
+  const { g } = k, f = k.flags; for (const [bit, along, line, art] of [[1, 'u', k.j, isArt(k.j, g.av)], [4, 'v', k.i, isArt(k.i, g.au)], [2, 'u', k.j + 1, isArt(k.j + 1, g.av)], [8, 'v', k.i + 1, isArt(k.i + 1, g.au)]] as const) {
+    if (!(f & bit)) continue; if (!art && (bit === 2 || bit === 8)) continue; const len = along === 'u' ? g.cu : g.cv, s = bit === 2 || bit === 8 ? -1 : 1, car = art ? 10.2 : 5.2; void rowW;
+    for (let t = 19; t < len; t += 38) { const u = along === 'u' ? k.i * g.cu + t : line * g.cu + s * car, v = along === 'u' ? line * g.cv + s * car : k.j * g.cv + t; toWorld(g, u, v, W); const x = W[0], z = W[1], y = S.at(x, z); if (y < 1 || S.inland) continue; toWorld(g, u - (along === 'v' ? s : 0), v - (along === 'u' ? s : 0), W); lampPost(q, x, z, y, Math.atan2(W[1] - z, W[0] - x), art ? 10.5 : 7.5, art ? 2600 : 900, cx, cz, art); }
+  }
+  void street; void ({} as Grid);
+}

@@ -8,24 +8,28 @@ import { makeChart } from '../world/chart';
 import { AIRFIELDS } from '../world/design';
 import { buildField } from '../airfield/build';
 import { transfer } from '../city/mesh';
+import { BlockMap } from '../city/lattice';
+import { CityPainter } from '../city/paint';
+import { buildChunk } from '../city/chunk';
 
-let S: WorldShape; const post = (m: unknown, t: Transferable[] = []) => (self as unknown as Worker).postMessage(m, t);
+let S: WorldShape, blocks: BlockMap, painter: CityPainter; const post = (m: unknown, t: Transferable[] = []) => (self as unknown as Worker).postMessage(m, t);
 let waiting: Job[] | null = [];
 
 self.onmessage = async (e: MessageEvent<InitMsg | Job>) => {
   const m = e.data;
-  if (m.kind === 'init') { S = new WorldShape(await decodeWorld(m.files)); const w = waiting!; waiting = null; post({ kind: 'ready' }); w.forEach(run); return; }
+  if (m.kind === 'init') { S = new WorldShape(await decodeWorld(m.files)); blocks = new BlockMap(S.blocks!); painter = new CityPainter(S, blocks); const w = waiting!; waiting = null; post({ kind: 'ready' }); w.forEach(run); return; }
   if (waiting) waiting.push(m); else run(m);
 };
 function run(j: Job) {
   const t0 = performance.now();
   try {
     if (j.kind === 'tile') {
-      const t = makeTile(S, j.x0, j.z0, j.size), maps = mips(t.maps);
+      const t = makeTile(S, j.x0, j.z0, j.size, painter), maps = mips(t.maps);
       post({ id: j.id, heights: t.heights, maps, lo: t.lo, hi: t.hi, sea: t.sea, land: t.land, ms: performance.now() - t0 }, [t.heights.buffer, maps.buffer]);
     } else if (j.kind === 'shade') { const d = shade(j); post({ id: j.id, data: d, ms: performance.now() - t0 }, [d.buffer]); }
     else if (j.kind === 'detail') { const d = makeDetail(); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.a.buffer, d.b.buffer, d.c.buffer]); }
     else if (j.kind === 'chart') { const img = makeChart(S, j.level); post({ id: j.id, img }, [img.buffer]); }
+    else if (j.kind === 'chunk') { const d = buildChunk(S, blocks, j.level as number, j.cx as number, j.cz as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.solids.buffer, d.lights.buffer, ...(d.m ? transfer(d.m) : [])]); }
     else if (j.kind === 'field') { const d = buildField(AIRFIELDS.find((a) => a.id === j.field)!); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.sdf.buffer, d.glow.buffer, d.lights.buffer, ...d.parts.flatMap((p) => transfer(p.m)), ...d.decals.flatMap((p) => transfer(p.m))]); }
   } catch (x) { post({ id: j.id, error: String((x as Error)?.stack ?? x) }); }
 }

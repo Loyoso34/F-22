@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, dFdx, dFdy, dot, float, length, max, min, mix, normalize, pow, reflect, saturate, sign, smoothstep, sqrt, step, texture, uniform, varyingProperty, vec2, vec3, vec4, screenUV } from '../render/tsl';
+import { Fn, If, abs, dFdx, dFdy, dot, float, length, max, min, mix, normalize, pow, reflect, saturate, sign, smoothstep, sqrt, step, texture, varyingProperty, vec2, vec3, vec4, screenUV } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { dataTexture, rawMaterial } from '../render/gpu';
 import type { Lighting } from '../render/lighting';
@@ -11,6 +11,7 @@ import { PatchMesh, morphed, patchVertex, tileHeight, tileUv } from './patch';
 import type { PatchList } from './quadtree';
 import type { TileStore } from './store';
 import { DETAIL_N } from './detail';
+import type { UrbanGround } from '../city/ground';
 
 export interface SurfaceDeps { light: Lighting; shadows: Shadows; atm: Atmosphere; noise: THREE.Texture; store: TileStore; }
 /** Light reaching the ground: soft regional shadow from terrain, cloud shadows, cascades and the aircraft's own shadow. */
@@ -19,8 +20,8 @@ export function groundLight(d: SurfaceDeps, p: N, n: N): N { return d.shadows.wo
 export class Terrain {
   readonly mesh: THREE.Mesh; readonly patches: PatchMesh;
   readonly detailA: THREE.DataTexture; readonly detailB: THREE.DataTexture;
-  /** strength of street-level glow at night in built-up areas */
-  readonly cityGlow = uniform(1);
+  /** streets and lots drawn over built-up land */
+  urban?: UrbanGround;
   constructor(readonly d: SurfaceDeps, list: PatchList, detail: { a: Uint8Array; b: Uint8Array }) {
     this.patches = new PatchMesh(list, true);
     this.detailA = dataTexture(detail.a, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true, mip: true, aniso: 8 }); this.detailB = dataTexture(detail.b, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true, mip: true, aniso: 4 });
@@ -51,12 +52,13 @@ export class Terrain {
       const rock = smoothstep(0.16, 0.34, steep.add(d2.g.sub(0.5).mul(0.12))).mul(smoothstep(0.98, 0.9, m)).toVar(), wood = smoothstep(0.62, 0.78, m).mul(smoothstep(0.95, 0.85, m)).toVar(), sand = smoothstep(0.30, 0.10, m).toVar();
       const pick = (t: N) => mix(mix(mix(t.r, t.b, sand), t.a, wood), t.g, rock);
       const L = pick(d1).sub(0.5).mul(near).mul(1.15).add(pick(d2).sub(0.5).mul(mid).mul(vary).mul(mix(float(0.8), float(1.7), rock))).toVar();
-      alb.mulAssign(max(L.mul(1.35).add(1), 0.2));
+      const tile = vec3(alb).toVar(), cityE = vec3(0).toVar(), cityR = float(0.9).toVar(), town = float(0).toVar(), dPx = dFdx(P.xz).toVar(), dPy = dFdy(P.xz).toVar(); alb.mulAssign(max(L.mul(1.35).add(1), 0.2));
+      if (this.urban) { const tm = smoothstep(0.88, 0.97, m).mul(step(0.6, dep)).toVar(); If(tm.greaterThan(0.004), () => { const g = this.urban!.surface(P, dPx, dPy, dist, tile, tm); alb.assign(mix(alb, g.alb, g.mask)); cityE.assign(g.emit.mul(tm)); cityR.assign(g.rough); town.assign(g.mask); }); }
       // strata: fine horizontal bands on bare steep rock
       const band = texture(noise, vec2(W.y.mul(1 / 37), q.x.mul(3 / T))).r.sub(0.5).mul(0.55).add(texture(noise, vec2(W.y.mul(1 / 7.3), q.x.mul(5 / T))).g.sub(0.5).mul(0.35));
       alb.mulAssign(band.mul(rock).mul(mid).mul(smoothstep(0.02, 0.10, alb.r.sub(alb.b))).add(1));
       const nd = mix(b1.zw, b1.xy, rock).mul(2).sub(1.0039).mul(near).mul(0.75).add(mix(b2.zw, b2.xy, rock).mul(2).sub(1.0039).mul(mid).mul(0.8));
-      const tilt = mix(vec3(nd.x, 0, nd.y), mix(vec3(nd.x, nd.y, 0), vec3(0, nd.y, nd.x), xm), side); n.assign(normalize(N0.add(tilt.mul(0.75))));
+      const tilt = mix(vec3(nd.x, 0, nd.y), mix(vec3(nd.x, nd.y, 0), vec3(0, nd.y, nd.x), xm), side); n.assign(normalize(N0.add(tilt.mul(0.75).mul(town.oneMinus()))));
       const sh = groundLight(this.d, P, N0).toVar(), Lc = light.lightAt(P.y).toVar(), ao = mix(a.w, float(1), step(dep, 0)).toVar(), out = vec3(0).toVar();
       If(dep.lessThan(0), () => {
         // rivers, lakes and distant sea: calm water using the same colour data as the ocean surface
@@ -66,13 +68,13 @@ export class Terrain {
         const up = alb.div(Math.PI).mul(Lc.mul(sh).mul(max(light.dir.y, 0))).add(alb.mul(light.skyDiffuse(vec3(0, 1, 0))));
         out.assign(mix(up, light.env(normalize(R), float(0.12)), fr).add(Lc.mul(sh).mul(spec).mul(fr.add(0.02))));
       }).Else(() => {
-        const wet = smoothstep(0.35, 0.02, dep).mul(sand).add(F.wet.mul(0.6)).toVar(); alb.mulAssign(mix(float(1), float(0.55), wet));
+        const wet = smoothstep(0.35, 0.02, dep).mul(sand).add(F.wet.mul(0.6)).add(smoothstep(0.3, 0.1, cityR).mul(town)).toVar(); alb.mulAssign(mix(float(1), float(0.55), wet.min(1).mul(step(0.3, cityR))));
         const nl = saturate(dot(n, light.dir)), micro = saturate(dot(N0, light.dir).mul(3)), amb = light.skyDiffuse(n);
         // vegetation and soil scatter light back towards its source; leaves also let a little through
         const back = pow(saturate(dot(V, light.dir)), 6).mul(0.35).mul(sand.oneMinus()), thru = wood.mul(0.10).mul(saturate(dot(V, light.dir).negate()));
         const L0 = L.mul(0.35).add(0.93), E = Lc.mul(sh);
         out.assign(alb.mul(E.mul(nl.mul(micro).mul(back.add(1)).add(thru)).div(Math.PI).add(amb.mul(ao).mul(L0)).add(light.ground.mul(0.35).mul(N0.y.oneMinus()).mul(ao))));
-        out.addAssign(alb.mul(light.local(P, n))); const rR = reflect(V.negate(), n), gl = pow(saturate(dot(n, V)).oneMinus(), 5); out.addAssign(light.env(normalize(vec3(rR.x, max(rR.y, 0.02), rR.z)), float(0.45)).mul(gl.mul(0.5).add(0.025)).mul(wet.mul(0.8).add(gl.mul(0.04))).mul(ao));
+        out.addAssign(alb.mul(light.local(P, n))); const rR = reflect(V.negate(), n), gl = pow(saturate(dot(n, V)).oneMinus(), 5); out.addAssign(light.env(normalize(vec3(rR.x, max(rR.y, 0.02), rR.z)), float(0.45)).mul(gl.mul(0.5).add(0.025)).mul(wet.mul(0.8).add(gl.mul(0.04))).mul(ao)); out.addAssign(cityE);
       });
       return vec4(atm.aerial(out, dist, screenUV), 1);
     })();
