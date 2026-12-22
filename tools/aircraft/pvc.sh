@@ -1,0 +1,3 @@
+#!/bin/bash
+# parallel cockpit previews: pvc.sh outdir view1 view2 ...
+SCRIPT=preview_cockpit.py exec "$(dirname "$0")/pv.sh" "$@"

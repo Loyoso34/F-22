@@ -36,7 +36,7 @@ def exterior(open_cockpit=True):
     up, lof, lom = PB.body_upper(), PB.body_lower_fore(), PB.body_lower_main()
     doors = PG.gear_doors(lof, lom)
     up2, lof2, lom2 = PG.apply_openings(up, lof, lom)
-    body = merge(up2, lof2, lom2, PB.wing_fixed(), PB.fin_fixed(), PB.boom(), PB.beam())
+    body = merge(up2, lof2, lom2, PB.wing_fixed(), PB.fin_fixed(), PB.boom(), PB.root_web(), PB.beam())
     P.append(Part('body', body, PAL_AIR, 'S'))                      # S: symmetric, both halves in one object
     P.append(Part('intake', PB.intake(), PAL_AIR, 'S'))
     P.append(Part('nozzle_fixed', PB.nozzle_static(), PAL_AIR, 'S'))
@@ -51,8 +51,8 @@ def exterior(open_cockpit=True):
     P.append(Part('fan', shift(PB.fan_face(), [PB.FACE_S, PB.ENG_Y, PB.ENG_Z]), PAL_AIR, 'R', [PB.FACE_S, PB.ENG_Y, PB.ENG_Z], [PB.FACE_S - 1, PB.ENG_Y, PB.ENG_Z]))
     glass, frame, inner = PG.canopy()
     piv = [5.86, 0.0, 1.02]
-    P.append(Part('canopy_frame', merge(frame, inner), PAL_AIR, 'S', piv, [5.86, 1.0, 1.02]))
-    P.append(Part('canopy_glass', glass, PAL_AIR, 'S', piv, [5.86, 1.0, 1.02]))
+    P.append(Part('canopy_frame', merge(frame, inner), PAL_AIR, 'S', piv, [5.86, 1.0, 1.02], 'canopy'))
+    P.append(Part('canopy_glass', glass, PAL_AIR, 'S', piv, [5.86, 1.0, 1.02], 'canopy'))
     # --- landing gear -------------------------------------------------
     P.append(Part('bay_nose', PG.nose_bay(), PAL_AIR + [], 'C', group='bay'))
     P.append(Part('bay_main', PG.main_bay(), PAL_AIR + [], 'S', group='bay'))
@@ -80,3 +80,29 @@ def rot_about(buf, p0, axis, ang):
     r = q * c + np.cross(k, q) * s + k * (q @ k)[:, None] * (1 - c)
     B = MeshBuf(); B.v = [r + p0]; B.n = len(v); B.f = f; B.m = m
     return B
+
+
+DOOR_OPEN = {'ng_door': 88, 'mg_door_u': 105, 'mg_door_l': -92}
+DEFLECT = {'lef': -28, 'flaperon': 25, 'aileron': 20, 'rudder': 25, 'stab': -20}
+
+
+def pose_part(p, gear=True, canopy=False, deflect=False):
+    """Rigid preview pose of the moving parts; None hides the part."""
+    b = p.buf
+    rad = np.radians
+    if p.name in DOOR_OPEN and gear:
+        b = rot_about(b, p.p0, p.p1 - p.p0, rad(DOOR_OPEN[p.name]))
+    if p.group == 'gear' and not gear:
+        return None
+    if canopy and p.group == 'canopy':
+        b = rot_about(b, p.p0, p.p1 - p.p0, rad(42))
+    if deflect and p.name in DEFLECT:
+        b = rot_about(b, p.p0, p.p1 - p.p0, rad(DEFLECT[p.name]))
+    return b
+
+
+def oriented(parts):
+    import orient
+    fl = orient.orient_parts(parts, [lambda p: pose_part(p, True, False, False), lambda p: pose_part(p, True, True, True)])
+    print('orientation: flipped %d of %d patches; weak:' % fl, [(p.name, p.weak) for p in parts if p.weak])
+    return parts

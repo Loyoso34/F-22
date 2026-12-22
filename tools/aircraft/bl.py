@@ -39,7 +39,17 @@ def make_object(name, buf, mats, weld=2e-4, angle=32.0, pivot=None, parent=None,
     me.from_pydata(vb.tolist(), [], [list(q) for q in f])
     for m in mats:
         me.materials.append(m)
-    me.polygons.foreach_set('material_index', np.asarray(mi, dtype=np.int32))
+    me.polygons.foreach_set('material_index', np.asarray(mi, dtype=np.int32) % 100)
+    uv = getattr(buf, 'uv', None)
+    if uv:
+        lay = me.uv_layers.new(name='UVMap')
+        for fi, q in uv.items():
+            p = me.polygons[fi]
+            idx = list(p.loop_indices)
+            if mirror:
+                idx = idx[::-1]
+            for li, t in zip(idx, q):
+                lay.data[li].uv = (t[0], 1 - t[1])
     bm = bmesh.new()
     bm.from_mesh(me)
     if weld:

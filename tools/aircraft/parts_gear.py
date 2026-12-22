@@ -33,9 +33,9 @@ def canopy():
     glass, frame, inner = MeshBuf(), MeshBuf(), MeshBuf()
     # front/back caps of the frame: treat the first and last few rows as frame too
     k0, k1 = 4, ns - 5
-    frame.grid(P[:, :6], M_FRAME, flip=False)
-    frame.grid(P[:k0 + 1, 5:], M_FRAME, flip=False)
-    frame.grid(P[k1:, 5:], M_FRAME, flip=False)
+    frame.grid(P[:, :6], ch(M_FRAME, CH_CF), flip=False)
+    frame.grid(P[:k0 + 1, 5:], ch(M_FRAME, CH_CF), flip=False)
+    frame.grid(P[k1:, 5:], ch(M_FRAME, CH_CF), flip=False)
     glass.grid(P[k0:k1 + 1, 5:], M_GLASS, flip=False)
     # inner frame: offset inward, dark
     c = np.array([4.1, 0.0, 0.9])
@@ -142,9 +142,10 @@ def shrink(poly, d):
     return c + v * (1 - d / L)
 
 
-def thicken(panel, inward, th=0.022, mat=M_BAY):
+def thicken(panel, inward, th=0.022, mat=M_BAY, skin=None):
     """Turn an open skin panel into a door: outer skin + offset inner face + rim."""
     v, f, m = panel.arrays()
+    skin = m[0] if skin is None else skin
     # weld
     key = {}
     idx = np.zeros(len(v), int); uv = []
@@ -166,7 +167,7 @@ def thicken(panel, inward, th=0.022, mat=M_BAY):
     b1 = out.add_verts(inn)
     edges = {}
     for q in faces:
-        out.f.append(tuple(b0 + i for i in q)); out.m.append(M_SKIN)
+        out.f.append(tuple(b0 + i for i in q)); out.m.append(skin)
         out.f.append(tuple(b1 + i for i in reversed(q))); out.m.append(mat)
         for a in range(len(q)):
             e = (q[a], q[(a + 1) % len(q)])
@@ -342,7 +343,7 @@ def frame_from(d, up=(0, 0, 1)):
     d = np.asarray(d, float); d = d / np.linalg.norm(d)
     u = np.asarray(up, float)
     if abs(d @ u) > .95:
-        u = np.array([1.0, 0, 0])
+        u = np.array([0, 0, 1.0]) if abs(d[2]) < .7 else np.array([1.0, 0, 0])
     a = np.cross(u, d); a /= np.linalg.norm(a)
     b = np.cross(d, a)
     return a, b, d
@@ -477,17 +478,43 @@ def nose_gear():
     tube(L, [P + np.array([.03, -.10, 0]), P + d * .2 + np.array([.075, -.03, 0]), P + d * .5 + np.array([.078, -.02, 0]), P + d * .60 + np.array([.07, -.01, 0])], .006, G_HOSE, 6)
     out['ng_leg'] = L
     O = MeshBuf()                               # oleo piston + fork (slides, steers)
-    cyl(O, P + d * .45, P + d * .86, .041, None, G_METAL, 20)
-    lathe(O, P + d * .84, d, [(0, .050), (.02, .058), (.09, .058), (.11, .050)], G_PAINT, 20)
-    # single-sided half fork (as on the real aircraft the tyre sits on the strut line)
-    f0 = P + d * .90
+    LL = np.linalg.norm(X - P)
+    crown = LL - NG_R - .075                    # fork crown clears the tyre
+    cyl(O, P + d * .40, P + d * crown, .041, None, G_METAL, 20)
+    lathe(O, P + d * (crown - .055), d, [(0, .046), (.012, .056), (.060, .060), (.085, .052)], G_PAINT, 20)
+    e = np.array([d[2], 0, -d[0]])              # fore/aft axis normal to the strut
     for sg in (-1, 1):
-        beam_seg(O, f0 + np.array([.0, sg * .045, 0]), X + np.array([.0, sg * .128, .02]), .016, .032, G_PAINT)
-    cyl(O, X + np.array([0, -.150, 0]), X + np.array([0, .150, 0]), .026, None, G_METAL, 16, bev=.004)
-    # torque links
-    a = P + d * .56 + np.array([.066, 0, 0]); b = P + d * .70 + np.array([.165, 0, 0]); c = P + d * .88 + np.array([.058, 0, 0])
-    beam_seg(O, a, b, .030, .010, G_PAINT, up=(0, 1, 0)); beam_seg(O, b, c, .030, .010, G_PAINT, up=(0, 1, 0))
-    cyl(O, b + np.array([0, -.038, 0]), b + np.array([0, .038, 0]), .012, None, G_METAL, 10)
+        # swept arm: crown -> shoulder -> axle, elliptical section
+        path = np.array([P + d * (crown + .002) + [0, sg * .012, 0], P + d * (crown + .018) + [0, sg * .062, 0],
+                         P + d * (crown + .060) + [0, sg * .116, 0], P + d * (crown + .16) + [0, sg * .134, 0],
+                         P + d * (LL - .09) + [0, sg * .134, 0], X + [0, sg * .134, 0]], float)
+        dd = np.r_[0, np.cumsum(np.linalg.norm(np.diff(path, axis=0), axis=1))]
+        from scipy.interpolate import PchipInterpolator
+        t = np.linspace(0, dd[-1], 16)
+        q = PchipInterpolator(dd, path)(t)
+        rows = []
+        for i in range(len(q)):
+            tg = q[min(i + 1, 15)] - q[max(i - 1, 0)]; tg /= np.linalg.norm(tg)
+            b2 = np.cross(tg, e); b2 /= np.linalg.norm(b2)
+            f = i / 15
+            wa, wb = lerp(.050, .030, smoothstep(0, .8, f)), lerp(.026, .015, smoothstep(0, .8, f))
+            th = np.linspace(0, 2 * np.pi, 15)
+            rows.append(q[i] + wa * np.cos(th)[:, None] * e + wb * np.sin(th)[:, None] * b2)
+        O.grid(np.array(rows), G_PAINT)
+        cyl(O, X + [0, sg * .118, 0], X + [0, sg * .152, 0], .040, None, G_PAINT, 18, bev=.005)
+    cyl(O, X + np.array([0, -.166, 0]), X + np.array([0, .166, 0]), .020, None, G_METAL, 16, bev=.004)
+    # torque links behind the strut
+    a = P + d * .56 + e * -.070; c = P + d * (crown - .015) + e * -.060; b = 0.5 * (a + c) + e * -.105
+    if e[0] < 0:
+        a, c = P + d * .56 + e * .070, P + d * (crown - .015) + e * .060
+        b = 0.5 * (a + c) + e * .105
+    for sg in (-1, 1):
+        beam_seg(O, a + [0, sg * .026, 0], b + [0, sg * .010, 0], .007, .012, G_PAINT, up=(0, 1, 0))
+        beam_seg(O, b + [0, sg * .010, 0], c + [0, sg * .026, 0], .007, .012, G_PAINT, up=(0, 1, 0))
+    for q in (a, b, c):
+        cyl(O, q + np.array([0, -.040, 0]), q + np.array([0, .040, 0]), .010, None, G_METAL, 10, bev=.002)
+    # tow fitting
+    cyl(O, X + e * .055 + [0, -.150, 0], X + e * .055 + [0, .150, 0], .009, None, G_METAL, 10)
     out['ng_oleo'] = O
     W = wheel(NG_R, NG_W, .127)
     v = W.v[0]

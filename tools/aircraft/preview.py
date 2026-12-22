@@ -28,26 +28,12 @@ def mats(pal):
 
 
 t0 = time.time()
-parts = {p.name: p for p in AS.exterior()}
+parts = {p.name: p for p in AS.oriented(AS.exterior())}
 GEAR = 'gear' in opts
 
 
 def pose(p):
-    """Rigid preview pose of the moving parts."""
-    b = p.buf
-    d = lambda a: math.radians(a)
-    if p.name in ('ng_door', 'mg_door_u', 'mg_door_l') and GEAR:
-        ang = {'ng_door': 88, 'mg_door_u': 105, 'mg_door_l': -92}[p.name]
-        b = AS.rot_about(b, p.p0, p.p1 - p.p0, d(ang))
-    if p.group == 'gear' and not GEAR:
-        return None
-    if 'canopy' in opts and p.name.startswith('canopy'):
-        b = AS.rot_about(b, p.p0, p.p1 - p.p0, d(42))
-    if 'deflect' in opts:
-        an = {'lef': -28, 'flaperon': 25, 'aileron': 20, 'rudder': 25, 'stab': -20}.get(p.name)
-        if an:
-            b = AS.rot_about(b, p.p0, p.p1 - p.p0, d(an))
-    return b
+    return AS.pose_part(p, GEAR, 'canopy' in opts, 'deflect' in opts)
 
 
 for p in parts.values():
@@ -101,7 +87,8 @@ PERSP = {
     'p1': ((-9.5, 17.5, 2.2), (0.3, 1.8, 0.2), 52), 'p2': ((-8.5, -16.5, 6.0), (0, -1.5, 0.3), 48), 'p3': ((-6.0, 9.5, 0.4), (-0.6, 4.0, 0.0), 50),
     'p4': ((-9, 13, -5.5), (0, 1.0, 0), 42), 'noseg': ((-3.4, 8.2, -.75), (0, 4.75, -.85), 55), 'maing': ((-5.2, 1.6, -.9), (-1.3, -1.25, -.7), 55),
     'rear': ((-2.6, -13.5, .9), (0, -5.6, .1), 50), 'cock': ((-2.4, 7.6, 2.6), (0, 6.3, .7), 50), 'full': ((-13.5, 13.0, 1.2), (0, .6, .35), 40),
-    'belly': ((-2.0, 6.0, -7.5), (0, 0.4, 0), 35), 'top3': ((-9, 9, 11), (0, -.5, 0), 40), 'photo': ((-21, 9.6, .3), (0, 2.1, .25), 85), 'inta': ((-3.6, 9.0, .1), (-1.0, 4.6, -.1), 60)}
+    'belly': ((-2.0, 6.0, -7.5), (0, 0.4, 0), 35), 'top3': ((-9, 9, 11), (0, -.5, 0), 40), 'photo': ((-21, 9.6, .3), (0, 2.1, .25), 85), 'inta': ((-3.6, 9.0, .1), (-1.0, 4.6, -.1), 60),
+    'root': ((-4.6, -8.6, 2.4), (-1.9, -5.4, .3), 60), 'cocktop': ((0, 4.6, 4.2), (0, 6.2, .6), 50)}
 for w in what:
     t = time.time()
     if w in VIEWS:

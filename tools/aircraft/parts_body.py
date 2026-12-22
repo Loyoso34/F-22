@@ -9,6 +9,12 @@ from airframe import (U_section, U_body, L_body, L_fore_section, L_body_section,
 # material ids
 M_SKIN, M_EDGE, M_DUCT, M_DARK, M_NOZ, M_NOZIN, M_BAY, M_GLASS, M_FRAME, M_FAN, M_HOT = range(11)
 MAT_NAMES = ['skin', 'edge', 'duct', 'dark', 'nozzle', 'nozzle_in', 'bay', 'glass', 'frame', 'fan', 'hot']
+# texture chart ids travel with the material index: value = material + 100 * chart (see skin.py)
+CH_NONE, CH_UP, CH_LF, CH_LM, CH_WU, CH_WL, CH_FO, CH_FI, CH_SU, CH_SL, CH_BL, CH_NU, CH_NL, CH_CF = range(14)
+
+
+def ch(mat, chart):
+    return mat + 100 * chart
 
 
 # ------------------------------------------------------------------ clipping
@@ -111,7 +117,7 @@ def body_upper(n=34):
     for i, s in enumerate(S):
         c = resample(U_section(s, 300), n)
         P[i] = np.c_[np.full(n, s), c]
-    B.grid(P, M_SKIN, flip=False)
+    B.grid(P, ch(M_SKIN, CH_UP), flip=False)
     return B
 
 
@@ -122,12 +128,8 @@ def body_lower_fore(nl=7, na=8):
     for s in S:
         c = L_fore_section(s, nl, na)
         rows.append(np.c_[np.full(len(c), s), c])
-    B.grid(np.array(rows), M_SKIN, flip=True)
+    B.grid(np.array(rows), ch(M_SKIN, CH_LF), flip=True)
     return B
-
-
-def lip_point_lower(frac_side, frac_belly, k, k_corner):
-    pass
 
 
 def body_lower_main(nl=8, na=8):
@@ -175,7 +177,7 @@ def body_lower_main(nl=8, na=8):
     S = np.r_[S[S < S_NOZ - 0.05], S_NOZ]
     for s in S:
         rows.append(row(s))
-    B.grid(np.array(rows), M_SKIN, flip=True)
+    B.grid(np.array(rows), ch(M_SKIN, CH_LM), flip=True)
     B.lip_lower = lip
     B.k_corner, B.k_d = kc, kd
     return B
@@ -334,9 +336,9 @@ def strip(B, ys, fs0, fs1, nc, mat=M_SKIN, le=False, te=False, up=True, lo=True,
     S = a[:, None] + (b - a)[:, None] * t[None]
     Y = np.repeat(ys[:, None], nc, 1)
     if up:
-        B.grid(np.stack([S, Y, fn_up(S, Y)], -1), mat, flip=False)
+        B.grid(np.stack([S, Y, fn_up(S, Y)], -1), ch(mat, CH_WU), flip=False)
     if lo:
-        B.grid(np.stack([S, Y, fn_lo(S, Y)], -1), mat, flip=True)
+        B.grid(np.stack([S, Y, fn_lo(S, Y)], -1), ch(mat, CH_WL), flip=True)
     return S, Y
 
 
@@ -380,7 +382,6 @@ def wing_fixed():
     strip(B, yt, L2, L3, 5)
     # fixed trailing edge inboard of the flaperon, and the raked tip
     strip(B, np.linspace(2.20, 2.35, 3), L2, wing_te, 10)
-    strip(B, np.linspace(2.35, 2.53, 3), L2, lambda y: L2(y) - G * 0 , 2) if False else None
     strip(B, yt, L3, wing_te, 10)
     # coves
     cove(B, np.linspace(LEF_Y0, Y_TIP, 24), L1, -1)
@@ -417,7 +418,7 @@ def leading_edge_flap():
         zc, r = 0.5 * (zu + zl), 0.5 * (zu - zl)
         a = np.linspace(np.pi / 2, -np.pi / 2, 9)
         rows.append(np.stack([s + r * np.cos(a), np.full(9, y), zc + r * np.sin(a)], 1))
-    B.grid(np.array(rows), M_SKIN, flip=False)
+    B.grid(np.array(rows), ch(M_SKIN, CH_WU), flip=False)
     rib(B, ys[0], float(wing_le(ys[0])), float(L1(ys[0])), -1, mat=M_EDGE, le=True)
     rib(B, ys[-1], float(wing_le(ys[-1])), float(L1(ys[-1])), +1, mat=M_EDGE, le=True)
     y0, y1 = LEF_Y0, Y_TIP
@@ -436,7 +437,7 @@ def te_surface(y0, y1, line, n):
         zc, r = 0.5 * (zu + zl), 0.5 * (zu - zl)
         a = np.linspace(np.pi / 2, -np.pi / 2, 9)
         rows.append(np.stack([s - r * np.cos(a), np.full(9, y), zc + r * np.sin(a)], 1))
-    B.grid(np.array(rows), M_SKIN, flip=True)
+    B.grid(np.array(rows), ch(M_SKIN, CH_WU), flip=True)
     rib(B, ys[0], float(line(ys[0])), float(wing_te(ys[0])), -1, mat=M_EDGE)
     rib(B, ys[-1], float(line(ys[-1])), float(wing_te(ys[-1])), +1, mat=M_EDGE)
     te = wing_te(ys)
@@ -460,14 +461,14 @@ def fin_fixed():
                 le += h * 0.43; hi += -h * 0.0
             s = le + (hi - G - le) * cosspace(22, both=False)
             rows.append(A.fin_point(s, np.full(22, h), side))
-        B.grid(np.array(rows), M_SKIN, flip=side > 0)
+        B.grid(np.array(rows), ch(M_SKIN, CH_FO if side > 0 else CH_FI), flip=side > 0)
         # below the rudder
         rows = []
         for h in np.r_[np.linspace(-0.10, 0, 3), np.linspace(0, A.RUD_H0 - .008, 4)[1:]]:
             hh = max(h, 0)
             s = np.linspace(float(A.fin_hinge(hh)) - G, float(A.fin_te(hh)), 10)
             rows.append(A.fin_point(s, np.full(10, h), side))
-        B.grid(np.array(rows), M_SKIN, flip=side > 0)
+        B.grid(np.array(rows), ch(M_SKIN, CH_FO if side > 0 else CH_FI), flip=side > 0)
     # cove
     rows = []
     for h in np.linspace(A.RUD_H0 - .008, A.FIN_H, 16):
@@ -503,7 +504,7 @@ def rudder():
         for h in hs:
             s = np.linspace(float(A.fin_hinge(h)), float(A.fin_te(h)), 12)
             rows.append(A.fin_point(s, np.full(12, h), side))
-        B.grid(np.array(rows), M_SKIN, flip=side > 0)
+        B.grid(np.array(rows), ch(M_SKIN, CH_FO if side > 0 else CH_FI), flip=side > 0)
     rows = []
     for h in hs:
         s = float(A.fin_hinge(h)); t = float(A.fin_half_t(s, h))
@@ -512,7 +513,7 @@ def rudder():
         base[:, 0] -= t * np.cos(a)
         base += (t * np.sin(a))[:, None] * A.FIN_N
         rows.append(base)
-    B.grid(np.array(rows), M_SKIN, flip=False)
+    B.grid(np.array(rows), ch(M_SKIN, CH_FO), flip=False)
     for h, fl in ((hs[0], False), (hs[-1], True)):
         s = np.linspace(float(A.fin_hinge(h)), float(A.fin_te(h)), 12)
         off = (0.010 if fl else 0.0)
@@ -538,8 +539,8 @@ def stabilator():
         h = A.stab_half_t(s, np.full(nc, y))
         up.append(np.stack([s, np.full(nc, y), A.STAB_Z + h], 1))
         lo.append(np.stack([s, np.full(nc, y), A.STAB_Z - h], 1))
-    B.grid(np.array(up), M_SKIN, flip=False)
-    B.grid(np.array(lo), M_SKIN, flip=True)
+    B.grid(np.array(up), ch(M_SKIN, CH_SU), flip=False)
+    B.grid(np.array(lo), ch(M_SKIN, CH_SL), flip=True)
     for i, fc in ((0, False), (-1, True)):
         u, l = up[i], lo[i]
         mid = 0.5 * (u + l) + np.array([0, 0.010 if fc else -0.004, 0])
@@ -562,28 +563,53 @@ def boom():
         ru, rl = [], []
         for y in ys:
             s = S_NOZ + (float(end(y)) - S_NOZ) * v
-            zu = float(U_body(min(s, 18.1), y)) if s < 16.2 else None
-            t = smoothstep(S_NOZ, 16.5, s)
-            top_a = float(U_body(min(s, 16.6), y))
-            top_b = 0.470 - 0.030 * smoothstep(1.2, 1.95, y)
-            zu = float(lerp(top_a, top_b, t))
-            la = float(L_body(min(s, 15.70), y)) if s < 15.70 else float(L_body(15.70, y))
-            lb = 0.245 + 0.05 * smoothstep(1.2, 1.95, y)
-            zl = float(lerp(la, lb, smoothstep(S_NOZ, 16.6, s)))
-            # close to a thin edge at the aft end
-            w = smoothstep(0.55, 1.0, v)
-            zm = 0.415
-            zu = float(lerp(zu, zm + 0.006, w)); zl = float(lerp(zl, zm - 0.006, w ** 0.8))
+            zu, zl = boom_z(s, y, v)
             ru.append((s, y, zu)); rl.append((s, y, zl))
         up.append(ru); lo.append(rl)
     up, lo = np.array(up), np.array(lo)
-    B.grid(up, M_SKIN, flip=False)
-    B.grid(lo, M_SKIN, flip=True)
+    B.grid(up, ch(M_SKIN, CH_UP), flip=False)
+    B.grid(lo, ch(M_SKIN, CH_BL), flip=True)
     # inboard wall facing the nozzle, outboard edge, aft edge
     B.grid(np.stack([up[:, 0], lo[:, 0]], 1), M_SKIN, flip=False)
     B.grid(np.stack([up[:, -1], lo[:, -1]], 1), M_EDGE, flip=True)
     B.grid(np.stack([up[-1], lo[-1]], 0), M_EDGE, flip=False)
     return B
+
+
+def root_web():
+    """Closes the wing-root trailing edge between the wing junction and the tail boom."""
+    B = MeshBuf()
+    n = 7
+    up, lo = [], []
+    for u in np.linspace(0, 1, n):
+        y = lerp(Y_BOOM, Y_J, u)
+        s1 = TE0 - TE_TAN * y
+        ru, rl = [], []
+        for v in np.linspace(0, 1, n):
+            s = S_NOZ + (s1 - S_NOZ) * v
+            wu, wl = float(W_up(min(s, S_J1 - 1e-4), Y_J)), float(W_lo(min(s, S_J1 - 1e-4), Y_J))
+            bu, bl_ = boom_z(s, Y_BOOM)
+            t = smoothstep(0, 1, u)
+            ru.append((s, y, float(lerp(bu, wu, t)))); rl.append((s, y, float(lerp(bl_, wl, t))))
+        up.append(ru); lo.append(rl)
+    up, lo = np.array(up), np.array(lo)
+    B.grid(up, ch(M_SKIN, CH_UP)); B.grid(lo, ch(M_SKIN, CH_BL), flip=True)
+    B.grid(np.stack([up[:, -1], lo[:, -1]]), M_EDGE)
+    return B
+
+
+def boom_z(s, y, v=None):
+    """Upper and lower skin height of the tail boom."""
+    end = 17.46 + (y - 1.175) * (18.115 - 17.46) / (1.95 - 1.175)
+    if v is None:
+        v = (s - S_NOZ) / (end - S_NOZ)
+    t = smoothstep(S_NOZ, 16.5, s)
+    zu = float(lerp(float(U_body(min(s, 16.6), y)), 0.470 - 0.030 * smoothstep(1.2, 1.95, y), t))
+    la = float(L_body(min(s, 15.70), y))
+    lb = 0.245 + 0.05 * smoothstep(1.2, 1.95, y)
+    zl = float(lerp(la, lb, smoothstep(S_NOZ, 16.6, s)))
+    w = smoothstep(0.55, 1.0, v)
+    return float(lerp(zu, 0.421, w)), float(lerp(zl, 0.409, w ** 0.8))
 
 
 def beam():
@@ -639,7 +665,7 @@ def nozzle_flap(upper=True):
         out.append(np.stack([s, np.full(nx, y), zo], 1))
         inn.append(np.stack([s, np.full(nx, y), zi], 1))
     out, inn = np.array(out), np.array(inn)
-    B.grid(out, M_NOZ, flip=not upper)
+    B.grid(out, ch(M_NOZ, CH_NU if upper else CH_NL), flip=not upper)
     B.grid(inn, M_NOZIN, flip=upper)
     B.grid(np.stack([out[:, -1], inn[:, -1]]), M_NOZ, flip=upper)
     for i in (0, -1):
@@ -663,7 +689,14 @@ def nozzle_static():
             z1 = zh + sg * (crown + 0.004)
             e = v * v * (3 - 2 * v) * 0.35 + v * 0.65
             rows.append(np.stack([np.full(ny, s), ys, lerp(z0, z1, e)], 1))
-        B.grid(np.array(rows), M_NOZ, flip=not upper)
+        B.grid(np.array(rows), ch(M_NOZ, CH_NU if upper else CH_NL), flip=not upper)
+    # skirts closing the fairing down to the side walls
+    for y in (NOZ_Y0, NOZ_Y1):
+        S = np.linspace(S_NOZ, NOZ_HINGE_S + .02, 8)
+        v = (S - S_NOZ) / (NOZ_HINGE_S + .02 - S_NOZ)
+        e = v * v * (3 - 2 * v) * .35 + v * .65
+        zu = lerp(float(U_body(S_NOZ, y)), NOZ_ZU + .004, e); zl = lerp(float(L_body(S_NOZ, y)), NOZ_ZL - .004, e)
+        B.grid(np.stack([np.stack([S, np.full(8, y), zu], 1), np.stack([S, np.full(8, y), .5 * (zu + zl)], 1), np.stack([S, np.full(8, y), zl], 1)]), M_NOZ)
     # side walls (outer edges between flaps)
     for y, fl in ((NOZ_Y0, False), (NOZ_Y1, True)):
         S = np.linspace(NOZ_HINGE_S - 0.25, 16.46, 9)
