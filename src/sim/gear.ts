@@ -49,7 +49,7 @@ export class Wheel {
     const c = L.stat * 0.44;
     const av = Math.abs(v);
     const damp = (v < 0 ? 1.25 : 1) * c * (av < 1.4 ? av : 1.4 + (av - 1.4) * 0.42) * Math.sign(v);
-    const stop = Math.max(0, x - L.travel * 0.93) * L.stat * 90;
+    const stop = Math.max(0, x - L.travel * 0.93) * L.stat * 55;
     return Math.max(0, spring + damp + stop);
   }
 
@@ -104,6 +104,8 @@ export class Wheel {
   }
 }
 
+/** Leg position after a collapse: nose, left, right. */
+export const FOLDED = [0.35, 0.42, 0.42];
 /**
  * Landing gear sequencer. Doors open before the legs move and close after they are stowed.
  * Positions are 0 (stowed / closed) to 1 (down / open).
@@ -113,12 +115,14 @@ export class GearSequencer {
   leg = [1, 1, 1]; door = [1, 1, 1];            // nose, left, right
   private static LEG_T = [2.9, 3.5, 3.6]; private static DOOR_T = [0.95, 1.1, 1.1];
   moving = false;
-  set(down: boolean) { this.down = down; const v = down ? 1 : 0; this.leg.fill(v); this.door.fill(v); this.moving = false; }
+  /** a collapsed leg folds under the airframe and no longer follows the handle */ readonly broken = [false, false, false];
+  set(down: boolean) { this.down = down; this.broken.fill(false); const v = down ? 1 : 0; this.leg.fill(v); this.door.fill(v); this.moving = false; }
   step(dt: number, hyd: number) {
     this.moving = false;
     for (let i = 0; i < 3; i++) {
       const l0 = this.leg[i], d0 = this.door[i];
-      if (this.down) {
+      if (this.broken[i]) this.leg[i] = slew(l0, Math.min(l0, FOLDED[i]), 2.6, dt);
+      else if (this.down) {
         this.door[i] = slew(d0, 1, hyd / GearSequencer.DOOR_T[i], dt);
         if (this.door[i] > 0.94) this.leg[i] = slew(l0, 1, Math.max(hyd, 0.35) / GearSequencer.LEG_T[i], dt);
       } else {

@@ -33,7 +33,7 @@ export function capture(a: Aircraft, u: { pitch: number; roll: number; yaw: numb
     g.leg[0], g.leg[1], g.leg[2], g.door[0], g.door[1], g.door[2], w[0].x, w[1].x, w[2].x, w[0].angle, w[1].angle, w[2].angle, w[0].omega, w[1].omega, w[2].omega, w[0].slip, w[1].slip, w[2].slip, w[0].load, w[1].load, w[2].load, w[0].steer,
     a.sys.canopy, a.thr[0], a.thr[1], u.pitch, u.roll, u.yaw, u.airbrake, Math.max(u.brakeL, u.brakeR, sw.pbrake ? 1 : 0), u.gearDown ? 1 : 0,
     a.alpha, a.beta, a.mach, a.qbar, a.cas, a.tas, a.nz, a.ny, a.nx, a.agl, a.groundH, a.vs, a.groundSpeed, a.air.rho, a.air.T, a.air.p, a.air.a, a.buffet, a.CL, a.fuel, a.sys.hyd, a.sys.apu,
-    sw.nav_lt ? 1 : 0, sw.strobe ? 1 : 0, sw.form_lt ? 1 : 0, sw.ldg_lt ? 1 : 0, a.sys.main ? 1 : 0, a.sys.essential ? 1 : 0, (w[0].onGround ? 1 : 0) + (w[1].onGround ? 2 : 0) + (w[2].onGround ? 4 : 0), w[1].surf, a.crashed ? 1 : 0, a.windBody[0], a.windBody[2],
+    sw.nav_lt ? 1 : 0, sw.strobe ? 1 : 0, sw.form_lt ? 1 : 0, sw.ldg_lt ? 1 : 0, a.sys.main ? 1 : 0, a.sys.essential ? 1 : 0, (w[0].onGround ? 1 : 0) + (w[1].onGround ? 2 : 0) + (w[2].onGround ? 4 : 0), a.below, a.crashed ? 1 : 0, a.windBody[0], a.windBody[2],
   ];
   for (let i = 0; i < SNAP_N; i++) o[i] = v[i];
   return o;

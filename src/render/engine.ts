@@ -37,6 +37,7 @@ export class RenderEngine {
   scale = 1; width = 0; height = 0; outW = 0; outH = 0;
   /** hooks run each frame, in order, before the main pass */
   readonly prePasses: ((r: THREE.WebGPURenderer, dt: number) => void)[] = [];
+  /** hooks run after shadows, right before the main pass */ readonly beforeMain: ((r: THREE.WebGPURenderer) => void)[] = [];
   readonly onOrigin: ((o: V3) => void)[] = [];
   moonLight = 0; overcast = 0; groundAlbedo: RGB = [0.07, 0.09, 0.10];
   shadowTarget: THREE.Vector3 | null = null; worldShadows = true;
@@ -133,6 +134,7 @@ export class RenderEngine {
     this.scene.updateMatrixWorld();
     const e = this.camera.matrixWorld.elements;
     this.shadows.update(r, this.scene, { light: this.light.dir.value, cam: this.camera.position, fwd: _f.set(-e[8], -e[9], -e[10]), aircraft: this.shadowTarget, world: this.worldShadows, force: cut });
+    for (const f of this.beforeMain) f(r);
     r.setRenderTarget(this.main); r.clear(true, true, false);
     r.render(this.scene, this.camera);
     this.sunOnScreen(); this.post.render(r, dt, cut);

@@ -11,7 +11,7 @@ export interface Manifest {
   parts: Record<string, PartDef>; materials: string[]; groups: Record<string, { verts: number; lods: number[] }>;
   lights: Record<string, [number, number, number]>; eye: [number, number, number]; positionScale: number;
   cockpit: { displays: Record<string, DisplayDef>; controls: ControlDef[]; eye: number[]; srp: number[] };
-  nozzle: { hinge: number[]; exit: number[] };
+  nozzle: { hinge: number[]; exit: number[] }; gear: { ng_axle: number[]; mg_axle: number[]; ng_radius: number; mg_radius: number; ground: number };
 }
 
 /** Cockpit details that are not part of the flight snapshot. */

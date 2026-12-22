@@ -227,3 +227,15 @@ describe('fixed-step host', () => {
     expect(ac.V / KT).toBeGreaterThan(110);
   });
 });
+
+describe('landing gear strength', () => {
+  const drop = (sink: number, fuel: number) => {
+    const { ac, u, run } = rig({ alt: 300, mach: 0.24, fuel, gearDown: true, throttle: 0.3 }); run(2.5); u.gearDown = true; ac.pos[1] = 2.7; ac.vel[1] = -sink; ac.events.length = 0;
+    const seen: string[] = []; run(3, () => { for (const e of ac.events) seen.push(e.type); ac.events.length = 0; }); return { ac, run, u, seen };
+  };
+  it('absorbs the 3 m/s design sink rate at every fuel load', () => { for (const fuel of [0.2, 0.6, 1]) { const { ac, seen } = drop(3.05, fuel); expect(seen).toContain('touchdown'); expect(seen).not.toContain('collapse'); expect(ac.crashed).toBeNull(); expect(ac.pos[1]).toBeGreaterThan(1.7); } });
+  it('folds broken legs, slides on the belly and ends the flight at rest', () => {
+    const { ac, u, run, seen } = drop(5.8, 0.5); expect(seen).toContain('collapse'); expect(ac.gear.leg[1]).toBeLessThan(0.5); expect(seen).toContain('scrape');
+    u.thrL = u.thrR = 0; run(60); expect(ac.crashed).toBe('hardlanding'); expect(ac.pos[1]).toBeGreaterThan(0.6);
+  });
+});

@@ -26,6 +26,7 @@ export type SimEvent =
   | { type: 'touchdown'; wheel: number; sink: number; speed: number; surf: number }
   | { type: 'ablight'; engine: number }
   | { type: 'gear'; what: 'unlock' | 'downlock' | 'uplock' }
+  | { type: 'collapse'; wheel: number }
   | { type: 'crash'; reason: CrashReason; speed: number }
   | { type: 'scrape'; force: number };
 export type CrashReason = 'terrain' | 'water' | 'structure' | 'hardlanding';
@@ -58,7 +59,7 @@ export class Aircraft {
   readonly thr = [0, 0];                         // lever positions after pilot smoothing
   // ---- derived
   mass = 0; alpha = 0; beta = 0; V = 0; mach = 0; qbar = 0; cas = 0; tas = 0; nz = 1; ny = 0; nx = 0;
-  agl = 0; groundH = 0; vs = 0; theta = 0; phi = 0; psi = 0; gamma = 0; track = 0; groundSpeed = 0;
+  agl = 0; groundH = 0; /** surface class below the aircraft */ below = 1; vs = 0; theta = 0; phi = 0; psi = 0; gamma = 0; track = 0; groundSpeed = 0;
   buffet = 0; sep = 0; CL = 0; CD = 0; stress = 0; windBody: V3 = [0, 0, 0];
   readonly air: Air = isa(0);
   readonly events: SimEvent[] = [];
@@ -140,7 +141,7 @@ export class Aircraft {
 
     // ------------------------------------------------------------------ air data
     const g = world.ground(pos[0], pos[2], this.hit, pos[1]);
-    this.groundH = g.h; this.agl = pos[1] - g.h;
+    this.groundH = g.h; this.agl = pos[1] - g.h; this.below = g.surf;
     isa(pos[1], this.air, this.tempOffset);
     wind.step(dt, pos[1], this.agl, this.V, this.cloudiness);
     const rel = _a; rel[0] = vel[0] - wind.mean[0]; rel[1] = vel[1] - wind.mean[1]; rel[2] = vel[2] - wind.mean[2];
@@ -276,7 +277,7 @@ export class Aircraft {
         const depth = ((g.h + bump - py) * g.ny) / nu;
         if (depth > 0 && up[1] > 0.3) {
           if (g.surf === SURF.WATER) { this.crash('water'); return; }
-          const x = Math.min(depth, leg.travel * 1.05);
+          const x = Math.min(depth, leg.travel * 1.10);
           lp[1] += x;                                           // contact patch on the ground
           const vm = cross(_c, wm, lp);
           const vw = rotate(_c, q, vm); vw[0] += vel[0]; vw[1] += vel[1]; vw[2] += vel[2];
@@ -287,9 +288,9 @@ export class Aircraft {
             const N = w.strut(x, rate);
             if (!w.onGround && w.load === 0) {
               this.events.push({ type: 'touchdown', wheel: i, sink: Math.max(0, rate), speed: this.groundSpeed, surf: g.surf });
-              if (rate > 6.4) { if (rate > 9) { this.crash('hardlanding'); return; } w.failed = true; }
+              if (rate > 6.4) { if (rate > 9) { this.crash('hardlanding'); return; } this.collapse(i); }
             }
-            if (N > leg.stat * 4.6) w.failed = true;
+            if (N > leg.stat * 6.2) this.collapse(i);
             // wheel heading projected on the ground plane
             const cs = Math.cos(w.steer), sn = Math.sin(w.steer);
             const fd = rotate(_d, q, setv(_e, sn, 0, -cs));
@@ -326,7 +327,7 @@ export class Aircraft {
         const speed = Math.hypot(vw[0], vw[1], vw[2]);
         if (g.surf === SURF.WATER && speed > 6) { this.crash('water'); return; }
         const paved = g.surf === SURF.CONCRETE || g.surf === SURF.ASPHALT;
-        if (vn < -5.2 || depth > 0.9 || (!paved && speed > 62)) { this.crash('terrain'); return; }
+        if (vn < -5.2 || depth > 0.9 || (!paved && speed > 62)) { this.crash(paved && this.wheels[1].failed && this.wheels[2].failed ? 'hardlanding' : 'terrain'); return; }
         const N = Math.max(0, HULL_K * depth - HULL_C * vn);
         const tx = vw[0] - vn * g.nx, ty = vw[1] - vn * g.ny, tz = vw[2] - vn * g.nz, ts = Math.hypot(tx, ty, tz);
         const mu = (paved ? 0.34 : 0.55) * N / Math.max(0.6, ts);
@@ -335,11 +336,14 @@ export class Aircraft {
         if (ts > 3) scrape = Math.max(scrape, N);
       }
     }
+    // a wreck that has slid to a halt ends the flight
+    if (low && sp < 1.2 && this.agl < 1.9 && this.wheels.some((w) => w.failed)) { this.crash('hardlanding'); return; }
     this.scrapeT -= dt;
     if (scrape > 2000 && this.scrapeT <= 0) { this.scrapeT = 0.05; this.events.push({ type: 'scrape', force: scrape }); }
   }
   private structureNear(world: SimWorld) { return this.agl < 700 && (world.solid(this.pos[0], this.pos[1], this.pos[2]) || this.agl < 420); }
 
+  private collapse(i: number) { if (this.wheels[i].failed) return; this.wheels[i].failed = true; this.gear.broken[i] = true; this.events.push({ type: 'collapse', wheel: i }); }
   crash(reason: CrashReason) {
     this.crashed = reason;
     this.events.push({ type: 'crash', reason, speed: Math.hypot(...this.vel) });

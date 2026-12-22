@@ -135,7 +135,7 @@ export class Clouds {
     const t = select(c.lessThan(0), max(r1, r2), min(r1, r2)).toVar(), m = F.camPos.xz.add(dir.xz.mul(t)).add(this.off).toVar(), lod = t.mul(F.pixel).div(max(abs(b), 0.02)).toVar();
     // fibres drawn out along the wind in loose bundles, slightly curled
     const nz = this.e.noise, L = (s: number) => lod.mul(256 / s).max(1).log2(), w1 = texture(nz, m.div(98304)).level(L(98304)).rg.sub(0.5).toVar(), w2 = texture(nz, m.div(24576).add(0.3)).level(L(24576)).rg.sub(0.5);
-    const r = vec2(m.x.mul(0.94).add(m.y.mul(0.34)), m.y.mul(0.94).sub(m.x.mul(0.34))).add(w1.mul(7000)).add(w2.mul(vec2(1900, 900))).toVar();
+    const r = vec2(m.x.mul(0.94).add(m.y.mul(0.34)), m.y.mul(0.94).sub(m.x.mul(0.34))).add(w1.mul(vec2(5200, 3000))).add(w2.mul(vec2(900, 420))).toVar();
     const f1 = texture(nz, r.div(vec2(61000, 9000))).level(L(9000)).r, f2 = texture(nz, r.div(vec2(30000, 3300)).add(0.37)).level(L(3300)).g, f3 = texture(nz, r.div(vec2(9000, 1100)).add(0.11)).level(L(1100)).r, patch = smoothstep(-0.16, 0.20, w1.x.add(w1.y.mul(0.5)).add(this.cirrus.sub(0.5).mul(0.42)));
     const o = smoothstep(0.40, 0.92, f1.mul(0.5).add(f2.mul(0.36)).add(f3.mul(0.20))).mul(patch).mul(this.cirrus.mul(1.1).add(0.1)).mul(smoothstep(0, 0.08, this.cirrus)); return vec4(m.x, m.y, saturate(o).mul(smoothstep(330000, 120000, t)), t);
   }) as unknown as (d: N) => N;

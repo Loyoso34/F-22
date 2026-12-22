@@ -1,3 +1,4 @@
+import { FOLDED } from '../sim/gear';
 import { DEG, FT, KT, RAD, clamp, unrotate, wrap360, wrapPi } from '../core/math';
 import type { Q4, V3 } from '../core/math';
 import { CH } from '../sim/snapshot';
@@ -77,6 +78,7 @@ export class FlightData {
     if (g('cas') > 415 || this.mach > 2.28) add('vne', 'OVERSPEED', 'W');
     if (!wow && !down && this.ralt < 900 && this.ias < 185 && this.vs < -250) add('gear', 'GEAR', 'W');
     if (down && this.ias > 262 && !wow) add('gearspd', 'GEAR SPEED', 'C');
+    if ([g('legN'), g('legL'), g('legR')].some((l, i) => Math.abs(l - FOLDED[i]) < 5e-4) && down) add('gearfail', 'GEAR FAIL', 'W');
     if (g('hyd') < 0.55) add('hyd', 'HYD PRESS', 'C');
     if (g('main') < 0.5) add('elec', 'MAIN GEN', 'C');
     if (g('n2L') < 0.5) add('engl', g('n2L') > 0.05 ? 'ENG L IDLE LO' : 'ENG L OFF', wow ? 'A' : 'W'); if (g('n2R') < 0.5) add('engr', g('n2R') > 0.05 ? 'ENG R IDLE LO' : 'ENG R OFF', wow ? 'A' : 'W');

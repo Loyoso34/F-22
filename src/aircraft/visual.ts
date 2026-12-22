@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, abs, attribute, cameraProjectionMatrix, clamp, dFdx, dFdy, dot, exp, float, fwidth, int, length, max, min, mix, modelViewMatrix, normalize, normalGeometry, positionGeometry, pow, saturate, screenUV, select, sin, smoothstep, step, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, If, abs, atan, attribute, cameraProjectionMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, length, max, min, mix, modelViewMatrix, normalize, normalGeometry, positionGeometry, pow, saturate, screenUV, select, sin, smoothstep, step, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { AssetLoader } from '../core/assets';
 import { readGlb } from '../core/assets';
@@ -10,6 +10,7 @@ import { LAYER } from '../render/shadows';
 import type { Atmosphere } from '../render/atmosphere/sky';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
+import { depthMode, mirrored } from '../render/space';
 import { KIND, SURFACES } from './materials';
 import { PartRig } from './parts';
 import type { CockpitPose, Manifest } from './parts';
@@ -52,6 +53,7 @@ export class AircraftVisual {
   private lod = 0;
   showPilotHead = true; showCockpit = true;
   readonly glassMaterial: THREE.NodeMaterial;
+  /** rain on the canopy: amount, distance streamed aft (m), streak length 0..1, seconds */ readonly drops = uniform(new THREE.Vector4(0, 0, 0, 0));
 
   constructor(readonly assets: AircraftAssets, readonly ctx: AircraftContext) {
     this.man = assets.man; this.rig = new PartRig(this.man);
@@ -87,8 +89,10 @@ export class AircraftVisual {
     const r0 = this.rows.element(at), r1 = this.rows.element(at.add(1)), r2 = this.rows.element(at.add(2));
     const p = vec4(positionGeometry.xyz.mul(this.man.positionScale), 1), lp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
     const nn = normalGeometry.xyz, ln = vec3(dot(r0.xyz, nn), dot(r1.xyz, nn), dot(r2.xyz, nn));
+    // in the water mirror depth follows the same rule as everything else there, see toClip
+    const c = cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(lp, 1))), h = this.rot.mul(lp).y.add(this.altitude).mul(0.5);
     return {
-      clip: cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(lp, 1))),
+      clip: vec4(c.xy, select(mirrored.greaterThan(0.5), depthMode.reversed ? c.w.sub(h) : h.mul(2).sub(c.w), c.z), c.w),
       local: varying(lp, 'vLocal'), normal: varying(ln, 'vLn'), raw: varying(p.xyz, 'vRaw'),
       mat: varying(float(ids.y), 'vMat').setInterpolation('flat'), pid: varying(float(ids.x), 'vPid').setInterpolation('flat'), ao: varying(float(ids.z).div(255), 'vAo'),
       uv: varying(uv(), 'vUv'), uv1: varying(attribute('uv1', 'vec2'), 'vUv1'),
@@ -229,7 +233,16 @@ export class AircraftVisual {
       const cCan = mix(inner, outer, front), tCan = mix(vec3(0.965, 0.955, 0.93), vec3(0.80, 0.76, 0.68), front).mul(F.oneMinus());
       const cHud = light.env(R, float(0.03)).mul(F.mul(0.20)).mul(vec3(0.6, 1, 0.7)), tHud = vec3(0.93);
       const cR = light.skyDiffuse(n).mul(0.02);
-      const c = mix(mix(cCan, cHud, isHud), cR, rim), t = mix(mix(tCan, tHud, isHud), vec3(0), rim);
+      const c = mix(mix(cCan, cHud, isHud), cR, rim).toVar(), t = mix(mix(tCan, tHud, isHud), vec3(0), rim).toVar();
+      If(this.drops.x.greaterThan(0.02).and(isHud.add(rim).add(front).lessThan(0.5)), () => {
+        const D = this.drops, aft = this.rot.mul(vec3(0, 0, 1)), lat = normalize(cross(n, aft)), arc = atan(v.raw.x, v.raw.y.sub(0.72)).mul(0.6).toVar(), look = s.V.negate();
+        for (const [cw, cl, sp, sd] of [[0.017, 0.020, 1, 0], [0.034, 0.040, 0.7, 0.37]]) {
+          // each cell of the canopy holds at most one bead with its own size, place and lifetime; a bead shows the scene upside down
+          const p = vec2(arc.div(cw), v.raw.z.sub(D.y.mul(sp)).div(mix(float(cl), float(cl * 5), D.z))).add(sd * 31).toVar(), id = floor(p), f = fract(p).sub(0.5), h = texture(noise, id.add(0.5).div(256)).level(0).a.toVar(), h2 = fract(h.mul(91.7)), h3 = fract(h.mul(57.3)), ph = fract(h2.mul(7).add(D.w.mul(mix(float(0.10), float(0.42), h3))));
+          const r = mix(float(0.12), float(0.40), h3.mul(h3)).mul(D.z.mul(-0.42).add(1)).mul(smoothstep(0, 0.10, ph)).mul(smoothstep(1, 0.75, ph)).mul(step(D.x.mul(0.62).oneMinus(), h)), q2 = f.sub(vec2(h2, h3).sub(0.5).mul(0.30)).div(max(r, 0.001)).toVar(), m = smoothstep(1, 0.72, length(q2)).toVar();
+          const dir = normalize(look.mul(0.55).sub(lat.mul(q2.x).add(aft.mul(q2.y.mul(mix(float(1), float(0.35), D.z)))).mul(1.15))), bead = light.env(dir, float(0.02)).mul(q2.dot(q2).mul(0.45).oneMinus().max(0.2)); const o = m.mul(D.z.mul(-0.27).add(0.82)); c.assign(mix(c, bead, o)); t.mulAssign(o.oneMinus());
+        }
+      });
       return vec4(this.ctx.atm.aerial(c, s.dist, screenUV), t.g);
     })();
   }
@@ -248,6 +261,9 @@ export class AircraftVisual {
     this.rel.value.copy(pos).sub(cam);
     this.rot.value.setFromMatrix4(this.root.matrix);
   }
+  private ghost: THREE.Mesh | null = null;
+  /** Show the aircraft in the water mirror: only worth drawing when it flies low over the surface. */
+  reflect(on: boolean) { if (!this.ghost) { const L = this.lods.get('air')!, m = L[Math.min(2, L.length - 1)]; this.ghost = new THREE.Mesh(m.geometry, m.material); this.ghost.layers.set(LAYER.MIRROR); this.ghost.frustumCulled = false; this.ghost.matrixAutoUpdate = false; this.ghost.name = 'reflection'; this.root.add(this.ghost); } this.ghost.visible = on; }
   /** Choose levels of detail from the projected size, with hysteresis. `px` is pixels per metre at the aircraft. */
   selectLod(px: number, interior: boolean) {
     const T = [62, 17, 5]; let l = 0; while (l < 3 && px < T[l] * (this.lod > l ? 1.12 : 1)) l++;
