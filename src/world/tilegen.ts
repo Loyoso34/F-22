@@ -11,7 +11,7 @@ export interface Painter { paint(x0: number, z0: number, cell: number, n: number
 const C = (r: number, g: number, b: number) => [r, g, b] as const;
 /** Linear albedos. */
 export const ALB = {
-  lush: C(0.052, 0.082, 0.026), lawn: C(0.066, 0.108, 0.030), dryGrass: C(0.205, 0.165, 0.092), scrub: C(0.112, 0.108, 0.058), forest: C(0.020, 0.036, 0.013), soil: C(0.155, 0.108, 0.068), desert: C(0.375, 0.272, 0.180),
+  lush: C(0.066, 0.086, 0.036), lawn: C(0.070, 0.102, 0.037), dryGrass: C(0.205, 0.165, 0.092), scrub: C(0.112, 0.108, 0.058), forest: C(0.020, 0.036, 0.013), soil: C(0.155, 0.108, 0.068), desert: C(0.375, 0.272, 0.180),
   redSoil: C(0.335, 0.172, 0.096), playa: C(0.585, 0.530, 0.445), rock: C(0.190, 0.172, 0.150), rockDark: C(0.105, 0.098, 0.090), redRock: C(0.300, 0.138, 0.076), creamRock: C(0.470, 0.352, 0.248), snow: C(0.80, 0.82, 0.85),
   sand: C(0.560, 0.492, 0.385), wetSand: C(0.250, 0.208, 0.155), marsh: C(0.060, 0.064, 0.028), mud: C(0.075, 0.062, 0.043), alpine: C(0.118, 0.112, 0.062),
 };

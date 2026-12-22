@@ -8,7 +8,7 @@ const LUMA = vec3(0.2126, 0.7152, 0.0722);
 /** HDR resolve chain: exposure metering, bloom, lens and heat effects, tone mapping, reconstruction. */
 export class Post {
   readonly bloomStrength = uniform(0.045); readonly vignette = uniform(0.16);
-  readonly key = uniform(0.17); readonly exposureBias = uniform(1); private readonly adapt = uniform(1); private readonly limits = uniform(new THREE.Vector2(0.3, 5));
+  readonly key = uniform(0.235); readonly exposureBias = uniform(1); private readonly adapt = uniform(1); private readonly limits = uniform(new THREE.Vector2(0.3, 5));
   /** pilot effects: grey-out and tunnel vision under load, red-out under negative load */
   readonly blackout = uniform(0); readonly redout = uniform(0);
   readonly fade = uniform(1); readonly saturation = uniform(1.04);
@@ -32,6 +32,8 @@ export class Post {
     for (let i = 0; i < 6; i++) { this.levels.push(makeTarget(4, 4, { name: 'bd' + i })); this.ups.push(makeTarget(4, 4, { name: 'bu' + i })); }
     this.build();
   }
+  /** Night settings: a darker target and less automatic gain, so night stays night. */
+  setDark(k: number) { this.key.value = 0.235 + (0.10 - 0.235) * k; (this.limits.value as THREE.Vector2).set(0.3, 5 + (1.7 - 5) * k); }
   /** Current exposure multiplier, for materials that must hold a constant screen brightness. */
   get exposure(): N { return this.expCur.sample(vec2(0.5)).level(0).r; }
 
@@ -100,7 +102,7 @@ export class Post {
       const tun = smoothstep(float(1.05).sub(this.blackout.mul(1.25)), float(1.35).sub(this.blackout.mul(0.95)), length(p.mul(vec2(1.7, 2.0))));
       c.assign(mix(c, vec3(dot(c, LUMA)), saturate(this.blackout.mul(1.6)))); c.mulAssign(tun.mul(saturate(this.blackout.mul(3))).oneMinus()); c.mulAssign(saturate(this.blackout.sub(0.8).mul(5)).oneMinus());
       c.assign(mix(c, c.mul(vec3(1.5, 0.35, 0.3)), this.redout));
-      const t = aces(c.mul(1.15)).mul(this.fade);
+      const t = aces(c.mul(1.55)).mul(this.fade);
       const s = select(t.lessThanEqual(vec3(0.0031308)), t.mul(12.92), pow(max(t, vec3(1e-6)), vec3(1 / 2.4)).mul(1.055).sub(0.055));
       return vec4(s.add(n.sub(0.5).div(255)), 1);
     })(), 'composite');

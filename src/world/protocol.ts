@@ -5,7 +5,8 @@ export interface TileJob { kind: 'tile'; id: number; x0: number; z0: number; siz
 /** Terrain shadow heights around a point for a light direction (two nested maps). */
 export interface ShadeJob { kind: 'shade'; id: number; cx: number; cz: number; dx: number; dz: number; tan: number; sizes: [number, number]; }
 export interface DetailJob { kind: 'detail'; id: number; }
-export type Job = TileJob | ShadeJob | DetailJob | ExtraJob;
+export interface FieldJob { kind: 'field'; id: number; field: string; }
+export type Job = TileJob | ShadeJob | DetailJob | FieldJob | ExtraJob;
 /** Jobs contributed by other modules (city chunks, vegetation, clouds). */
 export interface ExtraJob { kind: 'chunk' | 'cloud' | 'trees'; id: number; [k: string]: unknown; }
 export interface InitMsg { kind: 'init'; files: Record<string, Uint8Array>; }

@@ -5,6 +5,7 @@ import { Atmosphere } from './atmosphere/sky';
 import { FrameUniforms, Lighting } from './lighting';
 import { Shadows } from './shadows';
 import { Post } from './post/post';
+import { depthMode } from './space';
 import { makeNoiseTexture } from './noise';
 import { clamp, smooth } from '../core/math';
 import type { V3 } from '../core/math';
@@ -14,7 +15,9 @@ export interface EngineOptions { shadowAir: number; shadowWorld: number; samples
 /** Sun strength at the top of the atmosphere, in the renderer's radiometric scale. */
 export const SUN_E = 20;
 /** Full-moon irradiance relative to the sun; brightened from the physical 1/400000 so nights stay flyable. */
-const MOON_K = 1 / 26000;
+const MOON_K = 1 / 9000;
+/** Night pre-exposure ceiling: street lights and lit windows set the exposure of a city night, not the unlit ground. */
+const PRE_MAX = 170;
 
 /** Owns the renderer, frame-wide resources and the order of GPU work. */
 export class RenderEngine {
@@ -48,7 +51,8 @@ export class RenderEngine {
 
   static async create(canvas: HTMLCanvasElement, o: EngineOptions): Promise<RenderEngine> {
     const { renderer, info } = await createRenderer(canvas, o.force);
-    const frame = new FrameUniforms(), atm = new Atmosphere({ mie: 4, fog: 0, fogH: 0.12 }), light = new Lighting(atm, frame);
+    depthMode.reversed = info.reversed;
+    const frame = new FrameUniforms(), atm = new Atmosphere({ mie: 7, fog: 0, fogH: 0.12 }), light = new Lighting(atm, frame);
     const e = new RenderEngine(renderer, info, atm, light, new Shadows(info.reversed, { air: o.shadowAir, world: o.shadowWorld }), o, frame);
     e.depth = new THREE.DepthTexture(4, 4, THREE.FloatType);
     e.main = makeTarget(4, 4, { samples: o.samples, depth: e.depth, name: 'main' });
@@ -91,8 +95,8 @@ export class RenderEngine {
     const day = Math.max(T[1] * Math.max(0, sun.y + 0.05), 0.5 * Math.exp(Math.min(0, (sun.y - 0.02) * 26)) * 0.35);
     const mk = this.moonLight * smooth(-0.05, 0.12, moon.y);
     const level = SUN_E * (day * 0.10 * (1 - 0.72 * this.overcast) + mk * MOON_K * 0.16 * (1 - 0.6 * this.overcast) + 1.1e-6);
-    const pre = clamp(0.19 / level, 0.02, 2600);
-    frame.pre.value = pre; frame.night.value = 1 - smooth(-0.12, 0.03, sun.y);
+    const pre = clamp(0.19 / level, 0.02, PRE_MAX);
+    frame.pre.value = pre; frame.night.value = 1 - smooth(-0.12, 0.03, sun.y); this.post.setDark(1 - smooth(-0.20, -0.02, sun.y));
     this.sunE.setRGB(1, 0.985, 0.955).multiplyScalar(SUN_E * pre); this.moonE.setRGB(0.78, 0.88, 1.0).multiplyScalar(SUN_E * pre * MOON_K * this.moonLight);
     if (sun.y < -0.32) this.sunE.setScalar(0);
     atm.sunDir.value.copy(sun); atm.moonDir.value.copy(moon); atm.sunE.value.copy(this.sunE); atm.moonE.value.copy(this.moonE);

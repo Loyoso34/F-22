@@ -1,0 +1,125 @@
+import * as THREE from 'three/webgpu';
+import { DEG } from '../core/math';
+import { AIRFIELDS } from '../world/design';
+import type { Airfield, Runway } from '../world/design';
+import type { SurfaceDeps } from '../world/terrain';
+import { groundLight } from '../world/terrain';
+import { Discard, Fn, If, abs, attribute, exp, float, floor, fwidth, length, max, mix, modelWorldMatrix, normalize, saturate, screenUV, select, smoothstep, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import type { N } from '../render/tsl';
+import { dataTexture, rawMaterial } from '../render/gpu';
+import { makeCurve, toClipNear } from '../render/space';
+import { LAYER } from '../render/shadows';
+import { NIT, bandAA, hash21, stripe } from '../city/material';
+import { GH, GLYPHS, GPAD, GW, makeDigits } from './digits';
+
+export const SDF_CELL = 4, SDF_RANGE = 16;
+export interface FieldFrame { id: string; x0: number; z0: number; nx: number; nz: number; elev: number; }
+export function fieldFrame(a: Airfield): FieldFrame {
+  const xs = a.ground.map((p) => p[0] * 1000), zs = a.ground.map((p) => p[1] * 1000), x0 = Math.min(...xs) - 60, z0 = Math.min(...zs) - 60;
+  return { id: a.id, x0, z0, nx: Math.ceil((Math.max(...xs) + 60 - x0) / SDF_CELL), nz: Math.ceil((Math.max(...zs) + 60 - z0) / SDF_CELL), elev: a.elev };
+}
+/** Signed distance to paved ground (r) and to concrete (g), positive inside, clamped to +-16 m. */
+export function fieldSdf(a: Airfield): Uint8Array {
+  const f = fieldFrame(a), { nx, nz } = f, D = new Float32Array(nx * nz).fill(-99), C = new Float32Array(nx * nz).fill(-99), o = new Uint8Array(nx * nz * 2);
+  const strip = (T: Float32Array, ax: number, az: number, bx: number, bz: number, hw: number, ext: number, fillet: boolean) => {
+    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l, hl = l / 2 + ext, cx = (ax + bx) / 2, cz = (az + bz) / 2, r = Math.hypot(hl, hw) + 40;
+    each(cx - r, cz - r, cx + r, cz + r, (k, x, z) => { const px = x - cx, pz = z - cz, u = Math.abs(px * ux + pz * uz) - hl, w = Math.abs(-px * uz + pz * ux) - hw, d = -(Math.hypot(Math.max(u, 0), Math.max(w, 0)) + Math.min(Math.max(u, w), 0)); T[k] = fillet ? smax(T[k], d, 22) : Math.max(T[k], d); });
+  };
+  const each = (x0: number, z0: number, x1: number, z1: number, fn: (k: number, x: number, z: number) => void) => { for (let j = Math.max(0, Math.floor((z0 - f.z0) / SDF_CELL)); j <= Math.min(nz - 1, Math.ceil((z1 - f.z0) / SDF_CELL)); j++) for (let i = Math.max(0, Math.floor((x0 - f.x0) / SDF_CELL)); i <= Math.min(nx - 1, Math.ceil((x1 - f.x0) / SDF_CELL)); i++) fn(j * nx + i, f.x0 + (i + 0.5) * SDF_CELL, f.z0 + (j + 0.5) * SDF_CELL); };
+  for (const r of a.runways) { const t = r.hdg * DEG, s = (Math.sin(t) * r.len) / 2, c = (-Math.cos(t) * r.len) / 2; strip(D, r.x * 1000 - s, r.z * 1000 - c, r.x * 1000 + s, r.z * 1000 + c, r.wid / 2 + 8, 62, false); }
+  // taxiways join with rounded fillets, like real ones built for long wheelbases
+  for (const t of a.taxiways) for (let i = 1; i < t.pts.length; i++) strip(D, t.pts[i - 1][0] * 1000, t.pts[i - 1][1] * 1000, t.pts[i][0] * 1000, t.pts[i][1] * 1000, t.w / 2 + 3, t.w / 2, true);
+  for (const p of a.aprons) {
+    const pts = p.pts.map((q) => [q[0] * 1000, q[1] * 1000]), xs = pts.map((q) => q[0]), zs = pts.map((q) => q[1]);
+    each(Math.min(...xs) - 30, Math.min(...zs) - 30, Math.max(...xs) + 30, Math.max(...zs) + 30, (k, x, z) => { const d = polySd(pts, x, z); D[k] = smax(D[k], d, 14); if (p.kind === 'concrete') C[k] = Math.max(C[k], d); });
+  }
+  const q = (d: number) => Math.max(0, Math.min(255, Math.round(127.5 + (d / SDF_RANGE) * 127.5))); for (let i = 0; i < nx * nz; i++) { o[i * 2] = q(D[i]); o[i * 2 + 1] = q(C[i]); } return o;
+}
+const smax = (a: number, b: number, k: number) => { const h = Math.max(k - Math.abs(a - b), 0) / k; return Math.max(a, b) + (h * h * k) / 4; };
+function polySd(p: number[][], x: number, z: number) { let d = 1e18, w = false; for (let i = 0, n = p.length; i < n; i++) { const a = p[i], b = p[(i + 1) % n], ex = b[0] - a[0], ez = b[1] - a[1], px = x - a[0], pz = z - a[1], t = Math.max(0, Math.min(1, (px * ex + pz * ez) / (ex * ex + ez * ez))), qx = px - ex * t, qz = pz - ez * t; d = Math.min(d, qx * qx + qz * qz); if ((a[1] > z) !== (b[1] > z) && x < (ex * (z - a[1])) / ez + a[0]) w = !w; } return w ? Math.sqrt(d) : -Math.sqrt(d); }
+
+let digits: THREE.DataTexture | null = null;
+const FT = 0.3048;
+/** Everything paved on one airfield: runways with complete markings and wear, taxiways and aprons. One draw. */
+export class AirfieldSurface {
+  readonly mesh: THREE.Mesh; readonly frame: FieldFrame; private readonly lights = uniform(0);
+  /** runway centres relative to the floating origin; created up front because shaders are built lazily */
+  private readonly centers: [N, Runway][];
+  constructor(readonly d: SurfaceDeps, readonly field: Airfield, sdf: Uint8Array, glow: Uint8Array) {
+    this.centers = field.runways.map((r) => [uniform(new THREE.Vector2()), r]);
+    digits ??= dataTexture(makeDigits(), GW * GLYPHS.length, GH, THREE.RedFormat, THREE.UnsignedByteType, { mip: true, aniso: 8 });
+    const f = (this.frame = fieldFrame(field)), tex = dataTexture(sdf, f.nx, f.nz, THREE.RGFormat, THREE.UnsignedByteType, { aniso: 8 }); (tex as THREE.Texture).unpackAlignment = 1;
+    const gw = Math.ceil((f.nx * SDF_CELL) / 16), gt = dataTexture(glow, gw, glow.length / gw, THREE.RedFormat, THREE.UnsignedByteType, {}); (gt as THREE.Texture).unpackAlignment = 1;
+    const g = new THREE.PlaneGeometry(1, 1, 48, 48); g.rotateX(-Math.PI / 2); g.translate(0.5, 0, 0.5); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0, 0.5), 1);
+    this.mesh = new THREE.Mesh(g, this.material(tex, gt)); this.mesh.scale.set(f.nx * SDF_CELL, 1, f.nz * SDF_CELL); this.mesh.layers.set(LAYER.MAIN); this.mesh.renderOrder = 5; this.mesh.name = 'airfield ' + field.id;
+  }
+  place(o: readonly number[]) { this.mesh.position.set(this.frame.x0 - o[0], this.frame.elev, this.frame.z0 - o[2]); }
+  set lightsOn(v: number) { this.lights.value = v; }
+
+  /** One runway in its own frame: a along (metres from the centre), b across. Returns [inside weight] and writes albedo and wear. */
+  private runway(r: Runway, P: N, alb: N, rough: N, pave: N, noise: THREE.Texture, glow: N) {
+    const t = r.hdg * DEG, ux = Math.sin(t), uz = -Math.cos(t), hl = r.len / 2, hw = r.wid / 2, c = this.centers.find((q) => q[1] === r)![0];
+    const q = P.xz.sub(c).toVar(), a = q.x.mul(ux).add(q.y.mul(uz)).toVar(), b = q.x.mul(-uz).add(q.y.mul(ux)).toVar(), fa = fwidth(a).add(1e-4).toVar(), fb = fwidth(b).add(1e-4).toVar();
+    If(abs(a).lessThan(hl + 62).and(abs(b).lessThan(hw + 8.5)), () => {
+      const end = step(0, a), s = float(hl).sub(abs(a)).toVar(), x = b.mul(end.mul(2).sub(1)).toVar();      // s from the nearest threshold, x to the right as seen while landing there
+      const X = abs(x).toVar(), g1 = texture(noise, vec2(a, b).mul(1 / 47)).toVar(), g2 = texture(noise, vec2(a, b).mul(1 / 5.1)).toVar(), conc = r.surface === 'concrete';
+      const base = conc ? vec3(0.262, 0.252, 0.232) : vec3(0.098, 0.099, 0.099), body = saturate(float(hw + 0.6).sub(X).div(fb).add(0.5)).mul(saturate(s.add(0.5).div(fa).add(0.5))).toVar();
+      const surf = base.mul(g1.r.sub(0.5).mul(0.45).add(g2.g.sub(0.5).mul(0.30)).add(1)).toVar();
+      if (conc) {
+        const jl = stripe(b.div(7.62).add(0.5), float(0.006), fb.div(7.62)), jt = stripe(a.div(6.1), float(0.006), fa.div(6.1)); surf.mulAssign(max(jl, jt).mul(-0.55).add(1)); surf.mulAssign(hash21(vec2(floor(a.div(6.1)), floor(b.div(7.62).add(0.5)))).sub(0.5).mul(0.13).add(1));
+      } else surf.mulAssign(stripe(b.div(7.6).add(0.5), float(0.008), fb.div(7.6)).mul(-0.35).add(1).mul(hash21(vec2(floor(b.div(7.6).add(0.5)), floor(a.div(700)))).sub(0.5).mul(0.14).add(1)));
+      // sealed cracks wander across the lanes
+      const crack = smoothstep(0.007, 0.0015, abs(texture(noise, vec2(a, b).mul(1 / 83)).g.sub(0.5))).mul(smoothstep(0.50, 0.66, g1.g)).mul(smoothstep(0.6, 0.05, fb)); surf.mulAssign(crack.mul(-0.42).add(1));
+      // --- paint
+      const box = (x0: number, x1: number, s0: number, s1: number) => bandAA(X, float(x0), float(x1), fb).mul(bandAA(s, float(s0), float(s1), fa)), n = r.wid > 50 ? 16 : 12, sw = 5.75 * FT, half = (n / 2) * 2 * sw;
+      const keys = stripe(X.div(2 * sw).sub(0.0), float(0.5), fb.div(2 * sw)).mul(bandAA(s, float(6.1), float(6.1 + 45.7), fa)).mul(step(X, half + 0.5)).toVar();
+      const glyph = (ch: string, cx: number, s0: number) => { const gx = x.sub(cx).div(FT).add(10 + GPAD), gy = s.sub(s0).div(FT).add(10), k = GLYPHS.indexOf(ch), ins = step(0.5, gx).mul(step(gx, GW - 0.5)).mul(step(0.5, gy)).mul(step(gy, GH - 0.5)); return saturate(texture(digits!, vec2(gx.clamp(0.5, GW - 0.5).add(k * GW).div(GW * GLYPHS.length), gy.div(GH).oneMinus())).level(smoothstep(0.3, 3, fa).mul(2)).r.sub(0.5).mul(16 / 2).div(max(fa.mul(fb).sqrt().div(FT), 1)).add(0.5)).mul(ins); };
+      const num = (name: string) => { const L = name.length > 2 ? name[2] : '', s1 = 6.1 + 45.7 + 12.2 + (L ? 18.3 + 6.1 : 0); let m: N = max(glyph(name[0], -4.6, s1), glyph(name[1], 4.6, s1)); if (L) m = max(m, glyph(L, 0, 6.1 + 45.7 + 12.2)); return m; };
+      const paint = max(keys, select(end.greaterThan(0.5), num(r.names[1]), num(r.names[0]))).toVar(), cl0 = r.names[0].length > 2 ? 112 : 94;
+      paint.assign(max(paint, bandAA(X, float(-1), float(0.455), fb).mul(stripe(s.sub(cl0).div(61), float(0.6), fa.div(61))).mul(step(cl0, s))));
+      paint.assign(max(paint, box(11, 20.1, 311, 356.7)));
+      for (const [at, k] of [[152.4, 3], [457.2, 2], [609.6, 2], [762, 1], [914.4, 1]]) paint.assign(max(paint, stripe(X.sub(11).div(3.35), float(0.546), fb.div(3.35)).mul(step(10.9, X)).mul(step(X, 11 + k * 3.35)).mul(bandAA(s, float(at), float(at + 22.9), fa))));
+      paint.assign(max(paint, box(hw - 1.4, hw - 0.49, 0, hl)));
+      const wear = smoothstep(0.30, 0.62, g2.r.mul(0.6).add(g1.g.mul(0.5))).mul(0.55).add(0.42).toVar();
+      surf.assign(mix(surf, vec3(0.60, 0.60, 0.575), paint.mul(wear)));
+      // --- rubber laid down by thousands of touchdowns: two main-gear lanes, long streaks
+      const tdz = exp(s.sub(430).div(250).pow(2).negate()).add(exp(s.sub(760).div(420).pow(2).negate()).mul(0.35)), lane = exp(X.sub(4.6).div(2.3).pow(2).negate()).add(exp(x.div(1.3).pow(2).negate()).mul(0.40)), streak = texture(noise, vec2(b.div(4.3), a.div(620))).r.mul(0.9).add(texture(noise, vec2(b.div(1.7), a.div(210)).add(0.37)).g.mul(0.7)).sub(0.35);
+      const rub = saturate(tdz.mul(lane).mul(streak).mul(1.45)).mul(0.86).toVar(); surf.assign(mix(surf, vec3(0.030, 0.029, 0.028), rub));
+      surf.mulAssign(exp(X.sub(2.6).div(3.4).pow(2).negate()).mul(-0.10).add(1));
+      // --- blast pad with yellow chevrons beyond the threshold, dark shoulders beside the edge line
+      const pad = vec3(0.085, 0.086, 0.086).mul(g1.r.mul(0.6).add(0.7)).toVar(), chev = stripe(s.add(X).div(15.2), float(0.06), fa.add(fb).div(15.2)).mul(step(s, -1)).mul(step(X, hw - 1)); pad.assign(mix(pad, vec3(0.50, 0.30, 0.035), chev.mul(wear)));
+      const bar = bandAA(s, float(0), float(1.2), fa).mul(step(X, hw)); surf.assign(mix(surf, vec3(0.6), bar.mul(wear)));
+      alb.assign(mix(pad, surf, body)); rough.assign(mix(float(0.86), float(0.62), max(rub, paint.mul(0.4)))); pave.assign(1);
+      // --- pools of light from the edge fixtures
+      const la = a.sub(floor(a.div(60).add(0.5)).mul(60)), lb = X.sub(hw + 1.6), r2 = la.mul(la).add(lb.mul(lb)); glow.addAssign(vec3(1, 0.86, 0.62).mul(float(26).div(r2.mul(0.9).add(3)).mul(0.055)).mul(step(-0.5, s)));
+    });
+  }
+  setOrigin(o: readonly number[]) { this.place(o); for (const [u, r] of this.centers) u.value.set(r.x * 1000 - o[0], r.z * 1000 - o[2]); }
+
+  private material(sdf: THREE.Texture, glowMap: THREE.Texture) {
+    const { light, atm, noise } = this.d, F = light.frame, curve = makeCurve(F), vP = varyingProperty('vec3', 'aP'), vU = varyingProperty('vec2', 'aU');
+    const vertex = Fn(() => { const q = attribute('position', 'vec3'), p = modelWorldMatrix.mul(vec4(q, 1)).xyz.toVar(); p.y.addAssign(0.02); vP.assign(p); vU.assign(q.xz); return toClipNear(curve(p), 0.0006); })();
+    const fragment = Fn(() => {
+      const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist);
+      const W = P.xz.add(F.originMod).toVar(), s = texture(sdf, vU).rg.sub(0.5).mul(2 * SDF_RANGE).toVar(), g1 = texture(noise, W.mul(1 / 53)).toVar(), g2 = texture(noise, W.mul(1 / 6.3)).toVar(), px = fwidth(W.x).add(fwidth(W.y)).mul(0.6).add(1e-4).toVar();
+      const alb = vec3(0.108, 0.109, 0.108).mul(g1.r.sub(0.5).mul(0.55).add(g2.g.sub(0.5).mul(0.30)).add(1)).toVar(), rough = float(0.88).toVar(), pave = float(0).toVar(), glow = vec3(0).toVar();
+      // concrete aprons: 6 m slabs, sealed joints, replaced slabs, oil and hydraulic stains
+      const cz = this.field.runways[0].hdg * DEG, R = vec2(W.x.mul(Math.sin(cz)).sub(W.y.mul(Math.cos(cz))), W.x.mul(Math.cos(cz)).add(W.y.mul(Math.sin(cz)))).toVar(), cell = floor(R.div(6.1)).toVar(), h = hash21(cell).toVar();
+      const j = max(stripe(R.x.div(6.1), float(0.0075), px.div(6.1)), stripe(R.y.div(6.1), float(0.0075), px.div(6.1))), slab = vec3(0.300, 0.288, 0.262).mul(h.sub(0.5).mul(0.07).add(1).add(step(0.982, h).mul(0.12)).sub(step(h, 0.014).mul(0.13))).mul(g1.r.sub(0.5).mul(0.42).add(g2.g.sub(0.5).mul(0.26)).add(1)).mul(j.mul(-0.62).add(1)).toVar();
+      slab.mulAssign(smoothstep(0.56, 0.86, texture(noise, W.mul(1 / 27)).g).mul(smoothstep(0.52, 0.78, g1.g)).mul(-0.34).add(1));
+      const cr = smoothstep(0.006, 0.0015, abs(texture(noise, W.mul(1 / 71)).r.sub(0.5))).mul(step(0.72, h)).mul(smoothstep(0.5, 0.04, px)); slab.mulAssign(cr.mul(-0.32).add(1));
+      alb.assign(mix(alb, slab, saturate(s.g.div(px).add(0.5))));
+      // taxiway edge line pair, following the pavement outline
+      const e = s.r, el = max(bandAA(e, float(2.6), float(2.76), px), bandAA(e, float(2.92), float(3.08), px)).mul(step(s.g, 1)); alb.assign(mix(alb, vec3(0.50, 0.30, 0.035), el.mul(g2.r.mul(0.7).add(0.35))));
+      for (const r of this.field.runways) this.runway(r, P, alb, rough, pave, noise, glow);
+      const rag = g2.r.sub(0.5).mul(1.6).add(g1.g.sub(0.5).mul(1.2)), cov = max(saturate(e.add(rag.mul(0.7)).div(max(px, 0.12)).add(0.5)), pave).toVar(); Discard(cov.lessThan(0.02));
+      alb.mulAssign(smoothstep(-0.5, 2.2, e.add(pave.mul(9))).mul(0.4).add(0.6));
+      const N0 = vec3(0, 1, 0), n = normalize(vec3(g2.r.sub(0.5).mul(0.05), 1, g2.g.sub(0.5).mul(0.05))), pud = smoothstep(0.45, 0.62, g1.r.add(F.wet.mul(0.18))).mul(F.wet).toVar(); alb.mulAssign(F.wet.mul(-0.5).add(1)); rough.assign(mix(mix(rough, float(0.30), F.wet), float(0.05), pud));
+      const out = light.shade({ albedo: alb, N: normalize(mix(n, N0, pud)), V, rough, shadow: groundLight(this.d, P, N0), light: light.lightAt(P.y) }).toVar();
+      const flood = texture(glowMap, vU).r, lit = alb.div(Math.PI).mul(glow.mul(160 * Math.PI).add(vec3(1, 0.90, 0.74).mul(flood.mul(flood).mul(64)))); out.addAssign(lit.mul(F.pre.mul(NIT)).mul(this.lights));
+      return vec4(atm.aerial(out, dist, screenUV), cov);
+    })();
+    return rawMaterial('airfield', vertex, fragment, { alphaToCoverage: true });
+  }
+}
+export const AIRFIELD_BY_ID = Object.fromEntries(AIRFIELDS.map((a) => [a.id, a]));

@@ -6,6 +6,9 @@ import type { V3 } from '../core/math';
 import { RenderEngine } from '../render/engine';
 import { World } from '../world/world';
 import { WORLD_FILES } from '../world/protocol';
+import { StructureKit } from '../city/material';
+import { LightSprites } from '../render/lights';
+import { Airfields } from '../airfield/fields';
 
 const qs = new URLSearchParams(location.search);
 const state: { errors: string[]; ready: boolean } = { errors: [], ready: false }; (window as unknown as Record<string, unknown>).lab = state;
@@ -17,14 +20,14 @@ async function main() {
   const canvas = document.getElementById('c') as HTMLCanvasElement;
   const e = await RenderEngine.create(canvas, { shadowAir: 1024, shadowWorld: 1024, samples: 4, force: qs.get('gl') ? 'webgl2' : undefined }); state.errors.push('I ' + JSON.stringify(e.info));
   const a = new AssetLoader(), files: Record<string, Uint8Array> = {}; await Promise.all(WORLD_FILES.map(async (f) => { files[f] = await a.bytes('world/' + f); }));
-  const w = await World.create(e, files); e.light.build(); w.build();
-  const o = { x: 0, y: 200, z: 0, yaw: 0, pitch: -10, fov: 60, sunAz: 250, sunEl: 25, scale: 1, frames: 3, t: 20, agl: 0, wind: 0 };
+  const w = await World.create(e, files), kit = new StructureKit(w.deps), sprites = new LightSprites(e.frame), fields = new Airfields(w, kit, sprites); e.light.build(); w.build();
+  const o = { x: 0, y: 200, z: 0, yaw: 0, pitch: -10, fov: 60, sunAz: 250, sunEl: 25, scale: 1, frames: 3, t: 20, agl: 0, wind: 0, moon: 0.7 };
   let T = 0;
   async function shot(p: Partial<typeof o>) {
-    Object.assign(o, p); const se = o.sunEl * DEG, sa = o.sunAz * DEG; e.sun.set(Math.sin(sa) * Math.cos(se), Math.sin(se), -Math.cos(sa) * Math.cos(se));
+    Object.assign(o, p); const se = o.sunEl * DEG, sa = o.sunAz * DEG; e.sun.set(Math.sin(sa) * Math.cos(se), Math.sin(se), -Math.cos(sa) * Math.cos(se)); e.light.dir.value.copy(e.sun); e.moonLight = se < -0.05 ? o.moon : 0; e.moon.set(0.45, 0.62, 0.64).normalize();
     if (p.wind) w.waves.setState({ ...w.waves.state, wind: p.wind });
     const cam: V3 = [o.x * 1000, o.agl ? Math.max(0, w.shape.at(o.x * 1000, o.z * 1000)) + o.agl : o.y, o.z * 1000], q = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.pitch * DEG, -o.yaw * DEG, 0, 'YXZ'));
-    e.resize(innerWidth, innerHeight, devicePixelRatio, o.scale); e.setCamera(cam, q, o.fov); w.uploadsPerFrame = 1000;
+    e.resize(innerWidth, innerHeight, devicePixelRatio, o.scale); e.setCamera(cam, q, o.fov); w.uploadsPerFrame = 1000; await fields.prepare(cam[0], cam[2]);
     const t0 = performance.now(); let quiet = 0;
     while (quiet < 3 && performance.now() - t0 < 25000) { w.update(0.016, T); quiet = w.tree.loading === 0 && w.pool.pending === 0 ? quiet + 1 : 0; await new Promise((r) => setTimeout(r, 15)); }
     const load = performance.now() - t0; e.cut();
@@ -32,6 +35,6 @@ async function main() {
     await (e.renderer.backend as unknown as { device?: GPUDevice }).device?.queue.onSubmittedWorkDone();
     const inf = e.renderer.info.render; return { calls: inf.drawCalls, tris: inf.triangles, ...w.tree.stats, load: Math.round(load), hs: +w.waves.hs.toFixed(2) };
   }
-  Object.assign(state, { e, w, shot, o }); state.ready = true;
+  Object.assign(state, { e, w, shot, o, kit, sprites, fields }); state.ready = true;
 }
 main().catch((x) => { state.errors.push('FATAL ' + (x?.stack ?? x)); state.ready = true; });

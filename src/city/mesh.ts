@@ -1,0 +1,108 @@
+/** Compact geometry builder shared by every man-made object. Runs in workers and on the main thread. */
+
+/** Surface types understood by the structure material. */
+export const MAT = {
+  CONCRETE: 0, CURTAIN: 1, BALCONY: 2, OFFICE: 3, STUCCO: 4, HOUSE: 5, TILE: 6, SHINGLE: 7, FLAT: 8, METAL: 9, ROAD: 10, SLAB: 11, LAWN: 12, POOL: 13, STEEL: 14, CONTAINER: 15, NEON: 16, WOOD: 17,
+  GLOSS: 18, GLASS: 19, PARKING: 20, HEDGE: 21, RUNWAY: 22, TAXIWAY: 23, APRON: 24, LAMP: 25, SIGN: 26, HELIPAD: 27, FENCE: 28, SAND: 29, TRUNK: 30, LEAF: 31,
+} as const;
+/** Linear colours addressed by index from vertex data. */
+export const PALETTE: [number, number, number][] = [
+  [0.80, 0.80, 0.78], [0.62, 0.61, 0.58], [0.42, 0.41, 0.39], [0.24, 0.24, 0.235], [0.70, 0.64, 0.54], [0.58, 0.48, 0.36], [0.76, 0.70, 0.60], [0.10, 0.105, 0.11],        // 0 white, light, mid, dark concrete, cream, sand, ivory, charcoal
+  [0.72, 0.46, 0.40], [0.55, 0.70, 0.66], [0.78, 0.66, 0.36], [0.45, 0.60, 0.74], [0.74, 0.55, 0.62], [0.42, 0.115, 0.055], [0.33, 0.13, 0.07], [0.50, 0.21, 0.11],       // 8 coral, mint, yellow, sky, pink, terracotta x3
+  [0.13, 0.12, 0.115], [0.21, 0.19, 0.17], [0.27, 0.20, 0.15], [0.055, 0.10, 0.12], [0.05, 0.075, 0.10], [0.10, 0.12, 0.10], [0.14, 0.10, 0.065], [0.10, 0.14, 0.17],      // 16 shingles x3, glass: teal, blue, green, bronze, silver
+  [0.45, 0.035, 0.030], [0.030, 0.10, 0.30], [0.05, 0.22, 0.10], [0.60, 0.22, 0.03], [0.55, 0.45, 0.05], [0.28, 0.29, 0.30], [0.02, 0.022, 0.025], [0.55, 0.56, 0.57],      // 24 red, navy, green, orange, yellow, grey, black, silver paint
+  [0.07, 0.115, 0.035], [0.045, 0.08, 0.022], [0.10, 0.13, 0.05], [0.16, 0.11, 0.07], [0.30, 0.23, 0.16], [0.22, 0.17, 0.125], [0.12, 0.085, 0.055], [0.40, 0.34, 0.27],     // 32 lawn, hedge, dry lawn, soil, wood, deck, trunk, pavers
+  [0.095, 0.098, 0.10], [0.13, 0.13, 0.128], [0.33, 0.32, 0.30], [0.41, 0.40, 0.375], [0.52, 0.47, 0.38], [0.16, 0.36, 0.40], [0.30, 0.42, 0.30], [0.085, 0.10, 0.075],      // 40 asphalt new, old, concrete, light concrete, coral stone, aqua, sage, olive drab
+];
+const N0 = 4096;
+export interface MeshData { pos: Int16Array; nrm: Int8Array; uv: Uint16Array; ids: Uint8Array; idx: Uint32Array | Uint16Array; count: number; tris: number; }
+export const POS_K = 64, UV_K = 32;
+
+/** Geometry accumulator with a local frame (position, heading) so parts can be described in convenient coordinates. */
+export class MeshBuf {
+  private p = new Int16Array(N0 * 4); private n = new Int8Array(N0 * 4); private t = new Uint16Array(N0 * 2); private d = new Uint8Array(N0 * 4); private i = new Uint32Array(N0 * 2);
+  nv = 0; ni = 0;
+  /** metres per unit of the stored positions: 1 for city chunks, larger for wide objects */
+  constructor(readonly scale = 1) {}
+  ox = 0; oy = 0; oz = 0; private c = 1; private s = 0;
+  mat = 0; col = 0; seed = 0; ext = 0; ao = 1;
+  frame(x: number, y: number, z: number, heading = 0) { this.ox = x; this.oy = y; this.oz = z; this.c = Math.cos(heading); this.s = Math.sin(heading); return this; }
+  /** Set surface type, palette colour, random seed and an extra parameter for the following primitives. */
+  use(mat: number, col: number, seed = this.seed, ext = 0) { this.mat = mat; this.col = col; this.seed = seed & 255; this.ext = ext & 255; return this; }
+  private grow() {
+    const g = <T extends Int16Array | Int8Array | Uint16Array | Uint8Array>(a: T, m: number) => { const b = new (a.constructor as new (n: number) => T)(a.length * 2); b.set(a as never); void m; return b; };
+    if ((this.nv + 8) * 4 > this.p.length) { this.p = g(this.p, 4); this.n = g(this.n, 4); this.t = g(this.t, 2); this.d = g(this.d, 4); }
+    if (this.ni + 36 > this.i.length) { const b = new Uint32Array(this.i.length * 2); b.set(this.i); this.i = b; }
+  }
+  /** Add a vertex in local coordinates; normal in local coordinates. */
+  v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, w: number, ao = this.ao): number {
+    if ((this.nv + 8) * 4 > this.p.length) this.grow();
+    const { c, s } = this, k = this.nv++, a = k * 4, q = POS_K / this.scale;
+    this.p[a] = Math.round((this.ox + x * c - z * s) * q); this.p[a + 1] = Math.round((this.oy + y) * q); this.p[a + 2] = Math.round((this.oz + x * s + z * c) * q);
+    this.n[a] = (nx * c - nz * s) * 127; this.n[a + 1] = ny * 127; this.n[a + 2] = (nx * s + nz * c) * 127; this.n[a + 3] = ao * 127;
+    this.t[k * 2] = Math.max(0, Math.min(65535, Math.round(u * UV_K))); this.t[k * 2 + 1] = Math.max(0, Math.min(65535, Math.round(w * UV_K)));
+    this.d[a] = this.mat; this.d[a + 1] = this.col; this.d[a + 2] = this.seed; this.d[a + 3] = this.ext; return k;
+  }
+  tri(a: number, b: number, c: number) { if (this.ni + 6 > this.i.length) this.grow(); this.i[this.ni++] = a; this.i[this.ni++] = b; this.i[this.ni++] = c; }
+  /** Planar quad, counter-clockwise seen from its front, with texture coordinates in metres measured from the first corner. */
+  quad(a: number[], b: number[], c: number[], d: number[], u0 = 0, v0 = 0) {
+    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    const lu = Math.hypot(ux, uy, uz), lv = Math.hypot(vx, vy, vz), k = this.v(a[0], a[1], a[2], nx, ny, nz, u0, v0);
+    this.v(b[0], b[1], b[2], nx, ny, nz, u0 + lu, v0); this.v(c[0], c[1], c[2], nx, ny, nz, u0 + lu, v0 + lv); this.v(d[0], d[1], d[2], nx, ny, nz, u0, v0 + lv); this.tri(k, k + 1, k + 2); this.tri(k, k + 2, k + 3);
+  }
+  /** Horizontal rectangle facing up; texture axes follow the local x and z axes, offset by (u0, v0). */
+  flat(x0: number, z0: number, x1: number, z1: number, y: number, u0 = 0, v0 = 0) {
+    const k = this.v(x0, y, z1, 0, 1, 0, u0, v0 + z1 - z0); this.v(x1, y, z1, 0, 1, 0, u0 + x1 - x0, v0 + z1 - z0); this.v(x1, y, z0, 0, 1, 0, u0 + x1 - x0, v0); this.v(x0, y, z0, 0, 1, 0, u0, v0); this.tri(k, k + 1, k + 2); this.tri(k, k + 2, k + 3);
+  }
+  /** Four walls of a box. Local x width w, z depth d, centred. */
+  walls(cx: number, cz: number, w: number, d: number, y0: number, y1: number, v0 = 0) { this.prism([[cx - w / 2, cz - d / 2], [cx + w / 2, cz - d / 2], [cx + w / 2, cz + d / 2], [cx - w / 2, cz + d / 2]], y0, y1, v0); }
+  box(cx: number, cz: number, w: number, d: number, y0: number, y1: number, top = true, bottom = false) {
+    this.walls(cx, cz, w, d, y0, y1); if (top) this.flat(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, y1);
+    if (bottom) this.quad([cx - w / 2, y0, cz - d / 2], [cx + w / 2, y0, cz - d / 2], [cx + w / 2, y0, cz + d / 2], [cx - w / 2, y0, cz + d / 2]);
+  }
+  /** Vertical walls around a polygon given in map order (clockwise seen from above, x right, z down). Smooth shading optional. */
+  prism(pts: number[][], y0: number, y1: number, v0 = 0, smooth = false, top?: number[][]) {
+    const n = pts.length, T = top ?? pts; let u = 0;
+    const nor = (i: number) => { const a = pts[(i + n) % n], b = pts[(i + 1 + n) % n], ex = b[0] - a[0], ez = b[1] - a[1], l = Math.hypot(ex, ez) || 1; return [ez / l, -ex / l]; };
+    for (let i = 0; i < n; i++) {
+      const a = pts[i], b = pts[(i + 1) % n], a1 = T[i], b1 = T[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 0.01) continue;
+      const m = nor(i), na = smooth ? add(m, nor(i - 1)) : m, nb = smooth ? add(m, nor(i + 1)) : m;
+      const k = this.v(b[0], y0, b[1], nb[0], 0, nb[1], u + l, v0); this.v(a[0], y0, a[1], na[0], 0, na[1], u, v0); this.v(a1[0], y1, a1[1], na[0], 0, na[1], u, v0 + y1 - y0); this.v(b1[0], y1, b1[1], nb[0], 0, nb[1], u + l, v0 + y1 - y0);
+      this.tri(k, k + 1, k + 2); this.tri(k, k + 2, k + 3); u += l;
+    }
+  }
+  /** Flat cap over a convex or star-shaped polygon. */
+  cap(pts: number[][], y: number, up = true) {
+    let cx = 0, cz = 0; for (const p of pts) { cx += p[0]; cz += p[1]; } cx /= pts.length; cz /= pts.length; let mx = 1e9, mz = 1e9; for (const p of pts) { mx = Math.min(mx, p[0]); mz = Math.min(mz, p[1]); }
+    const ny = up ? 1 : -1, c = this.v(cx, y, cz, 0, ny, 0, cx - mx, cz - mz), f = this.nv; for (const p of pts) this.v(p[0], y, p[1], 0, ny, 0, p[0] - mx, p[1] - mz);
+    for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; if (up) this.tri(c, f + j, f + i); else this.tri(c, f + i, f + j); }
+  }
+  /** Hipped or gabled roof over a centred rectangle, ridge along local x when w >= d. */
+  hip(cx: number, cz: number, w: number, d: number, y: number, pitch: number, over = 0.5, gable = false) {
+    w += 2 * over; d += 2 * over; const along = w >= d, L = Math.max(w, d) / 2, S = Math.min(w, d) / 2, r = gable ? L : L - S, h = S * pitch, P = (a: number, b: number, yy: number) => (along ? [cx + a, yy, cz + b] : [cx - b, yy, cz + a]);
+    this.quad(P(-L, S, y), P(L, S, y), P(r, 0, y + h), P(-r, 0, y + h)); this.quad(P(L, -S, y), P(-L, -S, y), P(-r, 0, y + h), P(r, 0, y + h));
+    for (const s of [1, -1]) { const a = P(s * L, s * S, y), b = P(s * L, -s * S, y), c = P(s * r, 0, y + h), n = this.normal(a, b, c), k = this.v(a[0], a[1], a[2], n[0], n[1], n[2], 0, 0); this.v(b[0], b[1], b[2], n[0], n[1], n[2], 2 * S, 0); this.v(c[0], c[1], c[2], n[0], n[1], n[2], S, Math.hypot(h, L - r)); this.tri(k, k + 1, k + 2); }
+  }
+  private normal(a: number[], b: number[], c: number[]) { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; }
+  /** Tapered cylinder or cone standing on y0. */
+  cyl(cx: number, cz: number, r0: number, r1: number, y0: number, y1: number, seg = 12, cap = true) {
+    const a: number[][] = [], b: number[][] = []; for (let i = 0; i < seg; i++) { const t = (i / seg) * 2 * Math.PI, c = Math.cos(t), s = Math.sin(t); a.push([cx + r0 * c, cz + r0 * s]); b.push([cx + r1 * c, cz + r1 * s]); }
+    this.prism(a, y0, y1, 0, true, b); if (cap && r1 > 0.02) this.cap(b, y1);
+  }
+  /** Straight square member between two points in local coordinates. */
+  beam(a: number[], b: number[], t: number, t2 = t) {
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(d[0], d[1], d[2]) || 1; d[0] /= l; d[1] /= l; d[2] /= l;
+    let r = Math.abs(d[1]) > 0.95 ? [1, 0, 0] : [-d[2], 0, d[0]]; const rl = Math.hypot(r[0], r[1], r[2]); r = r.map((v) => (v / rl) * t * 0.5);
+    const u = [(d[1] * r[2] - d[2] * r[1]) * (t2 / t), (d[2] * r[0] - d[0] * r[2]) * (t2 / t), (d[0] * r[1] - d[1] * r[0]) * (t2 / t)];
+    const P = (q: number[], s: number, w: number) => [q[0] + r[0] * s + u[0] * w, q[1] + r[1] * s + u[1] * w, q[2] + r[2] * s + u[2] * w];
+    this.quad(P(a, -1, -1), P(a, 1, -1), P(b, 1, -1), P(b, -1, -1)); this.quad(P(a, 1, -1), P(a, 1, 1), P(b, 1, 1), P(b, 1, -1)); this.quad(P(a, 1, 1), P(a, -1, 1), P(b, -1, 1), P(b, 1, 1)); this.quad(P(a, -1, 1), P(a, -1, -1), P(b, -1, -1), P(b, -1, 1));
+  }
+  get empty() { return this.ni === 0; }
+  done(): MeshData {
+    const idx = this.nv < 65536 ? new Uint16Array(this.i.subarray(0, this.ni)) : this.i.slice(0, this.ni);
+    return { pos: this.p.slice(0, this.nv * 4), nrm: this.n.slice(0, this.nv * 4), uv: this.t.slice(0, this.nv * 2), ids: this.d.slice(0, this.nv * 4), idx, count: this.nv, tris: this.ni / 3 };
+  }
+}
+const add = (a: number[], b: number[]) => { const x = a[0] + b[0], z = a[1] + b[1], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+export const transfer = (m: MeshData): Transferable[] => [m.pos.buffer, m.nrm.buffer, m.uv.buffer, m.ids.buffer, m.idx.buffer];
