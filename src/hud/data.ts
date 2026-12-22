@@ -87,8 +87,14 @@ export class FlightData {
     if (g('apu') > 0.1) add('apu', 'APU ON', 'A');
     if (g('airbrake') > 0.1 && !wow) add('spd', 'SPD BRK', 'A');
     if (g('nz') > 0 && g('buffet') > 0.55 && !wow) add('buf', 'BUFFET', 'A');
-    this.master = A.some((a) => a.sev === 'W') ? 'W' : A.some((a) => a.sev === 'C') ? 'C' : '';
+    // a silenced alert stays listed but no longer drives the master lights until it has cleared once
+    for (const id of this.quiet) if (!A.some((a) => a.id === id)) this.quiet.delete(id); const M = A.filter((a) => !this.quiet.has(a.id));
+    this.master = M.some((a) => a.sev === 'W') ? 'W' : M.some((a) => a.sev === 'C') ? 'C' : '';
   }
+  private readonly quiet = new Set<string>();
+  /** Master caution acknowledge: silences everything now showing except the ground-proximity warning. */
+  acknowledge() { for (const a of this.alerts) if (a.id !== 'pullup') this.quiet.add(a.id); }
+  silenced(id: string) { return this.quiet.has(id); }
 }
 export const pad = (n: number, l: number) => String(Math.round(n)).padStart(l, '0');
 export const group = (n: number) => { const s = String(Math.max(0, Math.round(n))); return s.length > 3 ? s.slice(0, -3) + ',' + s.slice(-3) : s; };

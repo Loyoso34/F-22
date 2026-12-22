@@ -24,6 +24,7 @@ export class Systems {
   main = true; essential = true;
   /** automatic start sequence step, -1 when idle */
   auto = -1; private autoT = 0; private autoOff = false;
+  get stopping() { return this.autoOff; }
 
   reset(running: boolean) {
     this.sw = defaultSwitches(running);

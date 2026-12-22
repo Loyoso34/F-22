@@ -1,0 +1,24 @@
+import { clamp } from '../core/math';
+import { t } from './i18n';
+import type { Key } from './i18n';
+
+const $ = (id: string) => document.getElementById(id)!;
+/** Relative cost of each loading stage; bytes and tiles move within their own share as they really arrive. */
+const STAGES = { gpu: 0.05, assets: 0.45, world: 0.10, aircraft: 0.08, shaders: 0.16, stream: 0.16 } as const;
+export type Stage = keyof typeof STAGES;
+const ORDER = Object.keys(STAGES) as Stage[];
+
+/** Drives the loading screen that is already on the page before any script runs. */
+export class BootScreen {
+  private readonly part: Record<Stage, number> = { gpu: 0, assets: 0, world: 0, aircraft: 0, shaders: 0, stream: 0 }; private shown = 0; private readonly root = $('boot');
+  constructor() { this.text(); }
+  text(k: Key = 'st.boot') { $('st').textContent = t(k); }
+  /** Report a stage as `f` complete. */
+  set(s: Stage, f: number) {
+    this.part[s] = Math.max(this.part[s], clamp(f, 0, 1)); let sum = 0; for (const k of ORDER) sum += STAGES[k] * this.part[k]; this.shown = Math.max(this.shown, sum); $('pc').textContent = Math.floor(this.shown * 100) + '%'; $('pb').style.transform = `scaleX(${this.shown})`; const cur = ORDER.find((k) => this.part[k] < 1); this.text(cur ? (('st.' + cur) as Key) : 'st.ready');
+  }
+  /** Browsers only allow sound after a tap, so the last step belongs to the player. */
+  ready(): Promise<void> { $('tp').textContent = t('tapstart'); this.root.classList.add('ready'); return new Promise((r) => (this.root.querySelector('.tap') as HTMLElement).addEventListener('click', () => r(), { once: true })); }
+  close() { this.root.classList.add('done'); setTimeout(() => this.root.remove(), 1400); }
+  fail(detail: string) { $('fh').textContent = t('failed'); $('fp').textContent = detail; const b = $('fb'); b.textContent = t('reload'); b.onclick = () => location.reload(); this.root.classList.remove('done', 'ready'); this.root.classList.add('failed'); if (!this.root.isConnected) document.body.append(this.root); }
+}

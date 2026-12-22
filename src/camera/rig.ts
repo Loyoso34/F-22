@@ -28,9 +28,11 @@ export class CameraRig {
   private readonly head = new THREE.Vector3(); private readonly headV = new THREE.Vector3();
   private readonly frame = new THREE.Quaternion(); private readonly off = new THREE.Vector3(0, 3, 20); private readonly offV = new THREE.Vector3(); private primed = false; private t = 0;
   private readonly fixed: V3 = [0, 0, 0]; private fixedAge = 1e9; private side = 1; private blend = 1; private readonly from = new THREE.Vector3(); private readonly fromQ = new THREE.Quaternion(); private fromFov = 60; private readonly rel = new THREE.Vector3();
+  /** a scripted camera takes over completely while set: the menu uses this */
+  script: ((r: CameraRig, v: Snapshot, dt: number) => void) | null = null;
   constructor(readonly world: CamWorld) {}
 
-  get inside() { return this.mode === 'cockpit'; }
+  get inside() { return this.mode === 'cockpit' && !this.script; }
   set(m: CamMode, cut = false) {
     if (m === this.mode && !cut) return; const wasIn = this.inside; this.from.copy(this.rel); this.fromQ.copy(this.q); this.fromFov = this.fov; this.mode = m; this.fixedAge = 1e9; this.lookYaw = this.lookPitch = 0;
     // moving into or out of the canopy, or to a ground camera, is a cut; everything else glides
@@ -42,6 +44,7 @@ export class CameraRig {
   pinch(k: number) { if (this.inside) this.cockpitFov = clamp(this.cockpitFov / k, 26, 84); else this.zoom = clamp(this.zoom / k, 0.45, 5); }
 
   update(v: Snapshot, dt: number) {
+    if (this.script) { this.script(this, v, dt); return; }
     const g = (c: keyof typeof CH) => v[CH[c]]; this.t += dt; const ac = _q.set(g('qx'), g('qy'), g('qz'), g('qw')).clone(), px = g('x'), py = g('y'), pz = g('z'), V = g('tas'); const ab = Math.max(g('abL'), g('abR'));
     // --- airframe vibration: buffet, afterburner, high dynamic pressure and rolling on the runway
     const rough = this.shake * (sat(g('buffet')) * 0.9 + ab * 0.16 + sat((g('qbar') - 30000) / 90000) * 0.22 + (g('wow') ? sat(g('gs') / 90) * 0.28 : 0));
