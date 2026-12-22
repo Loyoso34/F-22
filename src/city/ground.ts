@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { If, abs, clamp, cos, dot, exp, exp2, log2, float, floor, fract, int, ivec2, length, max, min, mix, mod, pow, saturate, select, sin, smoothstep, step, texture, textureLoad, uniform, uniformArray, vec2, vec3, vec4 } from '../render/tsl';
+import { If, abs, clamp, dot, exp, exp2, log2, float, floor, fract, int, ivec2, length, max, min, mix, mod, pow, saturate, select, sin, smoothstep, step, texture, textureLoad, uniform, uniformArray, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { V3 } from '../core/math';
 import { dataTexture } from '../render/gpu';
@@ -10,7 +10,6 @@ import { NIT, bandAA, hash21 } from './material';
 import { PALETTE } from './mesh';
 import { ROOFS, ROOFS_DESERT, ROOFS_WHITE } from './lots';
 
-const C = (i: number) => vec3(...PALETTE[i]);
 /** Streets, pavements, lots, pools and distant roofs, evaluated per pixel from the block map. Mirrors lots.ts. */
 export class UrbanGround {
   readonly map: THREE.DataTexture;
@@ -42,7 +41,7 @@ export class UrbanGround {
     If(gi.equal(0), () => { u.addAssign(smoothstep(3000, 9000, abs(b)).mul(sin(b.div(5200).add(0.6)).mul(180).add(sin(b.div(2300).add(2.1)).mul(70)))); v.addAssign(smoothstep(4500, 11000, abs(u.add(1500))).mul(sin(u.div(6100).add(1.1)).mul(160).add(sin(u.div(2700)).mul(60)))); })
       .ElseIf(gi.equal(1), () => { u.addAssign(smoothstep(-300, 1500, b).mul(95).add(smoothstep(3000, 5000, b).mul(140))); });
     const ij = floor(vec2(u, v).div(gp.xy)).toVar(), q = vec2(u, v).sub(ij.mul(gp.xy)).toVar(), t = this.tn.element(gi), at = ij.add(t.xy).toVar();
-    const g2 = at.sub(t.xy).sub(0), inside = step(0, at.x).mul(step(0, at.y)); void g2;
+    const inside = step(0, at.x).mul(step(0, at.y));
     const bl = textureLoad(this.map, ivec2(clamp(at.x, 0, MAP_W - 1), clamp(at.y, 0, MAP_H - 1))).mul(255).round().toVar(), kind = bl.x.mul(inside).toVar(), fl = bl.y.mul(inside).toVar(), seed = bl.z.toVar(), bit = (n: number) => step(0.5, mod(floor(fl.div(n)), 2));
     // pixel footprint along the grid axes
     const fw = vec2(abs(dot(dx, o.zw)).add(abs(dot(dy, o.zw))), abs(dx.y.mul(o.z).sub(dx.x.mul(o.w))).add(abs(dy.y.mul(o.z).sub(dy.x.mul(o.w))))).max(0.01).toVar(), fp = max(fw.x, fw.y).toVar(), is = (...k: number[]) => k.slice(1).reduce((s: N, m) => s.or(kind.equal(m)), kind.equal(k[0]));
@@ -130,7 +129,7 @@ export class UrbanGround {
       };
       layer(k, f.oneMinus()); layer(k.add(1), f); emit.addAssign(sum.mul(smoothstep(5, 16, fp)).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT * 0.9)));
     });
-    void K; void cos; void C; return { alb, rough, emit, mask, flat };
+    return { alb, rough, emit, mask, flat };
   }
   dispose() { this.map.dispose(); }
 }

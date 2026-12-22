@@ -36,5 +36,5 @@ export function moisture(v: Snapshot, w: Weather, cloud: number, patch: number, 
   // around Mach 1 the whole body carries a region of low pressure that ends in a shock; only moist air shows it, and only in patches
   o.shock = fast * smooth(11, 19, supersaturation(rh, T, m, -0.74)) * smooth(0.905, 0.955, m) * smooth(1.045, 0.995, m) * smooth(0.35, 0.75, patch);
   // the warm offset of a tropical surface is gone near the tropopause
-  const cold = contrailLimit(v[CH.press], rh) - (T - (w.dT + 2) * smooth(4000, 10500, v[CH.y])), run = Math.max(v[CH.ffL], v[CH.ffR]) > 0.05 ? 1 : 0; o.trail = smooth(-0.5, 3.0, cold) * run; o.life = 14 + 110 * smooth(0.40, 0.72, rh) ** 1.5; void sat;
+  const cold = contrailLimit(v[CH.press], rh) - (T - (w.dT + 2) * smooth(4000, 10500, v[CH.y])), run = Math.max(v[CH.ffL], v[CH.ffR]) > 0.05 ? 1 : 0; o.trail = smooth(-0.5, 3.0, cold) * run; o.life = 14 + 110 * smooth(0.40, 0.72, rh) ** 1.5;
 }

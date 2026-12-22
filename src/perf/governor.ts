@@ -1,9 +1,9 @@
 import { clamp } from '../core/math';
 
 /** What the renderer may trade for speed. Aircraft, cockpit, physics and nearby terrain are never on this list. */
-export interface Quality { scale: number; clouds: number; shadowEvery: number; city: number; trees: number; }
-const L = (scale: number, clouds: number, shadowEvery: number, city: number, trees: number): Quality => ({ scale, clouds, shadowEvery, city, trees });
-export const LEVELS: Quality[] = [L(0.40, 0.45, 4, 0.70, 0.55), L(0.46, 0.55, 3, 0.80, 0.7), L(0.52, 0.7, 2, 0.9, 0.85), L(0.58, 0.85, 2, 1, 1), L(0.64, 1, 2, 1, 1), L(0.70, 1, 1, 1, 1), L(0.77, 1, 1, 1.1, 1.15)];
+export interface Quality { /** internal resolution relative to the screen */ scale: number; /** cloud ray steps, 0..1 */ clouds: number; /** the wide shadow maps and the water mirror are redrawn every n-th frame */ every: number; /** view distances of buildings, traffic and boats */ city: number; /** and of trees */ trees: number; }
+const L = (scale: number, clouds: number, every: number, city: number, trees: number): Quality => ({ scale, clouds, every, city, trees });
+export const LEVELS: Quality[] = [L(0.40, 0.45, 4, 0.70, 0.55), L(0.46, 0.55, 3, 0.80, 0.7), L(0.52, 0.7, 3, 0.9, 0.85), L(0.58, 0.85, 2, 1, 1), L(0.64, 1, 2, 1, 1), L(0.70, 1, 2, 1, 1), L(0.77, 1, 1, 1.1, 1.15)];
 const RANGE = { auto: [0, 6, 3], high: [4, 6, 5], balanced: [1, 5, 3], performance: [0, 2, 1] } as const;
 
 /**

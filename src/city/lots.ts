@@ -1,5 +1,5 @@
 /** Blocks and lots of the street grids, in block coordinates: p along the lots, q across them. The ground shader mirrors these rules. */
-import { FLAG, HALVED, K, rowW, toWorld } from './lattice';
+import { FLAG, K, rowW, toWorld } from './lattice';
 import type { BlockMap, Grid } from './lattice';
 
 export interface Block {
@@ -35,7 +35,6 @@ export function house(h: number, L: number, o: House): House {
 }
 /** Is there a street along this side of the block? 0 low q, 1 high q, 2 low p, 3 high p */
 export const street = (b: Block, side: number) => (b.flags & (b.swap ? [FLAG.E, FLAG.W, FLAG.N, FLAG.S] : [FLAG.N, FLAG.S, FLAG.W, FLAG.E])[side]) !== 0;
-export { HALVED };
 
 /** Roof colours: indices into the shared palette, by kind group. */
 export const ROOFS = [13, 14, 15, 5, 0, 1, 16, 17], ROOFS_WHITE = [0, 0, 6, 1, 4, 13, 0, 1], ROOFS_DESERT = [5, 4, 15, 6, 36, 5, 1, 13];

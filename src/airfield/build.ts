@@ -1,7 +1,7 @@
 import { DEG } from '../core/math';
 import { MAT, MeshBuf } from '../city/mesh';
 import type { MeshData } from '../city/mesh';
-import { airliner, ellipse, lattice, rectPts, vehicle } from '../city/parts';
+import { airliner, ellipse, lattice, vehicle } from '../city/parts';
 import { LC, LM, LightList } from '../render/lights';
 import type { Airfield } from '../world/design';
 import { SPOTS } from '../world/design';
@@ -166,12 +166,6 @@ function airport(a: Airfield, cl: (x: number, z: number, f: (c: Ctx) => void) =>
     b.use(MAT.METAL, 0, 8); for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const z0 = -l - 3 + (i / n) * (along + 6), z1 = -l - 3 + ((i + 1) / n) * (along + 6), x0 = -w - 3 + (j / m) * (across + 6), x1 = -w - 3 + ((j + 1) / m) * (across + 6); b.quad([x0, ry(i + 1, j), z1], [x1, ry(i + 1, j + 1), z1], [x1, ry(i, j + 1), z0], [x0, ry(i, j), z0]); }
     b.use(MAT.CONCRETE, 0, 8); b.walls(0, 0, across + 5.8, along + 5.8, y1 + 0.2, y1 + 1.5); b.quad([-w - 2.9, y1 + 0.2, -l - 2.9], [w + 2.9, y1 + 0.2, -l - 2.9], [w + 2.9, y1 + 0.2, l + 2.9], [-w - 2.9, y1 + 0.2, l + 2.9]); c.S.push({ x: p[0], z: p[1], hw: w, hd: l, hdg: h, y0: c.y, y1: c.y + y1 + 6 });
   };
-  const gate = (c: Ctx, al: number, r: number, side: number, k: number, liv: number, i: number) => {        // aircraft nose-in, jet bridge, ground equipment
-    const { b } = c, L = 37.6 * k, nose = S(al, r + side * 9), ctr = S(al, r + side * (9 + L * 0.45)), hd = h + (side > 0 ? -Math.PI / 2 : Math.PI / 2); void nose;
-    airliner(b, ctr[0] - c.ox, 0.02, ctr[1] - c.oz, hd, k, liv, 0); c.S.push({ x: ctr[0], z: ctr[1], hw: 6, hd: L / 2, hdg: hd, y0: c.y, y1: c.y + 6 });
-    b.frame(ctr[0] - c.ox, 0, ctr[1] - c.oz, hd); b.use(MAT.METAL, 1, i); const y = 3.1 * k, zz = -L * 0.45 + 7; b.box(-7.2 - 5, zz - 9, 3.1, 22, y - 0.2, y + 2.7, true, true); b.box(-5.0, zz, 6.8, 3.2, y - 0.2, y + 2.7, true, true); b.use(MAT.STEEL, 31, 1); b.beam([-12.2, 0, zz - 1], [-12.2, y, zz - 1], 0.6); const q = S(al + 12 * -side, r + side * 24); vehicle(b, i % 3 ? 'tug' : 'truck', q[0] - c.ox, 0.02, q[1] - c.oz, h + i, 28, i); const g = S(al + 15, r + side * 38); vehicle(b, i % 2 ? 'fuel' : 'van', g[0] - c.ox, 0.02, g[1] - c.oz, h + 1.4, 0, i);
-    dl(S(al, r + side * 14), S(al, r + side * 95), 0.25, 28); dl(S(al - 21 * k, r + side * 10), S(al - 21 * k, r + side * 62), 0.2, 0); dl(S(al + 21 * k, r + side * 10), S(al + 21 * k, r + side * 62), 0.2, 0);
-  };
   const LIV = [25, 24, 27, 26, 43, 11, 8, 41];
   for (let s = 0; s < 3; s++) { const al = -640 + s * 430, p = S(al, 0); cl(Math.round(p[0]), Math.round(p[1]), (c) => hall(c, al, 0, 432, 62, 17, true)); }
   [-700, -260, 180].forEach((al, n) => { for (const sd of [-1, 1]) { const p = S(al, sd * 165); cl(Math.round(p[0]), Math.round(p[1]), (c) => { hall(c, al, sd * 165, 34, 268, 11, false); for (let g = 0; g < 5; g++) for (const e of [-1, 1]) { const r = sd * (62 + g * 50), i = n * 20 + g * 2 + (e > 0 ? 1 : 0) + (sd > 0 ? 10 : 0); if ((i * 7) % 5 === 0) continue; pier(c, al, r, e, i); } }); } });
@@ -180,7 +174,7 @@ function airport(a: Airfield, cl: (x: number, z: number, f: (c: Ctx) => void) =>
     b.frame(ctr[0] - c.ox, 0, ctr[1] - c.oz, hd); b.use(MAT.METAL, 1, i); const zz = -L * 0.45 + 6; b.box(-10.5, zz - 6, 2.9, 17, 3.0, 5.8, true, true); b.box(-6.2, zz + 1, 6.6, 3.0, 3.0, 5.8, true, true); b.use(MAT.STEEL, 31, 1); b.beam([-10.5, 0, zz], [-10.5, 3, zz], 0.6); const q = S(al + e * 44, r + 11); vehicle(b, i % 3 ? 'tug' : 'truck', q[0] - c.ox, 0.02, q[1] - c.oz, h + i, 28, i); if (i % 2) { const g = S(al + e * 52, r - 17); vehicle(b, 'fuel', g[0] - c.ox, 0.02, g[1] - c.oz, h, 0, i); }
     dl(S(al + e * 24, r), S(al + e * 120, r), 0.25, 28);
   }
-  void gate;
+ 
   const T = [a.tower[0] * 1000, a.tower[1] * 1000]; cl(Math.round(T[0]), Math.round(T[1]), (c) => tower(c, T[0], T[1], 74, true));
   for (const [al, r] of [[900, -150], [900, 150], [1010, -150], [1010, 150]]) { const p = S(al, r); cl(Math.round(p[0]), Math.round(p[1]), (c) => { const { b } = c; b.frame(p[0] - c.ox, 0, p[1] - c.oz, h); b.use(MAT.PARKING, 1, 9); b.walls(0, 0, 150, 78, 0, 18.6); b.use(MAT.SLAB, 42, 9); b.flat(-75, -39, 75, 39, 18.2); b.use(MAT.CONCRETE, 1, 9); b.walls(0, 0, 150.4, 78.4, 18.2, 19.4); for (let i = 0; i < 40; i++) { const q = S(al - 28 + ((i * 37) % 7) * 9, r - 62 + (i % 20) * 6.4); vehicle(b, i % 3 ? 'car' : 'suv', q[0] - c.ox, 18.2, q[1] - c.oz, h, [0, 7, 31, 24, 25, 29][i % 6], i); } c.S.push({ x: p[0], z: p[1], hw: 75, hd: 39, hdg: h, y0: c.y, y1: c.y + 19 }); }); }
   { const p = S(790, 0); cl(Math.round(p[0]), Math.round(p[1]), (c) => { const { b } = c; b.frame(p[0] - c.ox, 0, p[1] - c.oz, h); b.use(MAT.CURTAIN, 23, 77); b.prism(ellipse(0, 0, 46, 15, 28), 0, 39, 0, true); b.use(MAT.FLAT, 0, 7); b.cap(ellipse(0, 0, 46, 15, 28), 39); b.use(MAT.CONCRETE, 0, 7); b.prism(ellipse(0, 0, 46.3, 15.3, 28), 38.4, 40.4, 0, true); c.S.push({ x: p[0], z: p[1], hw: 44, hd: 14, hdg: h, y0: c.y, y1: c.y + 40 }); }); }
@@ -191,4 +185,4 @@ function airport(a: Airfield, cl: (x: number, z: number, f: (c: Ctx) => void) =>
 function lake(a: Airfield, cl: (x: number, z: number, f: (c: Ctx) => void) => void) {
   const T = [a.tower[0] * 1000, a.tower[1] * 1000], h = a.runways[0].hdg * DEG; cl(Math.round(T[0]), Math.round(T[1]), (c) => { const u = [Math.sin(h), -Math.cos(h)]; for (let i = 0; i < 3; i++) hangar(c, T[0] - u[0] * (i * 90 + 160), T[1] - u[1] * (i * 90 + 160), h + Math.PI / 2 + Math.PI, 60, 48, 17, i === 1 ? 1 : 0, 5); block(c, T[0] + 20, T[1] + 30, h, 34, 14, 2, MAT.STUCCO, 5, 3); tower(c, T[0], T[1], 24, false); for (let i = 0; i < 3; i++) vehicle(c.b, i ? 'pickup' : 'fuel', T[0] - u[0] * (60 + i * 14) - c.ox, 0.02, T[1] - u[1] * (60 + i * 14) - c.oz, h, i ? 5 : 47, i); });
 }
-void rectPts;
+

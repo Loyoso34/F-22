@@ -33,7 +33,7 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
     } else if (p.kind !== 'rural' && lod === 0) { b.use(MAT.STEEL, 1, id); for (const s of [-1, 1]) { rib(i, j, [s * h, 0.45], [s * h, 0.78]); rib(i, j, [s * h, 0.78], [s * h, 0.45]); } }
     if (dual && lod < 2) { b.use(MAT.CONCRETE, 1, id); rib(i, j, [-0.3, 0], [-0.12, 0.9]); rib(i, j, [-0.12, 0.9], [0.12, 0.9]); rib(i, j, [0.12, 0.9], [0.3, 0]); }
     for (let q = i; q < j; q++) {
-      if (p.mode[q] === 1 && q % 2 === 0 && lod < 2 && !hung(p, q)) column(b, S, p, q, cx, cz, lod); if (p.kind === 'rural' || lod === 2) continue;
+      if (p.mode[q] === 1 && q % 2 === 0 && lod < 2 && !hung(p, q)) column(b, p, q, cx, cz, lod); if (p.kind === 'rural' || lod === 2) continue;
       const town = hash01(id, q, 5) >= 0; if (q % 3 === 0 && town && !hung(p, q)) lamp(b, lights, p, q, cx, cz, dual, lod);
       if (lod === 0 && p.kind === 'freeway' && q % 76 === 38) gantry(b, p, q, cx, cz, (q / 76) & 1 ? 1 : -1);
     }
@@ -54,11 +54,11 @@ export function laneSlots(o: Slots, p: Path, s0: number, s1: number, cx: number,
 }
 /** Frame aligned with the road: local x to the right, local z against the direction of travel. */
 const place = (b: MeshBuf, p: Path, i: number, cx: number, cz: number) => b.frame(p.x[i] - cx, p.y[i], p.z[i] - cz, Math.atan2(p.rz[i], p.rx[i]));
-function column(b: MeshBuf, S: WorldShape, p: Path, i: number, cx: number, cz: number, lod: number) {
+function column(b: MeshBuf, p: Path, i: number, cx: number, cz: number, lod: number) {
   const wet = p.wet[i], y0 = (wet ? p.g[i] - 6 : p.g[i] - 1.5) - p.y[i], top = p.w > 20 ? -1.9 : -1.6; if (y0 > -3) return; place(b, p, i, cx, cz); b.use(MAT.CONCRETE, 1, i); const tall = -y0 > 26;
   if (p.w > 20) { const x = p.w * 0.27; b.box(0, 0, p.w * 0.74, 1.9, top - 1.5, top, false, true); for (const s of [-1, 1]) if (lod === 0) b.cyl(s * x, 0, tall ? 1.6 : 1.05, tall ? 1.3 : 0.95, y0, top - 1.4, 10, false); else b.walls(s * x, 0, tall ? 2.8 : 1.9, tall ? 2.8 : 1.9, y0, top - 1.4); }
   else { b.box(0, 0, p.w * 0.72, 1.7, top - 1.3, top, false, true); b.walls(0, 0, tall ? 4.6 : 2.6, tall ? 2.4 : 1.4, y0, top - 1.2); }
-  if (wet && lod < 2) { b.use(MAT.CONCRETE, 2, i); b.box(0, 0, p.w * 0.62, 5, p.g[i] - 4 - p.y[i], p.g[i] + 1.1 - p.y[i]); } void S;
+  if (wet && lod < 2) { b.use(MAT.CONCRETE, 2, i); b.box(0, 0, p.w * 0.62, 5, p.g[i] - 4 - p.y[i], p.g[i] + 1.1 - p.y[i]); }
 }
 function lamp(b: MeshBuf, L: LightList, p: Path, i: number, cx: number, cz: number, dual: boolean, lod: number) {
   const H = 11, x = dual ? 0 : p.w / 2 - 0.2; place(b, p, i, cx, cz); for (const s of dual ? [-1, 1] : [-1]) { const X = x + s * 2.6, q = [p.x[i] + p.rx[i] * X - cx, p.y[i] + H, p.z[i] + p.rz[i] * X - cz]; L.add(q[0], q[1], q[2], LC.sodium, 1500); if (lod === 0) { b.use(MAT.STEEL, 29, 1); b.beam([x, H - 0.4, 0], [X, H + 0.1, 0], 0.12); b.use(MAT.LAMP, 10, 1, 60); b.box(X, 0, 0.8, 0.3, H - 0.02, H + 0.08, false, true); } }
@@ -83,7 +83,7 @@ export function buildBridge(S: WorldShape, id: number, k: number, lod: number): 
     const sag = main * 0.096, H = sag + 7, o = h + 1.4;
     for (const t of T) {
       const wet = p.g[t] - 14 - p.y[t]; b.frame(p.x[t] - cx, p.y[t], p.z[t] - cz, Math.atan2(p.rz[t], p.rx[t])); b.use(MAT.CONCRETE, 6, 5);
-      for (const s of [-1, 1]) { const x = s * (o + 2.2), Y = [wet, -6, H * 0.36, H * 0.70, H], Q = [[13, 16], [9.5, 12.5], [8.2, 10.8], [7.2, 9.4], [6.2, 8.2]]; for (let i = 1; i < 5; i++) { const a = Q[i - 1], d = Q[i]; b.prism(rect(x, 0, d[0], d[1]), Y[i - 1], Y[i], 0, false, rect(x, 0, d[0], d[1])); b.box(x, 0, d[0] + 1.6, d[1] + 1.6, Y[i] - 2.2, Y[i] + 0.4); void a; } b.box(x, 0, 4, 6, H, H + 6); const w = at(t, x, 0); solids.push(w[0], w[2], b.heading, 5, 6.5, p.g[t] - 5, p.y[t] + H + 6); }
+      for (const s of [-1, 1]) { const x = s * (o + 2.2), Y = [wet, -6, H * 0.36, H * 0.70, H], Q = [[13, 16], [9.5, 12.5], [8.2, 10.8], [7.2, 9.4], [6.2, 8.2]]; for (let i = 1; i < 5; i++) { const d = Q[i]; b.prism(rect(x, 0, d[0], d[1]), Y[i - 1], Y[i], 0, false, rect(x, 0, d[0], d[1])); b.box(x, 0, d[0] + 1.6, d[1] + 1.6, Y[i] - 2.2, Y[i] + 0.4); } b.box(x, 0, 4, 6, H, H + 6); const w = at(t, x, 0); solids.push(w[0], w[2], b.heading, 5, 6.5, p.g[t] - 5, p.y[t] + H + 6); }
       for (const [y, th] of [[-9, 6], [H * 0.36, 7], [H * 0.70, 6], [H - 4, 8]]) { b.box(0, 0, 2 * o - 3, 6.4, y - th, y, true, true); if (lod === 0) for (const s of [-1, 1]) b.quad([s * (o - 1.5), y - th - 9, -2.5 * s], [s * (o - 1.5), y - th - 9, 2.5 * s], [s * (o - 11), y - th, 2.5 * s], [s * (o - 11), y - th, -2.5 * s]); } b.use(MAT.CONCRETE, 2, 5); b.box(0, 0, 2 * o + 26, 34, wet, p.g[t] + 3 - p.y[t]);
       for (const s of [-1, 1]) { red(t, s * (o + 2.2), H + 7, 4000); red(t, s * (o + 2.2), H * 0.52, 1200); }
     }

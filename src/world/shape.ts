@@ -59,8 +59,8 @@ export class WorldShape {
       return { id: a.id, elev: a.elev, ground, runways, taxi: a.taxiways.flatMap((t) => t.pts.slice(1).map((q, i) => strip(t.pts[i], q, t.w, SURF.ASPHALT, t.w / 2 - 1))), aprons: a.aprons.map((p) => ({ p: new Poly(p.pts), surf: S(p.kind) })), cx, cz, r: Math.hypot(ground.x1 - cx, ground.z1 - cz) + 400 };
     });
     // --- rivers
-    const v = new DataView(d.rivers.buffer, d.rivers.byteOffset), n = v.getUint32(0, true), m = v.getUint32(4, true), off = Array.from({ length: n + 1 }, (_, i) => v.getUint32(8 + i * 4, true)), b = 8 + (n + 1) * 4;
-    const at = (i: number, k: number) => v.getFloat32(b + (i * 4 + k) * 4, true), out: number[] = []; void m;
+    const v = new DataView(d.rivers.buffer, d.rivers.byteOffset), n = v.getUint32(0, true), off = Array.from({ length: n + 1 }, (_, i) => v.getUint32(8 + i * 4, true)), b = 8 + (n + 1) * 4;
+    const at = (i: number, k: number) => v.getFloat32(b + (i * 4 + k) * 4, true), out: number[] = [];
     for (let r = 0; r < n; r++) for (let i = off[r]; i < off[r + 1] - 1; i++) out.push(at(i, 0), at(i, 1), at(i + 1, 0) - at(i, 0), at(i + 1, 1) - at(i, 1), at(i, 2) / 2, at(i + 1, 2) / 2, at(i, 3), at(i + 1, 3));
     this.river = new Float64Array(out);
     for (let i = 0; i < out.length; i += RS) {

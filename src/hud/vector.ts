@@ -68,8 +68,8 @@ function coverage(vL: N, vK: N, bold: N) {
 }
 /** Corner position of an instance quad in local units plus varyings for `coverage`. `pad` is the anti-aliasing margin in local units. */
 function corner(pad: N, vL: N, vK: N) {
-  const a = attribute('v0', 'vec4'), b = attribute('v1', 'vec4'), q = attribute('position', 'vec3'), d = b.xy, dir = a.zw.sub(a.xy).toVar(), l = max(length(dir), 1e-6).toVar(), t = dir.div(l).toVar(), n = vec2(t.y.negate(), t.x), glyph = step(0.5, b.y).mul(step(b.y, 1.5)).toVar();
-  const w = b.x, s = mix(q.x.mul(l.add(pad.mul(2)).add(w)).sub(pad).sub(w.mul(0.5)), q.x.mul(l), glyph).toVar(), v = mix(q.y.mul(w.add(pad)), q.y.mul(0.5).add(0.5).mul(w), glyph).toVar(); void d;
+  const a = attribute('v0', 'vec4'), b = attribute('v1', 'vec4'), q = attribute('position', 'vec3'), dir = a.zw.sub(a.xy).toVar(), l = max(length(dir), 1e-6).toVar(), t = dir.div(l).toVar(), n = vec2(t.y.negate(), t.x), glyph = step(0.5, b.y).mul(step(b.y, 1.5)).toVar();
+  const w = b.x, s = mix(q.x.mul(l.add(pad.mul(2)).add(w)).sub(pad).sub(w.mul(0.5)), q.x.mul(l), glyph).toVar(), v = mix(q.y.mul(w.add(pad)), q.y.mul(0.5).add(0.5).mul(w), glyph).toVar();
   vL.assign(vec4(s, mix(v, q.y.mul(0.5).add(0.5), glyph), l, w)); vK.assign(vec2(b.y, b.z));
   return a.xy.add(t.mul(s)).add(n.mul(mix(v, v.sub(w.mul((CH - BASE) / CH)), glyph)));
 }

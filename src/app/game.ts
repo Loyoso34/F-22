@@ -31,6 +31,8 @@ export const RESTORE_KEY = 'raptor.restore';
 /** Application state machine: menu, flight, pause, replay and loss, plus the display loop and browser lifecycle. */
 export class Game {
   state: State = 'menu'; readonly controls: PilotControls; readonly deck: Deck; readonly tilt = new Tilt(); readonly menu: MenuUi; readonly panels: Panels; readonly settings: SettingsSheet; readonly governor = new Governor(); readonly stats = new FrameStats(); readonly overlay: Overlay; readonly device: DeviceTest; sound: Sound | null = null;
+  /** while shaders are being compiled the world streams, but nothing is drawn and no render target may change */
+  hold = false; private drawn = 0; private onDrawn: (() => void) | null = null;
   /** external clock for automated tests; the display loop stands still while it is set */
   manual = false;
   /** skip drawing while everything else runs, for tests on machines without a GPU */
@@ -51,7 +53,7 @@ export class Game {
   private applySettings(k: string | null) {
     const v = this.set.v, all = k === null, { s } = this; if (all || k === 'lang') { setLang(v.lang); this.deck.relabel(); this.panels.refresh(); this.settings.draw(); } if (all || k === 'quality') this.governor.mode(v.quality); if (all || k === 'fov') s.rig.cockpitFov = v.fov; if (all || k === 'shake') s.rig.shake = v.shake; if (all || k === 'outsideHud') s.outsideHud = v.outsideHud; if (all || k === 'hudBright') s.sim.ac.sys.sw.kn_hud = v.hudBright; if (all || k === 'overlay') this.overlay.visible = v.overlay; if (all || k === 'dynamicWeather') s.env.dynamic = v.dynamicWeather; if (all || k === 'timeFlow') s.env.timeScale = v.timeFlow ? 1 : 0; if ((all || k === 'strain') && s.vision) s.vision.gain = v.strain ? 1 : 0; if (all || k === 'motionBlur') s.motionBlur = v.motionBlur ? 1 : 0; if (k === 'size' || k === 'stick') this.deck.layout();
   }
-  resize() { const w = innerWidth, h = innerHeight; if (w < 2 || h < 2) return; const q = this.governor.q; this.s.quality = q; this.s.e.resize(w, h, Math.min(3, devicePixelRatio || 1), q.scale); this.deck.layout(); }
+  resize() { const w = innerWidth, h = innerHeight; if (w < 2 || h < 2 || this.hold) return; const q = this.governor.q; this.s.quality = q; this.s.e.shadows.every = this.s.e.mirror.every = q.every; this.s.e.resize(w, h, Math.min(3, devicePixelRatio || 1), q.scale); this.deck.layout(); }
 
   // ---------------------------------------------------------------- state changes
   async toMenu(first = false) {
@@ -91,9 +93,11 @@ export class Game {
   private frame(now: number) {
     if (!this.last) { this.last = now; return; } const ms = now - this.last; this.last = now; if (ms <= 0) return;
     // display intervals are whole refresh periods; removing timer noise keeps motion even, while the drift keeps true time
-    let dt = ms / 1000; const n = Math.round(dt * 120) / 120; this.drift += dt; if (Math.abs(dt - n) < 0.0035 && n > 0) dt = n; this.drift -= dt; if (Math.abs(this.drift) > 0.02) { dt += this.drift; this.drift = 0; } dt = clamp(dt, 0.001, 0.1); const t0 = performance.now(); this.step(dt, !this.blind); const cpu = performance.now() - t0;
-    if (ms < 250) this.stats.add(ms, cpu); if (this.state === 'flight' || this.state === 'menu' || this.state === 'replay') this.governor.frame(ms); this.measureGpu(); this.overlay.update(dt);
+    let dt = ms / 1000; const n = Math.round(dt * 120) / 120; this.drift += dt; if (Math.abs(dt - n) < 0.0035 && n > 0) dt = n; this.drift -= dt; if (Math.abs(this.drift) > 0.02) { dt += this.drift; this.drift = 0; } dt = clamp(dt, 0.001, 0.1); const t0 = performance.now(); this.step(dt, !this.blind && !this.hold); if (this.onDrawn && !this.hold && ++this.drawn > 2) { this.onDrawn(); this.onDrawn = null; } const cpu = performance.now() - t0;
+    if (ms < 250) this.stats.add(ms, cpu); if (!this.hold && (this.state === 'flight' || this.state === 'menu' || this.state === 'replay')) this.governor.frame(ms); this.measureGpu(); this.overlay.update(dt);
   }
+  /** Resolves once a few complete frames have been drawn and the GPU has finished them. */
+  async firstFrames() { this.hold = false; this.resize(); if (this.blind) return; await new Promise<void>((r) => { this.drawn = 0; this.onDrawn = r; }); await (this.s.e.renderer.backend as unknown as { device?: GPUDevice }).device?.queue.onSubmittedWorkDone(); }
   private gpuBusy = false; private gpuN = 0;
   /** Time from submission to completion of a frame, sampled a few times per second where WebGPU offers it. */
   private measureGpu() { if (this.gpuBusy || ++this.gpuN % 6) return; const d = (this.s.e.renderer.backend as unknown as { device?: GPUDevice }).device; if (!d?.queue) return; this.gpuBusy = true; const t0 = performance.now(); d.queue.onSubmittedWorkDone().then(() => { this.gpuBusy = false; this.governor.gpuSample(performance.now() - t0); }, () => { this.gpuBusy = false; }); }

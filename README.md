@@ -1,1 +1,70 @@
 # F-22
+
+**PROJECT RAPTOR** is a flight simulator of the F-22A Raptor that runs in a phone browser. It is made for one device: an iPhone 18 Pro Max in landscape, in Safari, played with your thumbs. There is nothing to install and no server behind it.
+
+- One aircraft, built from scratch at 1:1, with working gear, control surfaces, vectoring nozzles and a complete cockpit
+- Six-degree-of-freedom flight model at a fixed 120 steps per second, with fly-by-wire laws and two independent engines
+- One seamless fictional world: a coastal metropolis, islands, bridges, a port, two airfields and a dry-lake runway, forests, mountains, canyons and desert
+- FFT ocean, ray-marched clouds, physically based sky, day and night, rain and haze
+- All sound synthesised live, including the delay of distance and the sonic boom
+- Thirteen flights, nine cameras, replay, English and Turkish
+
+> **Status:** everything above has been tested automatically and inspected in a headless browser with a software GPU. It has **not** been run on a physical iPhone yet, so no frame rate is claimed. See [Device test](#device-test).
+
+## Fly
+
+Open the published page in Safari, turn the phone sideways and tap once to start the sound. For a full-screen cockpit, use *Share → Add to Home Screen* and start it from there.
+
+| Control | Where |
+|---|---|
+| Throttle | Left thumb, vertical slider with detents at idle, military power and full afterburner. Move the thumb to the right, away from the slider, for fine steps |
+| Stick | Right thumb. Pull down to raise the nose. Floating or fixed, adjustable sensitivity, dead zone and curve, or tilt control |
+| Rudder, wheel brakes, air brake, gear | Slider and buttons near the thumbs |
+| Look around | Drag on the free part of the screen, pinch to zoom, double-tap to re-centre |
+| Cameras | The camera button steps through all nine |
+| Cockpit switches | Tap them in the cockpit view; the systems panel offers the same functions |
+
+## Run it locally
+
+Needs Node.js 22 or newer.
+
+```bash
+npm ci
+npm run dev        # development server on port 5173
+npm test           # flight model, world, atmosphere, audio and occlusion tests
+npm run build      # type check and production bundle in dist/
+npm run preview    # serve the production bundle
+```
+
+WebGPU needs a secure origin. `localhost` counts as one; for a phone on the same network use an HTTPS tunnel or the published page. Without WebGPU the simulator falls back to WebGL 2.
+
+## Publish with GitHub Pages
+
+`.github/workflows/pages.yml` installs, tests, builds and deploys.
+
+1. In the repository, open *Settings → Pages* and set *Source* to **GitHub Actions**. This needs admin rights and has to be done once.
+2. Merge the work into the default branch. Every push there deploys; *Actions → Build, test and deploy → Run workflow* does it by hand.
+
+All paths are relative, so the page works in a sub-directory such as `https://<user>.github.io/F-22/`.
+
+## Device test
+
+Open *Settings → Graphics → Run device test* on the phone.
+
+- **Quick test**, about three minutes: replays a scripted flight and compares the result with the reference, then measures eight demanding scenes.
+- **Endurance test**, twenty minutes: shows whether the frame rate holds as the phone warms up.
+- **Finger pad**: shows every touch the browser reports.
+
+The report lists frame rate, 1 % low, GPU, CPU and physics times, resolution, draw calls and the phone's capabilities, and can be copied to the clipboard. Nothing is sent anywhere. If a page is needed for debugging, add `?gl` to force WebGL 2 or `?dev` for the console handle `window.raptor`.
+
+## Documentation
+
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is organised and why
+- [docs/SOURCES.md](docs/SOURCES.md): published figures, estimates, methods
+- [docs/REQUIREMENTS.md](docs/REQUIREMENTS.md): the brief, line by line, with status
+- [PROGRESS.md](PROGRESS.md): decisions, measurements, known issues
+- [public/licenses.txt](public/licenses.txt): licences of three.js, meshoptimizer and the fonts
+
+## Notes
+
+This is an independent, non-commercial project. It is not affiliated with or endorsed by Lockheed Martin or the U.S. Air Force. It uses public information only and does not reproduce the real aircraft's flight control laws or any restricted data. The aircraft model, world, textures, pictures and sounds are original.

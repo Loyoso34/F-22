@@ -74,7 +74,7 @@
 .row output { text-align: right; color: var(--dim); font-variant-numeric: tabular-nums; }
 .row .text { justify-self: end; min-height: 36px; padding: 0 14px; border-radius: 8px; background: rgb(255 255 255 / .11) !important; }
 .prose { max-width: 62ch; color: var(--dim); font-size: 15px; line-height: 1.5; }
-.prose p { margin: 0 0 12px; }
+.prose p { margin: 0 0 12px; } .prose a { color: #fff; padding: 12px 4px; margin: -12px 0; }
 
 /* ---------- panels over the flight */
 .dim::before { content: ''; position: absolute; inset: 0; background: rgb(5 8 12 / .52); }

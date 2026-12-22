@@ -12,7 +12,7 @@ One line per requirement of the project brief. `[x]` built and checked in this r
 - [~] iPhone Safari, landscape, touch only; WebGPU first, WebGL 2 from the same shader graphs; not yet run on the phone
 - [x] TypeScript, Vite, Three.js WebGPU, TSL compiled to WGSL and GLSL, Web Audio worklet, meshopt-compressed GLB, separate modules
 - [x] Fixed 120 Hz simulation, interpolated rendering, workers for terrain, city and trees, streaming by distance, floating origin, spatial cells, instancing, LODs, frustum culling, pooling, disposal, warm-up of shaders, adaptive resolution, lifecycle and context-loss handling
-- [ ] Occlusion culling
+- [x] Occlusion culling by terrain: skyline sweep in a worker, tested never to hide visible ground; behind hills about a third of the patches are skipped
 - [x] KTX2/Basis was evaluated and not used: all surface detail is generated from small data maps and shaders, so there are no colour textures to transcode
 
 ## 04-06 Aircraft
@@ -55,4 +55,4 @@ One line per requirement of the project brief. `[x]` built and checked in this r
 - [~] Quality governor, overlay, on-device test; no device numbers yet
 - [~] Automated tests and scripted runs; remaining sequences listed in PROGRESS.md
 - [x] GitHub Actions workflow for Pages, relative paths, production build
-- [ ] README, architecture notes, licences
+- [x] README, architecture notes, sources, licence texts

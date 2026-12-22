@@ -47,7 +47,7 @@ const _v = new THREE.Vector3();
 /** Aircraft map plus three world cascades. */
 export class Shadows {
   readonly air: ShadowMap; readonly cascades: ShadowMap[];
-  private readonly radii = [55, 330, 2400]; private frame = 0;
+  private readonly radii = [55, 330, 2400]; private frame = 0; /** the two wider maps are redrawn every n-th and 2n-th frame */ every = 2;
   readonly strength = uniform(1);
   /** silhouette of the aircraft seen from the light, with mips */
   private readonly mask = makeTarget(MASK, MASK, { mip: true, type: THREE.UnsignedByteType, name: 'silhouette' });
@@ -108,8 +108,8 @@ export class Shadows {
     if (o.aircraft) { this.air.fit(o.aircraft, 11.2, 13, o.light, false); this.draw(r, scene, this.air); this.maskPass.render(r, this.mask); this.air.valid.value = 1; } else this.air.valid.value = 0;
     if (!o.world) { for (const c of this.cascades) c.valid.value = 0; return; }
     this.cascades.forEach((c, i) => {
-      const every = [1, 2, 4][i];
-      if (!o.force && f % every !== (i === 0 ? 0 : i - 1) % every) return;
+      const every = i * this.every;
+      if (!o.force && i > 0 && f % every !== (i - 1) % every) return;
       const R = this.radii[i], ctr = _c.copy(o.cam).addScaledVector(_h.set(o.fwd.x, 0, o.fwd.z).normalize(), R * 0.62);
       ctr.y = Math.min(o.cam.y, [60, 260, 500][i]);
       c.fit(ctr, R, R * 2.6 + 700, o.light, true); this.draw(r, scene, c); c.valid.value = 1;

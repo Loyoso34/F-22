@@ -27,7 +27,7 @@ async function main() {
     Object.assign(o, p); const se = o.sunEl * DEG, sa = o.sunAz * DEG; e.sun.set(Math.sin(sa) * Math.cos(se), Math.sin(se), -Math.cos(sa) * Math.cos(se)); e.light.dir.value.copy(e.sun); e.moonLight = se < -0.05 ? o.moon : 0; e.moon.set(0.45, 0.62, 0.64).normalize();
     if (p.wind) w.waves.setState({ ...w.waves.state, wind: p.wind });
     const cam: V3 = [o.x * 1000, o.agl ? Math.max(0, w.shape.at(o.x * 1000, o.z * 1000)) + o.agl : o.y, o.z * 1000], q = new THREE.Quaternion().setFromEuler(new THREE.Euler(o.pitch * DEG, -o.yaw * DEG, 0, 'YXZ'));
-    e.resize(innerWidth, innerHeight, devicePixelRatio, o.scale); e.setCamera(cam, q, o.fov); w.uploadsPerFrame = 1000; await fields.prepare(cam[0], cam[2]);
+    e.resize(innerWidth, innerHeight, devicePixelRatio, o.scale); e.setCamera(cam, q, o.fov); w.uploadsPerFrame = 1000; await fields.load();
     const t0 = performance.now(); let quiet = 0;
     while (quiet < 3 && performance.now() - t0 < 25000) { w.update(0.016, T); quiet = w.tree.loading === 0 && w.pool.pending === 0 ? quiet + 1 : 0; await new Promise((r) => setTimeout(r, 15)); }
     const load = performance.now() - t0; e.cut();

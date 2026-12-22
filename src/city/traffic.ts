@@ -1,13 +1,13 @@
 /** Draws the vehicles of every road and street near the camera, and their lights after dark. */
 import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
-import { Fn, abs, attribute, cameraProjectionMatrix, dot, exp, float, floor, fwidth, length, max, min, mix, mod, normalize, saturate, screenUV, select, step, uint, uniform, uniformArray, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, abs, attribute, cameraProjectionMatrix, dot, exp, float, floor, length, max, min, mix, mod, normalize, saturate, screenUV, select, step, uint, uniform, uniformArray, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { rawMaterial } from '../render/gpu';
 import { LC } from '../render/lights';
 import type { LightSprites } from '../render/lights';
 import { LAYER } from '../render/shadows';
-import { makeCurve, toClip, toClipNear } from '../render/space';
+import { makeCurve, toClipNear } from '../render/space';
 import { groundLight } from '../world/terrain';
 import type { World } from '../world/world';
 import { StructureKit } from './material';
@@ -78,7 +78,7 @@ export class Traffic {
     })();
     const fragment = Fn(() => {
       const V = F.camPos.sub(vP).toVar(), dist = length(V), n = normalize(vN), alb = mix(vC.rgb, vec3(0.02, 0.023, 0.027), vC.w).toVar(); V.divAssign(dist); const sh = groundLight(this.w.deps, vP, n).toVar(), Lc = light.lightAt(vP.y).mul(sh), sky = light.skyDiffuse(n), fr = float(0.05).add(vC.w.mul(0.06));
-      const out = alb.mul(Lc.mul(saturate(dot(n, light.dir))).div(Math.PI).add(sky)).add(sky.mul(fr)).add(alb.mul(F.night.mul(F.pre).mul(2.0e-4 * 5))); void abs; void fwidth; void max; return vec4(atm.aerial(out, dist, screenUV), 1);
+      const out = alb.mul(Lc.mul(saturate(dot(n, light.dir))).div(Math.PI).add(sky)).add(sky.mul(fr)).add(alb.mul(F.night.mul(F.pre).mul(2.0e-4 * 5))); return vec4(atm.aerial(out, dist, screenUV), 1);
     })();
     return rawMaterial('cars', vertex, fragment, { side: THREE.DoubleSide });
   }
@@ -114,6 +114,6 @@ export class Traffic {
       const dx = a[i] - x, dz = a[i + 2] - z; if (dx * dx + dz * dz > R * R) continue; const cls = Math.floor(a[i + 3]), id = (((a[i + 7] - this.n[cls]) % 8192) + 8192) % 8192, h = carHash(id, a[i + 12]); if ((h & 1023) / 1024 > (a[i + 3] - cls) * fl || (a[i + 13] >= 0 && (id + a[i + 13]) % CYCLE > 2.5)) continue;
       const t = this.types[typeOf(h, cls === CLS.STREET)]; if (t.n * SLOT >= t.buf.array.length) continue; (t.buf.array as Float32Array).set(a.subarray(i, i + SLOT), t.n * SLOT); t.n++;
     }
-    this.close = 0; for (const t of this.types) { this.close += t.n; t.geo.instanceCount = t.n; t.mesh.visible = t.cast.visible = t.n > 0; if (t.n) { t.buf.clearUpdateRanges(); t.buf.addUpdateRange(0, t.n * SLOT); t.buf.needsUpdate = true; } } void toClip;
+    this.close = 0; for (const t of this.types) { this.close += t.n; t.geo.instanceCount = t.n; t.mesh.visible = t.cast.visible = t.n > 0; if (t.n) { t.buf.clearUpdateRanges(); t.buf.addUpdateRange(0, t.n * SLOT); t.buf.needsUpdate = true; } }
   }
 }

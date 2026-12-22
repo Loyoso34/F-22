@@ -34,5 +34,5 @@ export function buildWall(b: MeshBuf, w: Wall, cx: number, cz: number, detail: b
   if (detail) { b.use(MAT.CONCRETE, 1, seed); strip(-0.12, y - 0.32, -0.12, y + 0.14); strip(-0.12, y + 0.14, 0.42, y + 0.14); strip(0.42, y + 0.14, 0.42, y); }
   b.use(MAT.SLAB, 43, seed); strip(detail ? 0.42 : 0, y, paving, y); strip(paving, y, paving + 0.05, y - 1.1);
   // pile caps give the face a rhythm at the water line
-  if (detail) { b.use(MAT.CONCRETE, 2, seed); const n = Math.max(1, Math.round(l / 6.5)); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, x = w.ax + (w.bx - w.ax) * t, z = w.az + (w.bz - w.az) * t, ux = (w.bx - w.ax) / l, uz = (w.bz - w.az) / l, m = [-(w.na[0] + w.nb[0]) / 2, -(w.na[1] + w.nb[1]) / 2]; const p = [x + m[0] * 0.18, z + m[1] * 0.18]; b.beam([p[0], -2, p[1]], [p[0], y - 0.34, p[1]], 0.42); void ux; void uz; } }
+  if (detail) { b.use(MAT.CONCRETE, 2, seed); const n = Math.max(1, Math.round(l / 6.5)); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, x = w.ax + (w.bx - w.ax) * t, z = w.az + (w.bz - w.az) * t, m = [-(w.na[0] + w.nb[0]) / 2, -(w.na[1] + w.nb[1]) / 2]; const p = [x + m[0] * 0.18, z + m[1] * 0.18]; b.beam([p[0], -2, p[1]], [p[0], y - 0.34, p[1]], 0.42); } }
 }

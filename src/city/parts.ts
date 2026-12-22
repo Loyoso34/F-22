@@ -8,15 +8,14 @@ export const ellipse = (cx: number, cz: number, a: number, b: number, n = 24): P
 
 /** Body of revolution along local -z (nose first): rows of [distance from nose, radius x, radius y, centre height]. */
 export function fuselage(b: MeshBuf, rows: number[][], z0: number, seg = 14) {
-  const R: number[] = []; let len = 0;
-  rows.forEach((r, i) => { R.push(b.nv); const q = rows[Math.min(rows.length - 1, i + 1)], p = rows[Math.max(0, i - 1)], sl = (q[1] - p[1]) / Math.max(0.01, q[0] - p[0]); len = r[0]; for (let k = 0; k <= seg; k++) { const t = (k / seg) * 2 * Math.PI, c = Math.sin(t), s = Math.cos(t), l = Math.hypot(1, sl); b.v(c * r[1], r[3] + s * r[2], z0 + r[0], c / l, s / l, -sl / l, (k / seg) * 2 * Math.PI * 2, r[0]); } }); void len;
+  const R: number[] = [];
+  rows.forEach((r, i) => { R.push(b.nv); const q = rows[Math.min(rows.length - 1, i + 1)], p = rows[Math.max(0, i - 1)], sl = (q[1] - p[1]) / Math.max(0.01, q[0] - p[0]); for (let k = 0; k <= seg; k++) { const t = (k / seg) * 2 * Math.PI, c = Math.sin(t), s = Math.cos(t), l = Math.hypot(1, sl); b.v(c * r[1], r[3] + s * r[2], z0 + r[0], c / l, s / l, -sl / l, (k / seg) * 2 * Math.PI * 2, r[0]); } });
   for (let i = 1; i < rows.length; i++) for (let k = 0; k < seg; k++) { const a = R[i - 1] + k, c = R[i] + k; b.tri(a, a + 1, c + 1); b.tri(a, c + 1, c); }
 }
 /** Tapered wing panel from a root to a tip section: each [x, y, zLeading, chord, thickness]. */
 export function panel(b: MeshBuf, r: number[], t: number[]) {
   const S = (q: number[], z: number, y: number) => [q[0], q[1] + y * q[4], q[2] + z * q[3]], prof = [[0, 0], [0.12, 0.42], [0.4, 0.5], [1, 0.03]], low = [[0, 0], [0.12, -0.36], [0.4, -0.42], [1, -0.03]], f = t[0] < r[0] || (t[0] === r[0] && t[1] < r[1]);
   for (const [pr, up] of [[prof, true], [low, false]] as const) for (let i = 1; i < pr.length; i++) { const a = S(r, pr[i - 1][0], pr[i - 1][1]), c = S(r, pr[i][0], pr[i][1]), d = S(t, pr[i][0], pr[i][1]), e = S(t, pr[i - 1][0], pr[i - 1][1]); if (up !== f) b.quad(c, d, e, a); else b.quad(a, e, d, c); }
-  const T = [...prof.map((q) => S(t, q[0], q[1])), ...low.slice(1, 3).reverse().map((q) => S(t, q[0], q[1]))]; void T;
 }
 /** Narrow- or wide-body jet standing on its gear, nose towards local -z. */
 export function airliner(b: MeshBuf, x: number, y: number, z: number, hdg: number, k: number, livery: number, lod = 0) {
@@ -37,10 +36,10 @@ export function wheel(b: MeshBuf, x: number, y: number, z: number, r: number, w:
   for (const s of [-1, 1]) { const f = b.nv; b.v(x + (s * w) / 2, y, z, s, 0, 0, 0, 0); for (let i = 0; i <= seg; i++) { const a = (i / seg) * 2 * Math.PI; b.v(x + (s * w) / 2, y + Math.sin(a) * r, z + Math.cos(a) * r, s, 0, 0, 0, 0); } for (let i = 0; i < seg; i++) if (s > 0) b.tri(f, f + 2 + i, f + 1 + i); else b.tri(f, f + 1 + i, f + 2 + i); }
 }
 /** Lofted vehicle body: side profile rows [z, bottom, top, half width low, half width high], front at the first row. */
-export function loft(b: MeshBuf, rows: number[][], glassFrom = 99) {
+export function loft(b: MeshBuf, rows: number[][]) {
   const S = (r: number[]) => [[-r[3], r[1]], [-r[3], r[1] + (r[2] - r[1]) * 0.55], [-r[4], r[2]], [r[4], r[2]], [r[3], r[1] + (r[2] - r[1]) * 0.55], [r[3], r[1]]];
   for (let i = 1; i < rows.length; i++) { const A = S(rows[i - 1]), B = S(rows[i]); for (let k = 0; k < 5; k++) b.quad([B[k][0], B[k][1], rows[i][0]], [A[k][0], A[k][1], rows[i - 1][0]], [A[k + 1][0], A[k + 1][1], rows[i - 1][0]], [B[k + 1][0], B[k + 1][1], rows[i][0]]); }
-  for (const [r, f] of [[rows[0], true], [rows[rows.length - 1], false]] as const) { const s = S(r); if (f) { b.quad([s[5][0], s[5][1], r[0]], [s[0][0], s[0][1], r[0]], [s[1][0], s[1][1], r[0]], [s[4][0], s[4][1], r[0]]); b.quad([s[4][0], s[4][1], r[0]], [s[1][0], s[1][1], r[0]], [s[2][0], s[2][1], r[0]], [s[3][0], s[3][1], r[0]]); } else { b.quad([s[0][0], s[0][1], r[0]], [s[5][0], s[5][1], r[0]], [s[4][0], s[4][1], r[0]], [s[1][0], s[1][1], r[0]]); b.quad([s[1][0], s[1][1], r[0]], [s[4][0], s[4][1], r[0]], [s[3][0], s[3][1], r[0]], [s[2][0], s[2][1], r[0]]); } } void glassFrom;
+  for (const [r, f] of [[rows[0], true], [rows[rows.length - 1], false]] as const) { const s = S(r); if (f) { b.quad([s[5][0], s[5][1], r[0]], [s[0][0], s[0][1], r[0]], [s[1][0], s[1][1], r[0]], [s[4][0], s[4][1], r[0]]); b.quad([s[4][0], s[4][1], r[0]], [s[1][0], s[1][1], r[0]], [s[2][0], s[2][1], r[0]], [s[3][0], s[3][1], r[0]]); } else { b.quad([s[0][0], s[0][1], r[0]], [s[5][0], s[5][1], r[0]], [s[4][0], s[4][1], r[0]], [s[1][0], s[1][1], r[0]]); b.quad([s[1][0], s[1][1], r[0]], [s[4][0], s[4][1], r[0]], [s[3][0], s[3][1], r[0]], [s[2][0], s[2][1], r[0]]); } }
 }
 export type Vehicle = 'car' | 'suv' | 'pickup' | 'van' | 'fuel' | 'tug' | 'bus' | 'truck' | 'fire';
 /** Road and ramp vehicles, front towards local -z. */

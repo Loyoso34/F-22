@@ -1,6 +1,6 @@
 /** Every tree species photographed from 16 directions at start-up, for drawing distant trees as single cards. */
 import * as THREE from 'three/webgpu';
-import { Discard, Fn, If, attribute, cos, float, floor, max, mix, mod, normalize, sin, smoothstep, sqrt, step, texture, uniform, uv, varyingProperty, vec2, vec3, vec4, instanceIndex } from '../render/tsl';
+import { Discard, Fn, If, attribute, cos, float, floor, max, mix, mod, normalize, sin, sqrt, step, texture, uv, varyingProperty, vec2, vec3, vec4, instanceIndex } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { Pass, dataTexture, makeTarget, rawMaterial } from '../render/gpu';
 import { LEAF_N } from './leaves';
@@ -21,7 +21,7 @@ export class TreeAtlas {
   }
   /** Draw all views once. Each instance of a tree is one view, placed in its cell of the atlas by the vertex shader. */
   render(r: THREE.WebGPURenderer) {
-    const big = [0, 1].map((k) => makeTarget(W * 2, H * 2, { mip: true, type: THREE.UnsignedByteType, depth: true, name: 'treeBig' + k })), scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), sp = uniform(0), dims = uniform(new THREE.Vector2()), made: { dispose(): void }[] = [];
+    const big = [0, 1].map((k) => makeTarget(W * 2, H * 2, { mip: true, type: THREE.UnsignedByteType, depth: true, name: 'treeBig' + k })), scene = new THREE.Scene(), cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1), made: { dispose(): void }[] = [];
     const material = (mode: number, s: number) => {
       const vN = varyingProperty('vec3', 'aN'), vU = varyingProperty('vec2', 'aU'), vC = varyingProperty('vec4', 'aC'), [h, rad] = SIZE[s];
       const vertex = Fn(() => {
@@ -45,7 +45,7 @@ export class TreeAtlas {
       const p = new Pass(Fn(() => { const q = uv(), t = (l: number) => texture(T.texture, q).level(l), a = t(1).toVar(), b = t(3), c = t(5), f = a.a.toVar(); let v: N = a.rgb.div(max(a.a, 0.01)); v = mix(b.rgb.div(max(b.a, 0.01)), v, step(0.02, a.a)); v = mix(c.rgb.div(max(c.a, 0.01)), v, step(0.02, max(a.a, b.a))); return vec4(v, mode ? 1 : f); })(), 'treeDown' + mode);
       p.render(r, mode ? this.shape : this.color); made.push(p.material);
     }
-    r.setRenderTarget(null); for (const m of made) m.dispose(); for (const b of big) b.dispose(); void sp; void dims; void smoothstep;
+    r.setRenderTarget(null); for (const m of made) m.dispose(); for (const b of big) b.dispose();
   }
   dispose() { this.leaves.dispose(); this.color.dispose(); this.shape.dispose(); for (const l of this.geo) for (const g of l) g.dispose(); }
 }

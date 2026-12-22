@@ -1,13 +1,12 @@
 /** Trees around the camera: modelled ones close by, single cards from the species atlas out to the painted canopy of the terrain. */
 import * as THREE from 'three/webgpu';
-import { Discard, Fn, If, asin, atan, attribute, clamp, cos, cross, dot, float, floor, fwidth, instanceIndex, length, max, min, mix, mod, modelWorldMatrix, normalize, pow, round, saturate, screenUV, sin, smoothstep, sqrt, step, texture, uniform, uniformArray, varying, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Discard, Fn, If, asin, atan, attribute, clamp, cos, cross, float, floor, fwidth, length, max, mix, mod, modelWorldMatrix, normalize, pow, round, saturate, screenUV, sin, smoothstep, sqrt, step, texture, uniform, uniformArray, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { rawMaterial } from '../render/gpu';
 import { LAYER } from '../render/shadows';
 import { depthMode, makeCurve, toClip } from '../render/space';
 import type { V3 } from '../core/math';
 import type { World } from '../world/world';
-import { TOWNS } from '../world/design';
 import { ELEV, TreeAtlas, leafColour } from './atlas';
 import { foliage } from './foliage';
 import { SIZE, SPECIES } from './species';
@@ -101,7 +100,7 @@ export class Forest {
     if (!high) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const x = (i + 0.5) * S, z = (j + 0.5) * S, h = Math.hypot(Math.max(0, Math.abs(x - cam[0]) - S / 2), Math.max(0, Math.abs(z - cam[2]) - S / 2)); if (h > R) continue; const c = this.cell(i, j);
       if (c.state === 0) { c.state = 1; this.loading++; this.w.pool.run<TreeCell>({ kind: 'trees', cx: c.x, cz: c.z } as never, () => (this.tick - c.used > 40 ? -1 : 2.5e5 - Math.hypot(c.x - this.w.e.camAbs[0], c.z - this.w.e.camAbs[2]) * 10), (r) => { this.loading--; this.build(c, r); }, () => { this.loading--; c.state = 0; }); }
-      if (!c.o || !c.t) continue; const d = Math.hypot(h, Math.max(0, cam[1] - c.hi)); if (d > R) continue; const n = c.t.pos.length / 4, keep = Math.min(1, Math.max(0.14, Math.pow((700 * k) / Math.max(d, 1), 1.35)) * 1.1 + 0.02), g = c.o.geometry as THREE.InstancedBufferGeometry; g.instanceCount = Math.ceil(n * keep); c.o.visible = true; c.cast!.visible = d < 1300 * k; this.count += g.instanceCount;
+      if (!c.o || !c.t) continue; const d = Math.hypot(h, Math.max(0, cam[1] - c.hi)); if (d > R || (d > 1300 * k && this.w.horizon.hides(x - S / 2, z - S / 2, S, c.hi))) continue; const n = c.t.pos.length / 4, keep = Math.min(1, Math.max(0.14, Math.pow((700 * k) / Math.max(d, 1), 1.35)) * 1.1 + 0.02), g = c.o.geometry as THREE.InstancedBufferGeometry; g.instanceCount = Math.ceil(n * keep); c.o.visible = true; c.cast!.visible = d < 1300 * k; this.count += g.instanceCount;
     }
     if (this.dirty || Math.hypot(cam[0] - this.last[0], cam[1] - this.last[1], cam[2] - this.last[2]) > 4) this.gather(cam);
     if (this.tick % 40 === 0) for (const c of this.cells.values()) if (this.tick - c.used > 240 && c.state !== 1) this.drop(c);
@@ -117,5 +116,5 @@ export class Forest {
   }
   private push(sp: number, lod: number, c: Cell, p: Float32Array, a: Uint8Array, q: number, o: V3) { const n = this.near[lod * SPECIES + sp]; if (n.n >= CAP) return; const k = n.n++ * 4, P = n.pos.array as Float32Array, A = n.aux.array as Uint8Array; P[k] = p[q] + c.x - o[0]; P[k + 1] = p[q + 1]; P[k + 2] = p[q + 2] + c.z - o[2]; P[k + 3] = p[q + 3]; A[k] = a[q]; A[k + 1] = a[q + 1]; A[k + 2] = a[q + 2]; A[k + 3] = a[q + 3]; }
   private drop(c: Cell) { this.cells.delete(c.key); if (c.o) { this.root.remove(c.o, c.cast!); c.o.geometry.dispose(); } }
-  dispose() { for (const c of [...this.cells.values()]) this.drop(c); this.w.e.scene.remove(this.root, this.nearRoot); for (const n of this.near) n.mesh.geometry.dispose(); this.atlas.dispose(); void TOWNS; void varying; void instanceIndex; void dot; void min; }
+  dispose() { for (const c of [...this.cells.values()]) this.drop(c); this.w.e.scene.remove(this.root, this.nearRoot); for (const n of this.near) n.mesh.geometry.dispose(); this.atlas.dispose(); }
 }

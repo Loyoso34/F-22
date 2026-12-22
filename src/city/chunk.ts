@@ -9,9 +9,9 @@ import { Dice, dock, dwelling, villa } from './houses';
 import { hoods, walk } from './hoods';
 import { LANDMARKS, landmark } from './landmarks';
 import { SITES, harbour } from './harbour';
-import { GRIDS, HALVED, K, isArt, rowW, toGrid, toWorld } from './lattice';
-import type { BlockMap, Grid } from './lattice';
-import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, lotHash, place, street } from './lots';
+import { GRIDS, K, isArt, toGrid, toWorld } from './lattice';
+import type { BlockMap } from './lattice';
+import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, lotHash, place } from './lots';
 import type { Block, House } from './lots';
 import { MAT, MeshBuf } from './mesh';
 import { buildWall, seawalls } from './seawall';
@@ -56,7 +56,7 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
 
 function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
   const { b, lod } = q, spec = LOTS[k.k], big = !isHouses(k.k); if (lod < 2) { streetLamps(q, S, k, cx, cz); traffic(q, S, k, cx, cz); }
-  if (!spec || (lod >= 2 && !big)) return; const [n, rows] = spec, L = k.P - k.p0 - k.p1, Q = k.Q - k.q0 - k.q1, LW = L / n, D = Q / rows, hav = HALVED(k.k), water = (k.flags & 16) !== 0;
+  if (!spec || (lod >= 2 && !big)) return; const [n, rows] = spec, L = k.P - k.p0 - k.p1, Q = k.Q - k.q0 - k.q1, LW = L / n, D = Q / rows, water = (k.flags & 16) !== 0;
   for (let row = 0; row < rows; row++) for (let i = 0; i < n; i++) {
     const s = seedOf(k, row * 16 + i), pc = k.p0 + (i + 0.5) * LW, qc = k.q0 + (row + 0.5) * D; place(k, pc, qc, W); const x = W[0], z = W[1], h = S.at(x, z); if (S.inland || h < 1.15) continue;
     if (water) { let ok = true; for (const [a, c] of [[-0.42, -0.4], [0.42, -0.4], [0.42, 0.4], [-0.42, 0.4]]) { place(k, pc + a * LW, qc + c * D, W); if (S.at(W[0], W[1]) < 0.95 || S.inland) ok = false; } if (!ok) continue; }
@@ -68,13 +68,13 @@ function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
       house(hh, LW, H0); const R = k.k === K.DESERT ? ROOFS_DESERT : ROOFS, H = dwelling(b, H0, LW, D, R[H0.roof], k.seed, lod); q.solid(LW / 2, H0.setback + H0.d / 2, H0.w / 2, H0.d / 2, 0, H + 2.4); continue;
     }
     // larger lots: origin in the middle, front at local -z
-    const frame = (p: number, r: number, turn = 0) => { place(k, pc + p, qc + r, W); b.frame(W[0] - cx, h, W[1] - cz, a + turn); }; frame(0, 0); lot(q, S, k, i, row, s, LW, D, x, z, frame, hav);
+    const frame = (p: number, r: number, turn = 0) => { place(k, pc + p, qc + r, W); b.frame(W[0] - cx, h, W[1] - cz, a + turn); }; frame(0, 0); lot(q, k, i, row, s, LW, D, x, z, frame);
   }
 }
-function lot(q: Out, S: WorldShape, k: Block, i: number, row: number, s: number, w: number, d: number, x: number, z: number, frame: (p: number, r: number, turn?: number) => void, halved: boolean) {
-  const { lod } = q, r = new Dice(s, 12), kd = k.k, sg = row ? -1 : 1; void S;
+function lot(q: Out, k: Block, i: number, row: number, s: number, w: number, d: number, x: number, z: number, frame: (p: number, r: number, turn?: number) => void) {
+  const { lod } = q, r = new Dice(s, 12), kd = k.k, sg = row ? -1 : 1;
   if (kd === K.CORE || kd === K.FINANCE || kd === K.MIDTOWN) {
-    void halved; const W2 = w - 8.5 - 2, bay = smooth(-600, 1300, x), cl = 0.5 + 0.5 * fbm2(x / 520, z / 520, 2, 301), e = hash01(k.i * 2 + i, k.j, 302), pk = kd === K.CORE ? 1 : kd === K.FINANCE ? 0.95 : 0.62; let H = pk * (38 + 150 * e * e + 95 * cl * (0.35 + 0.65 * bay)) * (kd === K.MIDTOWN ? 0.55 + 0.75 * bay : 1); H = Math.min(H, 252);
+    const W2 = w - 8.5 - 2, bay = smooth(-600, 1300, x), cl = 0.5 + 0.5 * fbm2(x / 520, z / 520, 2, 301), e = hash01(k.i * 2 + i, k.j, 302), pk = kd === K.CORE ? 1 : kd === K.FINANCE ? 0.95 : 0.62; let H = pk * (38 + 150 * e * e + 95 * cl * (0.35 + 0.65 * bay)) * (kd === K.MIDTOWN ? 0.55 + 0.75 * bay : 1); H = Math.min(H, 252);
     frame((i ? 1 : -1) * 4.25, 0); if (kd === K.MIDTOWN && e < 0.30) { if (r.chance(0.55)) midrise(q, s, W2 * 0.86, d * 0.7, 3 + r.int(6), { office: r.chance(0.4) }); else shops(q, s, W2 * 0.8, d * 0.5, false); return; } if (e < 0.035) return; if (r.chance(0.045)) { construction(q, s, W2, d - 3, H * 0.8); return; }
     if (lod === 3 && H < 25) return; tower(q, s, W2, d - 3, H, r.chance(kd === K.CORE ? 0.62 : kd === K.FINANCE ? 0.40 : 0.28)); return;
   }
@@ -116,10 +116,10 @@ export function lampPost(q: Out | Build, x: number, z: number, y: number, dir: n
 }
 function streetLamps(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
   const { g } = k, f = k.flags; for (const [bit, along, line, art] of [[1, 'u', k.j, isArt(k.j, g.av)], [4, 'v', k.i, isArt(k.i, g.au)], [2, 'u', k.j + 1, isArt(k.j + 1, g.av)], [8, 'v', k.i + 1, isArt(k.i + 1, g.au)]] as const) {
-    if (!(f & bit)) continue; if (!art && (bit === 2 || bit === 8)) continue; const len = along === 'u' ? g.cu : g.cv, s = bit === 2 || bit === 8 ? -1 : 1, car = art ? 10.2 : 5.2; void rowW;
+    if (!(f & bit)) continue; if (!art && (bit === 2 || bit === 8)) continue; const len = along === 'u' ? g.cu : g.cv, s = bit === 2 || bit === 8 ? -1 : 1, car = art ? 10.2 : 5.2;
     for (let t = 19; t < len; t += 38) { const u = along === 'u' ? k.i * g.cu + t : line * g.cu + s * car, v = along === 'u' ? line * g.cv + s * car : k.j * g.cv + t; toWorld(g, u, v, W); const x = W[0], z = W[1], y = S.at(x, z); if (y < 1 || S.inland) continue; toWorld(g, u - (along === 'v' ? s : 0), v - (along === 'u' ? s : 0), W); lampPost(q, x, z, y, Math.atan2(W[1] - z, W[0] - x), art ? 10.5 : 7.5, art ? 2600 : 900, cx, cz, art); }
   }
-  void street; void ({} as Grid);
+ 
 }
 
 /**

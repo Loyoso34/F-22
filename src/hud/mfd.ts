@@ -5,11 +5,11 @@ import type { Snapshot } from '../sim/snapshot';
 import { AIRFIELDS, ROADS, TOWNS } from '../world/design';
 import { CHARTS } from '../world/chart';
 import { LAYER } from '../render/shadows';
-import { Discard, Fn, abs, float, max, mix, positionGeometry, smoothstep, step, texture, uniform, varying, vec2, vec3, vec4 } from '../render/tsl';
+import { Discard, Fn, abs, max, mix, positionGeometry, smoothstep, step, texture, uniform, varying, vec2, vec3, vec4 } from '../render/tsl';
 import { dataTexture, makeTarget, rawMaterial } from '../render/gpu';
 import type { FlightData } from './data';
 import { group, mmss, pad } from './data';
-import { CHAR_W, VectorBatch, panelMaterial } from './vector';
+import { VectorBatch, panelMaterial } from './vector';
 
 const W = 1024, H = 768;
 /** Atlas rectangles, in the order the aircraft material expects. */
@@ -26,7 +26,7 @@ const PAGES: Page[] = ['ENG', 'FCS', 'SYS', 'PERF'];
 /** The six cockpit displays, drawn into one texture atlas at a reduced rate. */
 export class Displays {
   readonly target = makeTarget(W, H, { name: 'displays', type: THREE.UnsignedByteType });
-  readonly batch = new VectorBatch(4200); private readonly scene = new THREE.Scene(); private readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private readonly mapMesh: THREE.Mesh;
+  readonly batch = new VectorBatch(4200); readonly scene = new THREE.Scene(); readonly cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); private readonly mapMesh: THREE.Mesh;
   range = 2; page: [Page, Page, Page] = ['ENG', 'FCS', 'SYS']; private t = 0; private blink = 0;
   private readonly center = uniform(new THREE.Vector2()); private readonly rot = uniform(new THREE.Vector2(1, 0)); private readonly half = uniform(20000); private readonly near = uniform(0); private readonly far = uniform(0);
   private readonly charts: THREE.DataTexture[];
@@ -43,14 +43,14 @@ export class Displays {
       const u0 = at(0), u1 = at(1), e0 = max(abs(u0.x.sub(0.5)), abs(u0.y.sub(0.5))), e1 = max(abs(u1.x.sub(0.5)), abs(u1.y.sub(0.5))), k0 = smoothstep(0.48, 0.46, e0).mul(this.near).toVar(), k1 = step(e1, 0.5).mul(this.far);
       const c = mix(mix(vec4(0, 0.5, 0, 1), texture(this.charts[1], u1), k1), texture(this.charts[0], u0), k0).toVar(), e = c.b.mul(c.b).mul(4000);
       const land = mix(mix(vec3(0.045, 0.085, 0.060), vec3(0.120, 0.105, 0.060), smoothstep(50, 900, e)), vec3(0.22, 0.20, 0.17), smoothstep(900, 2600, e)).mul(c.g.mul(1.5).add(0.25)), sea = mix(vec3(0.012, 0.045, 0.080), vec3(0.004, 0.012, 0.030), c.a);
-      const coast = smoothstep(0.5, 0, abs(c.r.sub(0.5)).div(max(c.r.fwidth(), 0.02))).mul(0.5); void float; Discard(vP.x.greaterThan(2)); return vec4(mix(sea, land, c.r).add(vec3(0.10, 0.34, 0.36).mul(coast)), 1);
+      const coast = smoothstep(0.5, 0, abs(c.r.sub(0.5)).div(max(c.r.fwidth(), 0.02))).mul(0.5); Discard(vP.x.greaterThan(2)); return vec4(mix(sea, land, c.r).add(vec3(0.10, 0.34, 0.36).mul(coast)), 1);
     })();
     return rawMaterial('map', vertex, fragment, { depthTest: false, depthWrite: false });
   }
   /** Draw at about 20 Hz. Returns true when the atlas was updated. */
   update(r: THREE.WebGPURenderer, v: Snapshot, f: FlightData, dt: number, sys: { battery: number; auto: number; tvc: boolean; units?: string }, force = false) {
     this.t += dt; this.blink = (this.blink + dt) % 1; if (this.t < 0.05 && !force) return false; this.t = 0; const b = this.batch.begin(), ess = v[CH.ess] > 0.5, main = v[CH.main] > 0.5; this.mapMesh.visible = main;
-    if (main) { b.region(0); this.nav(b, f, v); b.region(1); this.draw(this.page[0], b, f, v, sys); b.region(2); this.draw(this.page[1], b, f, v, sys); }
+    if (main) { b.region(0); this.nav(b, f); b.region(1); this.draw(this.page[0], b, f, v, sys); b.region(2); this.draw(this.page[1], b, f, v, sys); }
     if (ess) { b.region(3); this.draw(this.page[2], b, f, v, sys); b.region(4); this.icaws(b, f); b.region(5); this.standby(b, f); }
     b.end(); const old = r.getRenderTarget(); r.setRenderTarget(this.target); r.clear(true, false, false); r.render(this.scene, this.cam); r.setRenderTarget(old); return true;
   }
@@ -58,8 +58,8 @@ export class Displays {
   zoom(d: number) { this.range = clamp(this.range + d, 0, RANGES.length - 1); }
 
   // ---------------------------------------------------------------- navigation map
-  private nav(b: VectorBatch, f: FlightData, v: Snapshot) {
-    const R = RANGES[this.range], S = (R * 1852) / 0.92, h = f.hdg * DEG, c = Math.cos(h), s = Math.sin(h), px = f.pos[0], pz = f.pos[2], cy = -0.2, w = 0.006; void v;
+  private nav(b: VectorBatch, f: FlightData) {
+    const R = RANGES[this.range], S = (R * 1852) / 0.92, h = f.hdg * DEG, c = Math.cos(h), s = Math.sin(h), px = f.pos[0], pz = f.pos[2], cy = -0.2, w = 0.006;
     (this.center.value as THREE.Vector2).set(px, pz); (this.rot.value as THREE.Vector2).set(c, s); this.half.value = S;
     const P = (x: number, z: number): [number, number] => { const dx = (x - px) / S, dz = (z - pz) / S; return [dx * c + dz * s, cy + dx * s - dz * c]; }, seen = (p: number[], m = 0.2) => Math.abs(p[0]) < 1 + m && Math.abs(p[1]) < 1 + m;
     // roads and towns
@@ -138,11 +138,11 @@ export class Displays {
     A.forEach((a, i) => { const x = i & 1 ? 0.06 : -1.24, y = 0.55 - (i >> 1) * 0.30; b.color(...(a.sev === 'W' ? RED : a.sev === 'C' ? AMBER : CYAN)); if (a.sev !== 'W' || this.blink < 0.6) b.text(a.text.slice(0, 10), x, y, 0.135, -1); }); b.color(...DIM).text('FUEL', -1.24, -0.84, 0.10, -1).color(...WHITE).text((f.fuel / 1000).toFixed(1), -0.55, -0.84, 0.13, -1).color(...DIM).text('PWR', 0.10, -0.84, 0.10, -1).color(...WHITE).text(f.power, 1.24, -0.84, 0.13, 1);
   }
   private standby(b: VectorBatch, f: FlightData) {
-    const cy = 0.08, k = 0.028; b.frame(0, cy, f.roll); const p = f.pitch * RAD; b.color(0.10, 0.34, 0.62, 1); const yh = -p * k, C = (y: number) => clamp(y, -0.58, 0.58);
+    const cy = 0.08, k = 0.028; b.frame(0, cy, f.roll); const p = f.pitch * RAD; b.color(0.10, 0.34, 0.62, 1); const yh = -p * k;
     // sky and ground as stacked bars, clipped to a circle
     for (let i = 0; i < 24; i++) { const y0 = -0.58 + (i * 1.16) / 24, y1 = y0 + 1.16 / 24, m = (y0 + y1) / 2, w = Math.sqrt(Math.max(0, 0.58 * 0.58 - m * m)); if (y1 <= yh) b.color(0.28, 0.17, 0.08).fill(-w, y0, w, y1 + 0.004); else if (y0 >= yh) b.color(0.08, 0.28, 0.55).fill(-w, y0, w, y1 + 0.004); else { b.color(0.28, 0.17, 0.08).fill(-w, y0, w, yh); b.color(0.08, 0.28, 0.55).fill(-w, yh, w, y1 + 0.004); } }
-    b.color(...WHITE); if (Math.abs(yh) < 0.57) { const w = Math.sqrt(0.58 * 0.58 - yh * yh); b.line(-w, yh, w, yh, 0.016); } for (let e = -90; e <= 90; e += 10) { const y = (e - p) * k; if (e && Math.abs(y) < 0.46) b.line(-0.14, y, 0.14, y, 0.010).text(String(Math.abs(e)), 0.22, y, 0.075); } void C;
+    b.color(...WHITE); if (Math.abs(yh) < 0.57) { const w = Math.sqrt(0.58 * 0.58 - yh * yh); b.line(-w, yh, w, yh, 0.016); } for (let e = -90; e <= 90; e += 10) { const y = (e - p) * k; if (e && Math.abs(y) < 0.46) b.line(-0.14, y, 0.14, y, 0.010).text(String(Math.abs(e)), 0.22, y, 0.075); }
     b.reset().color(...AMBER).path([-0.34, cy, -0.12, cy, -0.06, cy - 0.07, 0, cy, 0.06, cy - 0.07, 0.12, cy, 0.34, cy], 0.022); b.color(...DIM).circle(0, cy, 0.59, 0.012, 28);
-    b.color(...GREEN).text(pad(f.ias, 3), -0.70, cy + 0.02, 0.17, 1).text(group(Math.round(f.alt / 10) * 10), 1.29, cy + 0.02, 0.15, 1).text(pad(wrap360(Math.round(f.hdg)) || 360, 3), 0, -0.80, 0.16).color(...DIM).text('KCAS', -0.70, cy - 0.20, 0.085, 1).text('FT', 1.29, cy - 0.20, 0.085, 1).text('M ' + f.mach.toFixed(2), -0.70, 0.62, 0.10, 1).text(((f.vs >= 0 ? '+' : '-') + (Math.abs(f.vs) / 1000).toFixed(1)), 1.29, 0.62, 0.10, 1); void CHAR_W;
+    b.color(...GREEN).text(pad(f.ias, 3), -0.70, cy + 0.02, 0.17, 1).text(group(Math.round(f.alt / 10) * 10), 1.29, cy + 0.02, 0.15, 1).text(pad(wrap360(Math.round(f.hdg)) || 360, 3), 0, -0.80, 0.16).color(...DIM).text('KCAS', -0.70, cy - 0.20, 0.085, 1).text('FT', 1.29, cy - 0.20, 0.085, 1).text('M ' + f.mach.toFixed(2), -0.70, 0.62, 0.10, 1).text(((f.vs >= 0 ? '+' : '-') + (Math.abs(f.vs) / 1000).toFixed(1)), 1.29, 0.62, 0.10, 1);
   }
 }

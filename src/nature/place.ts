@@ -5,7 +5,7 @@ import { corridor } from '../city/corridor';
 import { hoods } from '../city/hoods';
 import type { VLot } from '../city/hoods';
 import { LANDMARKS } from '../city/landmarks';
-import { GRIDS, K, gridAt, isArt, toGrid, toWorld } from '../city/lattice';
+import { GRIDS, K, gridAt, toGrid, toWorld } from '../city/lattice';
 import type { BlockMap } from '../city/lattice';
 import { LOTS, blockAt, house, isHouses, lotHash, place, street } from '../city/lots';
 import type { Block, House } from '../city/lots';
@@ -67,5 +67,5 @@ function garden(b: Block, r: Rng, add: Add) {
   else if (k === K.MIXED || k === K.CAMPUS || k === K.INDUSTRIAL) { const m = k === K.CAMPUS ? 26 : k === K.MIXED ? 16 : 4; for (let i = 0; i < m; i++) { const e = r.next(), f = r.next(); at(b.p0 + (r.next() < 0.5 ? e * L : e < 0.5 ? 2.5 : L - 2.5), b.q0 + (r.next() < 0.6 ? (f < 0.5 ? 2.5 + 3 * f : Q - 2.5 - 3 * (1 - f)) : f * Q), tree(), 0.5 + 0.35 * r.next()); } }
   if (k === K.BEACH) for (let t = 6; t < b.P; t += 7) if (r.next() < 0.75) at(t, -4 - 14 * r.next(), SP.COCONUT, 0.7 + 0.4 * r.next());
   if (k === K.BAYSIDE || k === K.BEACH) for (let i = 0; i < 9; i++) at(b.p0 + (i + r.next()) * (L / 9), b.q0 + (k === K.BEACH ? 4 + 6 * r.next() : Q - 4 - 8 * r.next()), palm(), 0.6 + 0.3 * r.next());
-  void isArt;
+ 
 }

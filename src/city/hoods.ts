@@ -19,7 +19,7 @@ export function walk(p: number[][], step: number, closed = false): number[][] {
 }
 let cache: { s: WorldShape; h: Hood[] } | null = null;
 export function hoods(S: WorldShape): Hood[] {
-  if (cache?.s === S) return cache.h; const out: Hood[] = [], o = [0, 0]; void o;
+  if (cache?.s === S) return cache.h; const out: Hood[] = [];
   const dry = (x: number, z: number) => S.at(x, z) > 1.45 && !S.inland;
   /** Lots on one side of a lane. side 1 is to the right of its direction. */
   const row = (h: Hood, p: number[][], closed: boolean, side: number, off: number, w: number, depth: (s: number) => number, opt: { water: boolean; big: boolean; skip?: (x: number, z: number) => boolean; from?: number; to?: number }) => {
@@ -30,7 +30,7 @@ export function hoods(S: WorldShape): Hood[] {
       h.lots.push({ x: fx, z: fz, hdg: Math.atan2(-nx, nz), w: w - 0.6, d, seed: Math.floor(hash01(Math.round(fx), Math.round(fz), 61) * 65535), water: opt.water, big: opt.big });
     }
   };
-  LANTERNS.forEach(([x, z], i) => { const h: Hood = { name: 'lantern' + i, lanes: [], lots: [] }, ring = km(capsule([x, z - 0.35], [x, z + 0.35], 0.072, 13)), mid = z * 1000, skip = (_: number, q: number) => Math.abs(q - mid + (_ - x * 1000) * 0.027) < 27; h.lanes.push({ p: ring, w: 8 }); row(h, ring, true, -1, 6, 29, () => 56, { water: true, big: false, skip }); const inner = km(capsule([x, z - 0.30], [x, z + 0.30], 0.060, 9)); for (const s of [0, 1]) { const a = [[x * 1000 + (s ? 66 : -66), mid + (s ? 350 : -350)], [x * 1000 + (s ? 66 : -66), mid + (s ? -350 : 350)]]; row(h, a, false, 1 - 2 * 0 === 1 ? -1 : 1, -0.5, 27, () => 48, { water: false, big: false, skip }); } void inner; out.push(h); });
+  LANTERNS.forEach(([x, z], i) => { const h: Hood = { name: 'lantern' + i, lanes: [], lots: [] }, ring = km(capsule([x, z - 0.35], [x, z + 0.35], 0.072, 13)), mid = z * 1000, skip = (_: number, q: number) => Math.abs(q - mid + (_ - x * 1000) * 0.027) < 27; h.lanes.push({ p: ring, w: 8 }); row(h, ring, true, -1, 6, 29, () => 56, { water: true, big: false, skip }); for (const s of [0, 1]) { const a = [[x * 1000 + (s ? 66 : -66), mid + (s ? 350 : -350)], [x * 1000 + (s ? 66 : -66), mid + (s ? -350 : 350)]]; row(h, a, false, 1 - 2 * 0 === 1 ? -1 : 1, -0.5, 27, () => 48, { water: false, big: false, skip }); } out.push(h); });
   STARS.forEach(([a, b], i) => { const h: Hood = { name: 'star' + i, lanes: [], lots: [] }, c = km([a, b]), dx = c[1][0] - c[0][0], dz = c[1][1] - c[0][1], l = Math.hypot(dx, dz), e = 92, p = [[c[0][0] - (dx / l) * e, c[0][1] - (dz / l) * e], [c[1][0] + (dx / l) * e, c[1][1] + (dz / l) * e]]; h.lanes.push({ p, w: 9 }); for (const s of [-1, 1]) row(h, p, false, s, 7, 47, () => 138, { water: true, big: true, to: 0 }); out.push(h); });
   { // the shell: lots narrow towards the heart of the spiral
     const h: Hood = { name: 'nautilus', lanes: [], lots: [] }, p = km(nautilusCurve(180)), T = walk(p, 10).length * 10; h.lanes.push({ p, w: 8 }); const wd = (s: number) => (37 + 58 * Math.min(1, s / T)) - 8; for (const s of [-1, 1]) row(h, p, false, s, 6, 31, wd, { water: true, big: false, from: 150 }); out.push(h);

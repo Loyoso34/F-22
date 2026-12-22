@@ -42,10 +42,10 @@ function perlin(out: Float32Array, n: number, z0: number, z1: number, f: number,
 }
 /** Shape volume slices: billows (cellular) joined up by smooth noise. Returned as 16-bit values, equalised once complete. */
 export function baseSlices(z0: number, z1: number): Uint16Array {
-  const n = BASE_N, len = n * n * (z1 - z0), W = new Float32Array(len), S = new Float32Array(len), D = new Float32Array(len);
+  const n = BASE_N, len = n * n * (z1 - z0), W = new Float32Array(len), S = new Float32Array(len);
   worley(W, n, z0, z1, 6, 11, 0.50); worley(W, n, z0, z1, 12, 12, 0.32); worley(W, n, z0, z1, 24, 13, 0.18);
   perlin(S, n, z0, z1, 4, 21, 0.62); perlin(S, n, z0, z1, 8, 22, 0.30); perlin(S, n, z0, z1, 16, 23, 0.14);
-  const o = new Uint16Array(len); for (let i = 0; i < len; i++) o[i] = clamp((W[i] * 0.72 + (S[i] * 1.2 + 0.5) * 0.32) * 52000, 0, 65535); void D; return o;
+  const o = new Uint16Array(len); for (let i = 0; i < len; i++) o[i] = clamp((W[i] * 0.72 + (S[i] * 1.2 + 0.5) * 0.32) * 52000, 0, 65535); return o;
 }
 /** Fine erosion volume. */
 export function detailVolume(): Uint16Array {

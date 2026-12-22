@@ -32,8 +32,8 @@ export class MeshBuf {
   /** Set surface type, palette colour, random seed and an extra parameter for the following primitives. */
   use(mat: number, col: number, seed = this.seed, ext = 0) { this.mat = mat; this.col = col; this.seed = seed & 255; this.ext = ext & 255; return this; }
   private grow() {
-    const g = <T extends Int16Array | Int8Array | Uint16Array | Uint8Array>(a: T, m: number) => { const b = new (a.constructor as new (n: number) => T)(a.length * 2); b.set(a as never); void m; return b; };
-    if ((this.nv + 8) * 4 > this.p.length) { this.p = g(this.p, 4); this.n = g(this.n, 4); this.t = g(this.t, 2); this.d = g(this.d, 4); }
+    const g = <T extends Int16Array | Int8Array | Uint16Array | Uint8Array>(a: T) => { const b = new (a.constructor as new (n: number) => T)(a.length * 2); b.set(a as never); return b; };
+    if ((this.nv + 8) * 4 > this.p.length) { this.p = g(this.p); this.n = g(this.n); this.t = g(this.t); this.d = g(this.d); }
     if (this.ni + 36 > this.i.length) { const b = new Uint32Array(this.i.length * 2); b.set(this.i); this.i = b; }
   }
   /** Add a vertex in local coordinates; normal in local coordinates. */

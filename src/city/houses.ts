@@ -9,7 +9,7 @@ export class Dice { private n = 0; constructor(private readonly a: number, priva
 const CARS = [0, 0, 1, 7, 30, 29, 31, 24, 25, 7, 0, 22];
 /** Parked car light enough to be used by the thousand. Front towards local -z. */
 export function smallCar(b: MeshBuf, x: number, z: number, back: boolean, seed: number, y = 0) {
-  const s = back ? -1 : 1, R = (r: number[][]) => r.map(([q, ...o]) => [z + q * s, ...o]).sort((p, q) => p[0] - q[0]), ox = b.ox, oz = b.oz; void ox; void oz; const tall = seed % 3 === 0;
+  const s = back ? -1 : 1, R = (r: number[][]) => r.map(([q, ...o]) => [z + q * s, ...o]).sort((p, q) => p[0] - q[0]); const tall = seed % 3 === 0;
   const sh = (rows: number[][]) => { for (const r of rows) { r[1] += y; r[2] += y; } return rows; }; b.use(MAT.GLOSS, CARS[seed % CARS.length], seed); shift(b, x, sh(R([[-2.2, 0.3, 0.72, 0.84, 0.8], [-0.95, 0.25, tall ? 1.08 : 0.92, 0.9, 0.84], [2.15, 0.28, tall ? 1.1 : 0.95, 0.88, 0.8]]))); b.use(MAT.GLASS, 30, seed); shift(b, x, sh(R([[-1.0, 0.9, 0.95, 0.78, 0.76], [-0.3, 0.9, tall ? 1.72 : 1.4, 0.78, 0.62], [tall ? 1.7 : 1.0, 0.9, tall ? 1.74 : 1.4, 0.78, 0.62], [tall ? 2.05 : 1.75, 0.9, tall ? 1.2 : 0.98, 0.78, 0.7]])));
 }
 function shift(b: MeshBuf, x: number, rows: number[][]) { const n0 = b.nv; loft(b, rows); b.nudge(n0, x, 0, 0); }

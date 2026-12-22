@@ -4,13 +4,13 @@ import type { Key } from './i18n';
 
 const $ = (id: string) => document.getElementById(id)!;
 /** Relative cost of each loading stage; bytes and tiles move within their own share as they really arrive. */
-const STAGES = { gpu: 0.05, assets: 0.45, world: 0.10, aircraft: 0.08, shaders: 0.16, stream: 0.16 } as const;
+const STAGES = { gpu: 0.05, assets: 0.45, world: 0.10, aircraft: 0.06, fields: 0.04, shaders: 0.18, stream: 0.12 } as const;
 export type Stage = keyof typeof STAGES;
 const ORDER = Object.keys(STAGES) as Stage[];
 
 /** Drives the loading screen that is already on the page before any script runs. */
 export class BootScreen {
-  private readonly part: Record<Stage, number> = { gpu: 0, assets: 0, world: 0, aircraft: 0, shaders: 0, stream: 0 }; private shown = 0; private readonly root = $('boot');
+  private readonly part: Record<Stage, number> = { gpu: 0, assets: 0, world: 0, aircraft: 0, fields: 0, shaders: 0, stream: 0 }; private shown = 0; private readonly root = $('boot');
   constructor() { this.text(); }
   text(k: Key = 'st.boot') { $('st').textContent = t(k); }
   /** Report a stage as `f` complete. */

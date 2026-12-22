@@ -69,7 +69,7 @@ export class CameraRig {
       const hand = clamp(fov / 60, 0.06, 1) * 0.0022 * this.shake, near = sat(1 - dist / 320) * sat(V / 200) * 0.006 * this.shake * (0.4 + ab); this.q.multiply(_q.setFromEuler(_e.set((Math.sin(this.t * 0.9) + Math.sin(this.t * 2.3) * 0.5) * hand + wobble(this.t, 6) * near, (Math.sin(this.t * 0.7 + 2) + Math.sin(this.t * 1.9) * 0.5) * hand + wobble(this.t, 7) * near, 0)));
     } else {
       // --- spring-mounted outside cameras
-      const [bx, by, bz, roll, pitchK, base] = this.mode === 'close' ? [0, 2.3, 14.5, 0.72, 0.9, 54] : this.mode === 'far' ? [0, 7.5, 46, 0.10, 0.55, 42] : this.mode === 'orbit' ? [0, 2.0, 24, 0, 0, 46] : [0, 3.9, 22, 0.32, 0.78, 50]; void bx;
+      const [, by, bz, roll, pitchK, base] = this.mode === 'close' ? [0, 2.3, 14.5, 0.72, 0.9, 54] : this.mode === 'far' ? [0, 7.5, 46, 0.10, 0.55, 42] : this.mode === 'orbit' ? [0, 2.0, 24, 0, 0, 46] : [0, 3.9, 22, 0.32, 0.78, 50];
       // reference frame: heading and part of pitch and roll of the aircraft; near vertical it follows the airframe fully
       const f = _w.set(0, 0, -1).applyQuaternion(ac), steep = smooth(0.80, 0.97, Math.abs(f.y)), up = _u.set(0, 1, 0).applyQuaternion(ac).lerp(_e2.set(0, 1, 0), (1 - roll) * (1 - steep) * (up0(ac) > 0 || roll < 0.2 ? 1 : 0.35)); if (up.lengthSq() < 0.02) up.set(0, 1, 0).applyQuaternion(ac); const dir = _e3.set(f.x, f.y * pitchK, f.z).normalize();
       if (this.mode === 'orbit') { dir.set(f.x, 0, f.z); if (dir.lengthSq() < 0.05) dir.set(-_e2.set(0, 1, 0).applyQuaternion(ac).x, 0, -_e2.z); dir.normalize(); up.set(0, 1, 0); }

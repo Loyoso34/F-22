@@ -8,6 +8,7 @@ import { WorkerPool, workerCount } from './pool';
 import { decodeWorld } from './protocol';
 import { WorldShape } from './shape';
 import { PatchList, TileTree } from './quadtree';
+import { Horizon } from './horizon';
 import { TileStore } from './store';
 import { Terrain } from './terrain';
 import type { SurfaceDeps } from './terrain';
@@ -21,19 +22,19 @@ export class World {
   private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane()); private readonly fr = new THREE.Frustum(); private readonly m = new THREE.Matrix4();
   /** hooks for modules that place things in the world */
   readonly onUpdate: ((cam: V3, dt: number, time: number) => void)[] = [];
-  uploadsPerFrame = 3;
-  private constructor(readonly e: RenderEngine, readonly pool: WorkerPool, readonly shape: WorldShape, readonly store: TileStore, readonly tree: TileTree, readonly land: PatchList, readonly water: PatchList, readonly terrain: Terrain, readonly ocean: Ocean, readonly waves: Waves, readonly shade: TerrainShade, readonly deps: SurfaceDeps) {
+  uploadsPerFrame = 3; private readonly eye: V3 = [0, 0, 0];
+  private constructor(readonly e: RenderEngine, readonly pool: WorkerPool, readonly shape: WorldShape, readonly store: TileStore, readonly tree: TileTree, readonly land: PatchList, readonly water: PatchList, readonly terrain: Terrain, readonly ocean: Ocean, readonly waves: Waves, readonly shade: TerrainShade, readonly horizon: Horizon, readonly deps: SurfaceDeps) {
     e.scene.add(terrain.mesh, ocean.mesh); e.onOrigin.push((o) => shade.setOrigin(o)); e.prePasses.push((r, dt) => waves.update(r, e.frame.time.value as number, dt));
   }
   static async create(e: RenderEngine, files: Record<string, Uint8Array>, o: { layers?: number } = {}): Promise<World> {
     const pool = new WorkerPool(workerCount(), () => new Worker(new URL('../workers/world.worker.ts', import.meta.url), { type: 'module' })); pool.onError = (x) => console.error('world worker: ' + x);
     pool.init(files);
     const shapeP = decodeWorld(files).then((d) => new WorldShape(d)), detail = await pool.request<{ a: Uint8Array; b: Uint8Array; c: Uint8Array }>({ kind: 'detail' } as never, 2e9), shape = await shapeP;
-    const store = new TileStore(e.renderer, Math.min(o.layers ?? 512, e.maxLayers), 4), tree = new TileTree(store, pool), shade = new TerrainShade(pool), waves = new Waves();
+    const store = new TileStore(e.renderer, Math.min(o.layers ?? 512, e.maxLayers), 4), horizon = new Horizon(pool), tree = new TileTree(store, pool, horizon), shade = new TerrainShade(pool), waves = new Waves();
     e.light.occluders.push((p) => shade.visibility(p));
     const deps: SurfaceDeps = { light: e.light, shadows: e.shadows, atm: e.atm, noise: e.noise, store, mirror: e.mirror }, foam = dataTexture(detail.c, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true, mip: true, aniso: 4 });
     const land = new PatchList(900), water = new PatchList(900);
-    return new World(e, pool, shape, store, tree, land, water, new Terrain(deps, land, detail), new Ocean(deps, waves, water, foam), waves, shade, deps);
+    return new World(e, pool, shape, store, tree, land, water, new Terrain(deps, land, detail), new Ocean(deps, waves, water, foam), waves, shade, horizon, deps);
   }
   /** Materials are finalised after every light occluder and reflection source has been registered. */
   build() { this.terrain.build(); this.ocean.build(); }
@@ -42,7 +43,8 @@ export class World {
   update(dt: number, time: number) {
     const { e } = this, c = e.camera; this.m.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse); this.fr.setFromProjectionMatrix(this.m, c.coordinateSystem, c.reversedDepth);
     let n = 0; for (const p of this.fr.planes) if (Math.abs(p.constant) < 5e7 && Number.isFinite(p.constant)) this.planes[n++] = p;
-    this.tree.pump(this.uploadsPerFrame); this.tree.select({ cam: e.camAbs, planes: this.planes.slice(0, n), origin: e.origin }, this.land, this.water);
+    const c0 = e.camAbs, l = this.eye, lead: V3 = [0, 0, 0]; if (dt > 0) for (let i = 0; i < 3; i++) { const v = (c0[i] - l[i]) / dt; lead[i] = Math.abs(v) < 900 ? v * 0.12 : 0; l[i] = c0[i]; }
+    this.horizon.look(c0); this.horizon.update(c0, lead); this.tree.pump(this.uploadsPerFrame); this.tree.select({ cam: e.camAbs, planes: this.planes.slice(0, n), origin: e.origin }, this.land, this.water);
     this.terrain.sync(); this.ocean.sync(); this.shade.update(e.camAbs, e.light.dir.value, e.origin); this.pool.pump();
     for (const f of this.onUpdate) f(e.camAbs, dt, time);
   }

@@ -37,6 +37,7 @@ export class RenderEngine {
   scale = 1; width = 0; height = 0; outW = 0; outH = 0;
   /** hooks run each frame, in order, before the main pass */
   readonly prePasses: ((r: THREE.WebGPURenderer, dt: number) => void)[] = [];
+  /** scenes of their own that effects draw into some target; listed here so that their pipelines are prepared too */ readonly extras: { scene: THREE.Scene; target: THREE.RenderTarget | null; camera: THREE.Camera }[] = [];
   /** hooks run after shadows, right before the main pass */ readonly beforeMain: ((r: THREE.WebGPURenderer) => void)[] = [];
   readonly onOrigin: ((o: V3) => void)[] = [];
   moonLight = 0; overcast = 0; groundAlbedo: RGB = [0.07, 0.09, 0.10];
@@ -49,6 +50,8 @@ export class RenderEngine {
     this.frame = frame; this.scene.matrixWorldAutoUpdate = false; this.overlay.matrixWorldAutoUpdate = false; this.camera.matrixAutoUpdate = false;
   }
   post!: Post; readonly mirror = new Mirror(this);
+  /** Every pass that draws scene objects, as target and camera; materials need a pipeline for each. */
+  get views(): { target: THREE.RenderTarget; camera: THREE.Camera }[] { return [{ target: this.main, camera: this.camera }, { target: this.mirror.target, camera: this.mirror.cam }, ...[this.shadows.air, ...this.shadows.cascades].map((m) => ({ target: m.rt, camera: m.cam }))]; }
   get maxLayers() { return this.info.maxLayers; }
 
   static async create(canvas: HTMLCanvasElement, o: EngineOptions): Promise<RenderEngine> {

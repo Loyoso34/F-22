@@ -44,11 +44,11 @@ export class Trails {
     this.t += dt; const { W, data: D, s, ref } = this, o = this.e.origin; let any = false; if (!this.alive) { ref[0] = p[0][0]; ref[2] = p[0][2]; } (this.shiftBy.value as THREE.Vector2).set(ref[0] - o[0], ref[2] - o[2]); (this.wind.value as THREE.Vector3).set(wind[0], wind[1], wind[2]); this.now.value = this.t;
     for (let e = 0; e < this.emitters; e++) {
       const row = e * 2 * W * 4, r2 = row + W * 4, on = k[e] > 0.004; if (!on && !this.live[e]) continue;
-      const h = this.head[e], x = p[e][0] - ref[0], y = p[e][1], z = p[e][2] - ref[2];
+      const x = p[e][0] - ref[0], y = p[e][1], z = p[e][2] - ref[2];
       if (!this.live[e]) { this.live[e] = 1; for (let i = 0; i < W; i++) { D.set([x, y, z, this.t], row + i * 4); D.set([0, 1, 0, 0], r2 + i * 4); } this.last.set([x, y, z], e * 3); }
       // points shift towards the tail once the emitter has moved far enough; point 0 stays on the emitter
       const d = Math.hypot(x - this.last[e * 3], y - this.last[e * 3 + 1], z - this.last[e * 3 + 2]), flown = D[r2 + 6] + d; if (d > s.gap) { D.copyWithin(row + 4, row, row + (W - 1) * 4); D.copyWithin(r2 + 4, r2, r2 + (W - 1) * 4); this.last.set([x, y, z], e * 3); D.set([x, y, z, this.t], row + 4); D.set([k[e], life, flown, 0], r2 + 4); }
-      D.set([x, y, z, this.t], row); D.set([k[e], life, flown, 0], r2); let left = on; if (!on) for (let i = 1; i < W && !left; i++) if (D[r2 + i * 4] > 0.004 && this.t - D[row + i * 4 + 3] < D[r2 + i * 4 + 1]) left = true; this.live[e] = left ? 1 : 0; any ||= left; void h;
+      D.set([x, y, z, this.t], row); D.set([k[e], life, flown, 0], r2); let left = on; if (!on) for (let i = 1; i < W && !left; i++) if (D[r2 + i * 4] > 0.004 && this.t - D[row + i * 4 + 3] < D[r2 + i * 4 + 1]) left = true; this.live[e] = left ? 1 : 0; any ||= left;
     }
     this.alive = any ? 1 : 0; this.mesh.visible = any; if (any) this.tex.needsUpdate = true;
   }

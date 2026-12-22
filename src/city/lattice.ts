@@ -7,8 +7,6 @@ import type { Rdt } from '../core/rdt';
 import { smooth } from '../core/math';
 
 export const K = { NONE: 0, SUBURB: 1, VERGE: 2, PARK: 3, GOLF: 4, CAMPUS: 5, VILLAGE: 6, RESORT: 7, MIXED: 8, MIDTOWN: 9, CORE: 10, FINANCE: 11, BEACH: 12, DECO: 13, STRIP: 14, INDUSTRIAL: 15, DESERT: 16, FARM: 17, BAYSIDE: 18 } as const;
-/** Kinds whose blocks are divided by an extra street half way along u. */
-export const HALVED = (k: number) => k === K.MIDTOWN || k === K.CORE || k === K.FINANCE;
 export const FLAG = { N: 1, S: 2, W: 4, E: 8, WATER: 16 } as const;
 
 export interface Grid {
@@ -58,7 +56,3 @@ export class BlockMap {
   kind(g: Grid, i: number, j: number) { const k = this.index(g, i, j); return k < 0 ? 0 : this.d[k]; }
 }
 
-/** Residential lots: `n` along each street front, two rows back to back. */
-export const LOTS: Record<number, number> = { [K.SUBURB]: 7, [K.VILLAGE]: 7, [K.RESORT]: 5, [K.DESERT]: 5, [K.FARM]: 4 };
-/** Which side of its lot the driveway is on. */
-export const driveSide = (lot: number, seed: number, row: number) => (lot + seed + row) & 1;

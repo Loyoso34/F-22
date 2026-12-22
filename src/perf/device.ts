@@ -36,8 +36,8 @@ export class DeviceTest {
     if (this.running) return; this.running = true; this.stop = false; show(this.root, false); show(this.bar, true); const { g } = this, { s } = g, rows: Row[] = [], t0 = performance.now(), at = () => (performance.now() - t0) / 1000; const check = selfCheck();
     this.report = { when: new Date().toISOString(), ...(await this.device()), flightModel: { ok: check.ok, metresOff: check.off, stepMs: r2(check.stepMs) }, fingers: this.most, quality: g.set.v.quality, scenes: rows };
     for (let i = 0; !this.stop && (limit ? at() < limit : i < SCENES.length); i++) {
-      const c = SCENES[i % SCENES.length]; this.now.textContent = `${limit ? Math.floor(at() / 60) + ' / ' + limit / 60 + ' min' : i + 1 + ' / ' + SCENES.length}  ${t(('p.' + c.id) as Key)}`; await g.start(c.id, c.o); if (this.stop) break; g.deck.mode('off'); g.panels.hint(''); s.rig.set(c.cam, true); const { ac, ap, input } = s.sim;
-      if (c.id === 'takeoff') { g.controls.throttle = 1; } else if (ap.engage(ac)) { ap.toggleAlt(ac); ap.toggleHdg(ac); ap.speed = ac.cas; } void input;
+      const c = SCENES[i % SCENES.length]; this.now.textContent = `${limit ? Math.floor(at() / 60) + ' / ' + limit / 60 + ' min' : i + 1 + ' / ' + SCENES.length}  ${t(('p.' + c.id) as Key)}`; await g.start(c.id, c.o); if (this.stop) break; g.deck.mode('off'); g.panels.hint(''); s.rig.set(c.cam, true); const { ac, ap } = s.sim;
+      if (c.id === 'takeoff') { g.controls.throttle = 1; } else if (ap.engage(ac)) { ap.toggleAlt(ac); ap.toggleHdg(ac); ap.speed = ac.cas; }
       await wait(2000); g.stats.reset(); await wait(limit ? 14000 : 9000); if (this.stop || g.state !== 'flight') { if (!this.stop) continue; break; } const q = g.stats.read(), n = s.e.renderer.info.render;
       rows.push({ scene: c.id, at: Math.round(at()), fps: r2(q.fps), low1: r2(q.low1), avg: r2(q.avg), p99: r2(q.p99), worst: r2(q.worst), missed: q.missed, gpu: Number.isNaN(g.governor.gpu) ? null : r2(g.governor.gpu), cpu: r2(g.stats.cpu), physics: r2(s.sim.stepMs * s.sim.lastSteps), draws: n.drawCalls, tris: n.triangles, w: s.e.width, h: s.e.height, level: g.governor.level });
     }

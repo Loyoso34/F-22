@@ -69,8 +69,8 @@ export class FlightData {
     if (!live || g('ess') < 0.5) { this.master = ''; return; }
     // predictive ground probe: fly the current velocity with a gentle pull and see when it meets the terrain
     if (!wow && this.groundAt && g('agl') < 4000) {
-      const vx = g('vx'), vy = g('vy'), vz = g('vz'), V = Math.hypot(vx, vy, vz), pull = Math.min(5, 1.2 + (this.ias / 150) * 1.6) * 9.81 - 9.81; const land = down && this.ias < 230;
-      for (let t = 0.7; t < 11; t += 0.7) { const y = g('y') + vy * t + 0.5 * pull * Math.max(0, t - 1.8) ** 2, h = this.groundAt(g('x') + vx * t, g('z') + vz * t); if (y < h + (land ? -20 : 14)) { this.impact = t; break; } } void V;
+      const vx = g('vx'), vy = g('vy'), vz = g('vz'), pull = Math.min(5, 1.2 + (this.ias / 150) * 1.6) * 9.81 - 9.81; const land = down && this.ias < 230;
+      for (let t = 0.7; t < 11; t += 0.7) { const y = g('y') + vy * t + 0.5 * pull * Math.max(0, t - 1.8) ** 2, h = this.groundAt(g('x') + vx * t, g('z') + vz * t); if (y < h + (land ? -20 : 14)) { this.impact = t; break; } }
       if (this.impact < (land ? 2.5 : 8)) add('pullup', 'PULL UP', 'W');
     }
     if (!wow && ((this.aoa > 28 && this.ias < 190) || (this.ias < 105 && !down))) { this.stall = true; add('aoa', 'AOA', 'W'); }

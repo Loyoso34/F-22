@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, abs, attribute, cameraProjectionMatrix, cameraViewMatrix, cross, dFdx, dFdy, dot, exp, float, length, max, min, mix, modelWorldMatrix, normalize, pow, saturate, screenUV, sin, smoothstep, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, abs, attribute, cameraProjectionMatrix, cameraViewMatrix, cross, dFdx, dFdy, dot, exp, float, length, max, min, mix, modelWorldMatrix, normalize, pow, saturate, screenUV, sin, smoothstep, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { rawMaterial } from '../render/gpu';
 import type { RenderEngine } from '../render/engine';
@@ -25,14 +25,14 @@ export class Vapour {
   /** Layers above the wing: position = (side * span fraction, chord fraction, layer). */
   private sheet(): [THREE.BufferGeometry, N, N, string] {
     const NU = 14, NV = 12, P: number[] = [], I: number[] = []; for (let l = 0; l < LAYERS; l++) for (const s of [-1, 1]) { const b = P.length / 3; for (let u = 0; u <= NU; u++) for (let v = 0; v <= NV; v++) P.push(s * (0.001 + u / NU), v / NV, (l + 0.5) / LAYERS); for (let u = 0; u < NU; u++) for (let v = 0; v < NV; v++) { const a = b + u * (NV + 1) + v; I.push(a, a + 1, a + NV + 2, a, a + NV + 2, a + NV + 1); } }
-    const q = attribute('position', 'vec3'), w = varyingProperty('vec4', 'wQ'), nz = this.e.noise, T = this.e.frame.time;
+    const q = attribute('position', 'vec3'), w = varyingProperty('vec4', 'wQ'), nz = this.e.noise;
     const place = (): N => {
       const s = q.x.sign(), u = abs(q.x), x = u.mul(5.5).add(1.25), le = x.mul(0.9004).add(LE), te = x.mul(-0.3075).add(TE), c = te.sub(le), z = le.add(q.y.mul(c.add(1.8))).toVar(), t = saturate(z.sub(le).div(c)), top = u.mul(-0.36).add(0.30).add(t.mul(4).mul(t.oneMinus()).pow(0.6).mul(u.mul(-0.17).add(0.24))).add(smoothstep(0.22, 0, u).mul(0.30));
       const thick = mix(float(0.10), float(0.95), smoothstep(0, 0.7, q.y)).mul(this.wing.mul(0.6).add(0.5)).mul(u.mul(-0.35).add(1)); w.assign(vec4(x.mul(s), z, q.y, q.z)); return vec3(x.mul(s), top.add(q.z.mul(thick)).add(0.02), z);
     };
     const density = (): N => {
       const u = abs(w.x).sub(1.25).div(5.5), v = w.z, h = w.w, flow = this.aft, a = texture(nz, vec2(w.x.mul(0.16), w.y.mul(0.045).sub(flow.mul(0.021)).add(h.mul(0.13)))).rg.sub(0.5).toVar(), b = texture(nz, vec2(w.x.mul(0.53).add(0.4), w.y.mul(0.11).sub(flow.mul(0.047)))).g.sub(0.5);
-      const front = smoothstep(0.0, 0.16, v.add(a.x.mul(0.10))), back = smoothstep(1.0, 0.52, v.add(a.y.mul(0.35))), span = smoothstep(1.0, 0.72, u.add(a.x.mul(0.2))).mul(u.mul(-0.55).add(1)), low = exp(h.mul(h).mul(-2.6)); void T;
+      const front = smoothstep(0.0, 0.16, v.add(a.x.mul(0.10))), back = smoothstep(1.0, 0.52, v.add(a.y.mul(0.35))), span = smoothstep(1.0, 0.72, u.add(a.x.mul(0.2))).mul(u.mul(-0.55).add(1)), low = exp(h.mul(h).mul(-2.6));
       return front.mul(back).mul(span).mul(low).mul(a.x.mul(2.9).add(b.mul(2.1)).add(0.70).max(0.02)).mul(this.wing).mul(1.25);
     };
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); g.setIndex(I); return [g, place, density, 'vapour'];
@@ -71,4 +71,4 @@ export class Vapour {
     this.wing.value = k.wing; this.core.value = k.core; this.shock.value = k.shock; this.alpha.value = alpha; this.slip.value = beta; this.aft.value = ((this.aft.value as number) + Math.min(speed, 240) * dt * 0.35) % 4096; [k.wing, k.core, k.shock].forEach((x, i) => { this.meshes[i].visible = x > 0.015; });
   }
 }
-void step;
+

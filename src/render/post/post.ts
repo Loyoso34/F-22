@@ -56,9 +56,9 @@ export class Post {
       return vec4(mix(big.sample(q).level(0).rgb, t, k), 1);
     })();
     const px = this.levels.map(() => uniform(new THREE.Vector2())); this.px = px;
-    this.levels.forEach((l, i) => {
+    this.levels.forEach((_, i) => {
       const s = i === 0 ? this.src : texture(this.levels[i - 1].texture);
-      this.downPass.push(new Pass(down(s, i === 0 ? this.texel : px[i - 1], i === 0), 'bloom-down' + i)); void l;
+      this.downPass.push(new Pass(down(s, i === 0 ? this.texel : px[i - 1], i === 0), 'bloom-down' + i));
     });
     for (let i = this.levels.length - 2; i >= 0; i--) {
       const small = i === this.levels.length - 2 ? texture(this.levels[i + 1].texture) : texture(this.ups[i + 1].texture);

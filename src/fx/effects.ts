@@ -44,15 +44,15 @@ export class Effects implements Follower {
     const kind = this.kind(surf, this.wetness); for (let i = 0; i < n; i++) this.puffs.add({ p: [p[0] + (this.rnd() - 0.5) * 0.4, p[1] + 0.05, p[2] + (this.rnd() - 0.5) * 0.4], v: [v[CH.vx] * (0.16 + 0.22 * this.rnd()) + (this.rnd() - 0.5) * 2, 0.7 + this.rnd() * 1.6, v[CH.vz] * (0.16 + 0.22 * this.rnd()) + (this.rnd() - 0.5) * 2], life: (kind === 'spray' ? 0.8 : 1.5) + this.rnd() * 1.4, r0: 0.18, r1: (1.1 + this.rnd() * 1.5) * (0.6 + k * 0.7), a: 0.44 * k, kind, floor: p[1] - 0.12, drag: 1.9 });
   }
 
-  update(v: Snapshot, s: Session, dt: number, live: boolean) {
-    const { ac, env } = s, w = env.now, pos: V3 = [v[CH.x], v[CH.y], v[CH.z]]; this.q.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]); this.wetness = w.wet; void live; void ac;
+  update(v: Snapshot, s: Session, dt: number) {
+    const { ac, env } = s, w = env.now, pos: V3 = [v[CH.x], v[CH.y], v[CH.z]]; this.q.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]); this.wetness = w.wet;
     this.plumes.update(v, s.acPos, this.q, dt);
     // uneven moisture along the way: smooth random values every 350 m
-    this.run += v[CH.tas] * dt; const c = this.run / 350, i = Math.floor(c), f = c - i; this.patch = lerp(hash01(i, 3, 5), hash01(i + 1, 3, 5), f * f * (3 - 2 * f)); const cl = s.cloudAt?.(pos) ?? 0, k = moisture(v, w, cl, this.patch, _m), o = this.wet, dead = v[CH.crashed] > 0.5 ? 0 : 1; void k;
+    this.run += v[CH.tas] * dt; const c = this.run / 350, i = Math.floor(c), f = c - i; this.patch = lerp(hash01(i, 3, 5), hash01(i + 1, 3, 5), f * f * (3 - 2 * f)); const cl = s.cloudAt?.(pos) ?? 0; moisture(v, w, cl, this.patch, _m); const o = this.wet, dead = v[CH.crashed] > 0.5 ? 0 : 1;
     // vapour forms at once and lingers a moment
     for (const q of ['wing', 'core', 'shock', 'tip', 'trail'] as const) o[q] = dt > 0 ? damp(o[q], _m[q] * dead, _m[q] > o[q] ? 14 : 6, dt) : o[q]; o.life = _m.life; o.rh = _m.rh;
     this.vapour.update(o, v[CH.alpha], v[CH.beta], v[CH.tas], dt);
-    const wx = v[CH.windx], wz = v[CH.windz], m = s.sim.wind.mean, wind: V3 = [m[0], -0.3, m[2]]; void wx; void wz; const L = ac.man.lights, N0 = ac.man.nozzle; this.tips.sun.value = this.contrails.sun.value = 1;
+    const m = s.sim.wind.mean, wind: V3 = [m[0], -0.3, m[2]]; const L = ac.man.lights, N0 = ac.man.nozzle; this.tips.sun.value = this.contrails.sun.value = 1;
     this.world(v, [L.nav_L[0] + 0.05, L.nav_L[1], L.nav_L[2] + 1.1], this.at[0]); this.world(v, [L.nav_R[0] - 0.05, L.nav_R[1], L.nav_R[2] + 1.1], this.at[1]); this.world(v, [-N0.exit[0], N0.exit[1], N0.exit[2]], this.at[2]); this.world(v, N0.exit, this.at[3]);
     if (dt > 0) { this.tips.update(this.at, [o.tip, o.tip], 0.5 + 1.3 * smooth(0.6, 0.95, o.rh), wind, dt); this.contrails.update([this.at[2], this.at[3]], [o.trail, o.trail], o.life, wind, dt); this.ground(v, s, dt, pos); }
     this.puffs.update(wind, dt); this.sparks.update(dt);

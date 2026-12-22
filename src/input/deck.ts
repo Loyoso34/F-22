@@ -34,7 +34,7 @@ export class Deck {
   /** `flight` shows every control, `look` leaves only the camera gestures for replays, `off` hides the deck. */
   mode(m: 'flight' | 'look' | 'off') { const v = m !== 'off'; this.router.releaseAll(); this.c.release(); this.root.classList.toggle('on', v); this.root.classList.toggle('bare', m === 'look'); this.root.toggleAttribute('inert', !v); this.router.enabled = v; if (m === 'flight') this.layout(); }
   /** Measure after the deck becomes visible, on rotation, and when the size setting changes. */
-  layout() { this.root.style.setProperty('--k', String(this.set.size)); this.root.classList.toggle('fixed', this.set.stick === 'fixed'); const r = this.base.getBoundingClientRect(), m = this.base.style.transform; this.base.style.transform = ''; const b = this.base.getBoundingClientRect(); this.base.style.transform = m; void r; this.home.x = b.left + b.width / 2; this.home.y = b.top + b.height / 2; this.R = b.width / 2 - 14; this.H = this.thrBox.clientHeight - 26; this.place(0, 0, 0, 0); }
+  layout() { this.root.style.setProperty('--k', String(this.set.size)); this.root.classList.toggle('fixed', this.set.stick === 'fixed'); const m = this.base.style.transform; this.base.style.transform = ''; const b = this.base.getBoundingClientRect(); this.base.style.transform = m; this.home.x = b.left + b.width / 2; this.home.y = b.top + b.height / 2; this.R = b.width / 2 - 14; this.H = this.thrBox.clientHeight - 26; this.place(0, 0, 0, 0); }
 
   private place(bx: number, by: number, kx: number, ky: number) { T(this.base, `translate3d(${bx.toFixed(1)}px,${by.toFixed(1)}px,0)`); T(this.knob, `translate3d(${kx.toFixed(1)}px,${ky.toFixed(1)}px,0)`); }
   private stick(el: HTMLElement): TouchControl {

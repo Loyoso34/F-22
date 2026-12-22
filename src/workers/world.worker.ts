@@ -1,6 +1,7 @@
 import { decodeWorld } from '../world/protocol';
 import type { InitMsg, Job, ShadeJob } from '../world/protocol';
 import { WorldShape } from '../world/shape';
+import { skyline } from '../world/horizon';
 import { TN, makeTile } from '../world/tilegen';
 import { MIPS } from '../world/tilegen';
 import { makeDetail } from '../world/detail';
@@ -32,6 +33,7 @@ function run(j: Job) {
       const t = makeTile(S, j.x0, j.z0, j.size, painter), maps = mips(t.maps);
       post({ id: j.id, heights: t.heights, maps, lo: t.lo, hi: t.hi, sea: t.sea, land: t.land, ms: performance.now() - t0 }, [t.heights.buffer, maps.buffer]);
     } else if (j.kind === 'shade') { const d = shade(j); post({ id: j.id, data: d, ms: performance.now() - t0 }, [d.buffer]); }
+    else if (j.kind === 'skyline') { const t = skyline(S, j.x as number, j.y as number, j.z as number); post({ id: j.id, t, ms: performance.now() - t0 }, [t.buffer]); }
     else if (j.kind === 'detail') { const d = makeDetail(); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.a.buffer, d.b.buffer, d.c.buffer]); }
     else if (j.kind === 'chart') { const img = makeChart(S, j.level); post({ id: j.id, img }, [img.buffer]); }
     else if (j.kind === 'chunk') { const d = buildChunk(S, blocks, j.level as number, j.cx as number, j.cz as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.solids.buffer, d.lights.buffer, ...(d.m ? transfer(d.m) : [])]); }

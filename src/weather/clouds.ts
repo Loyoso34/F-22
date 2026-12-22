@@ -45,7 +45,7 @@ export class Clouds {
       return select(x.lessThan(1), this.packA.sample(u).level(0), select(x.lessThan(2), vec4(this.packB.sample(u).level(0).rgb, mi.distance(u).mul(live)), texture(mi.target.texture, vec2(u.x, u.y.oneMinus())).level(0).mul(live)));
     })(), 'cloud-pack'); e.mirror.read = (suv, k) => this.read(suv, k);
     e.atm.clouds = (c, dist, suv) => this.apply(c, dist, suv); e.atm.cloudSky = (c, dir, suv) => { const k = this.read(suv, 0).toVar(); return this.thin(dir, c).mul(k.a).add(k.rgb); };
-    e.light.envClouds = (dir, c) => this.reflected(dir, c); e.light.occluders.push((p) => this.shadow(p)); e.prePasses.push((r, dt) => this.render(r, dt));
+    e.light.envClouds = (dir, c) => this.reflected(dir, c); e.light.occluders.push((p) => this.shadow(p)); e.prePasses.push((r) => this.render(r));
   }
 
   // ---------------------------------------------------------------- shape: positions are map coordinates (metres), heights above sea level
@@ -184,8 +184,8 @@ export class Clouds {
   }
   /** Redraw everything at once after a cut, a change of hour or of weather. */
   cut() { this.reset = 3; this.full = 1; }
-  private render(r: THREE.WebGPURenderer, dt: number) {
-    const e = this.e, o = e.origin, w = (v: number) => ((v % MAP_M) + MAP_M) % MAP_M, div = this.quality > 0.8 ? 3 : 4, tw = Math.max(32, Math.ceil(e.width / div)), th = Math.max(16, Math.ceil(e.height / div)), ow = Math.max(32, e.width >> 1), oh = Math.max(16, e.height >> 1); void dt;
+  private render(r: THREE.WebGPURenderer) {
+    const e = this.e, o = e.origin, w = (v: number) => ((v % MAP_M) + MAP_M) % MAP_M, div = this.quality > 0.8 ? 3 : 4, tw = Math.max(32, Math.ceil(e.width / div)), th = Math.max(16, Math.ceil(e.height / div)), ow = Math.max(32, e.width >> 1), oh = Math.max(16, e.height >> 1);
     this.off.value.set(w(o[0] + this.drift[0]), w(o[2] + this.drift[1])); this.lift.value = this.rise;
     if (this.trace.width !== tw || this.trace.height !== th || this.outW.value !== ow || this.out.height !== oh) { this.trace.setSize(tw, th); this.out.setSize(ow * PANELS, oh); this.outW.value = ow; for (const h of this.hist) h.setSize(ow, oh); this.px.value.set(1 / tw, 1 / th); this.reset = Math.max(this.reset, 2); }
     // shadow map: a few tiles per frame, all of them after a cut

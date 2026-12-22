@@ -2,6 +2,7 @@ import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
 import type { TileResult } from './protocol';
 import type { WorkerPool } from './pool';
+import type { Horizon } from './horizon';
 import type { TileStore } from './store';
 
 /** Smallest tile with its own data; levels double in size from here. */
@@ -28,7 +29,7 @@ export class TileTree {
   k = 2.0; kOut = 0.8; private kin = 2; private kout = 0.8; private visited = 0;
   onTile?: (lv: number, ix: number, iz: number, on: boolean) => void;
   readonly stats = { resident: 0, wanted: 0, drawn: 0, water: 0 };
-  constructor(private readonly store: TileStore, private readonly pool: WorkerPool) {
+  constructor(private readonly store: TileStore, private readonly pool: WorkerPool, private readonly horizon: Horizon) {
     for (let b = -2; b < 2; b++) for (let a = -2; a < 2; a++) this.roots.push(this.node(LEVELS - 1, a, b, null));
   }
   private node(lv: number, ix: number, iz: number, parent: Node | null): Node {
@@ -76,7 +77,7 @@ export class TileTree {
       for (let q = 0; q < 4; q++) { const c = n.kids[q] ?? (n.kids[q] = this.node(n.lv - 1, n.ix * 2 + (q & 1), n.iz * 2 + (q >> 1), n)); this.visit(c); }
       return;
     }
-    if (vis) { this.emit(n, x0, z0, s, n.lv, 1, this.L, this.minL, true); this.emit(n, x0, z0, s, n.lv, 1, this.W, this.minW, false); }
+    if (vis && !this.horizon.hides(x0, z0, s, n.hi)) { this.emit(n, x0, z0, s, n.lv, 1, this.L, this.minL, true); this.emit(n, x0, z0, s, n.lv, 1, this.W, this.minW, false); }
   }
   /** Emit a patch, or split it further using the same tile data where the camera is close. */
   private emit(n: Node, x0: number, z0: number, s: number, lv: number, depth: number, out: PatchList, min: number, land: boolean) {

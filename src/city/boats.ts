@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
 import { hash01 } from '../world/noise';
-import { Fn, abs, attribute, cos, exp, float, fract, length, max, mix, normalize, saturate, screenUV, select, sin, smoothstep, sqrt, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, abs, attribute, cos, exp, float, length, max, mix, saturate, screenUV, select, sin, smoothstep, sqrt, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { rawMaterial } from '../render/gpu';
 import { LC, LIGHT_STRIDE, LightList } from '../render/lights';
@@ -74,7 +74,7 @@ export class Boats {
       const s = vQ.x, y = vQ.y, L = vQ.z, B = vQ.w, v = vR.x, V = F.camPos.sub(vP).toVar(), dist = length(V), px = dist.mul(F.pixel).mul(1.5), W = vP.xz.add(F.originMod), tex = texture(this.w.ocean.foamTex, W.mul(341 / 4096)), tx2 = texture(this.w.ocean.foamTex, W.yx.mul(83 / 4096)), fall = saturate(s.div(vR.z).oneMinus()).toVar(), aft = max(s.sub(L.mul(0.86)), 0).toVar();
       const arm = spread(s, B, L, vR.y), wa = B.mul(0.09).add(s.mul(0.013)).add(px.mul(0.35)).toVar(), d = abs(y).sub(arm).div(wa), crest = exp(d.mul(d).negate()).mul(exp(s.div(v.mul(3.2).add(L.mul(0.8))).negate())).mul(0.62).mul(smoothstep(0, L.mul(0.12), s)), churnW = B.mul(0.40).add(aft.mul(0.035)).add(px.mul(0.3)), cd = y.div(churnW), churn = exp(cd.mul(cd).negate()).mul(exp(aft.div(v.mul(6).add(4)).negate())).mul(step(L.mul(0.80), s));
       const trans = sin(s.mul(9.81).div(max(v.mul(v), 4)).add(vR.w)).mul(0.5).add(0.5).mul(smoothstep(arm, arm.mul(0.7), abs(y))).mul(0.10), brk = tex.a.mul(0.7).add(tx2.a.mul(0.6)), amt = crest.mul(1.05).add(churn.mul(1.25)).mul(sqrt(fall)).mul(smoothstep(1, 6, v)), far = smoothstep(60, 900, dist), foam = mix(saturate(amt.mul(1.9).sub(brk.oneMinus().mul(1.1))), amt.mul(0.62), far), A = saturate(foam.add(trans.mul(sqrt(fall)).mul(amt.add(0.15)))).mul(smoothstep(0, 0.06, fall));
-      const up = vec3(0, 1, 0), sh = groundLight(this.w.deps, vP, up), lit = vec3(0.80, 0.83, 0.83).mul(light.lightAt(vP.y).mul(sh).mul(saturate(light.dir.y)).div(Math.PI).add(light.skyDiffuse(up))); void fract; void normalize; return vec4(atm.aerial(lit, dist, screenUV), A);
+      const up = vec3(0, 1, 0), sh = groundLight(this.w.deps, vP, up), lit = vec3(0.80, 0.83, 0.83).mul(light.lightAt(vP.y).mul(sh).mul(saturate(light.dir.y)).div(Math.PI).add(light.skyDiffuse(up))); return vec4(atm.aerial(lit, dist, screenUV), A);
     })();
     return rawMaterial('wake', vertex, fragment, { transparent: true, side: THREE.DoubleSide, depthWrite: false });
   }

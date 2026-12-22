@@ -54,7 +54,7 @@ export class Session {
   readonly acPos = new THREE.Vector3(); readonly acQ = new THREE.Quaternion(); private sunVis = 1; private visT = 0; private readonly eyeM = new THREE.Matrix4();
   private constructor(readonly e: RenderEngine, readonly w: World, readonly kit: StructureKit, readonly sprites: LightSprites, readonly fields: Airfields, readonly sim: Simulator, readonly env: Environment, readonly ac: AircraftVisual, readonly displays: Displays, readonly lamps: AircraftLamps) {
     this.view = sim.view; const S = w.shape; const cw: CamWorld = { ground: (x, z) => Math.max(S.at(x, z), S.inland ? S.water : 0), blocked: (x, y, z) => w.sim.solid(x, y, z), observer: (x, z, o) => this.observer(x, z, o) }; this.rig = new CameraRig(cw); this.data.groundAt = cw.ground;
-    e.overlay.add(this.hud.mesh); e.scene.add(ac.root); sim.onEvent = (x) => { this.replay.event(x); this.emit(x); };
+    e.overlay.add(this.hud.mesh); e.scene.add(ac.root); sim.onEvent = (x) => { this.replay.event(x); this.emit(x); }; e.extras.push({ scene: displays.scene, target: displays.target, camera: displays.cam }, { scene: e.overlay, target: null, camera: e.camera });
   }
   private emit(x: SimEvent) { for (const f of this.followers) f.event?.(x, this); this.onEvent?.(x); }
 
@@ -70,20 +70,31 @@ export class Session {
   /** Finish materials once every system that affects lighting has been attached. */
   build() { this.e.light.build(); this.w.build(); }
 
-  /** Compile the pipelines of everything that can appear later, so nothing stalls in flight. Hidden objects are included. */
+  /**
+   * Compile the pipelines of everything that can appear later, for every pass that draws it, so nothing stalls in flight.
+   * Hidden objects are included. Only one top-level object at a time is shown to the compiler, which keeps the progress honest.
+   */
   async warmup(progress: (f: number) => void) {
-    const { e } = this, r = e.renderer, kids = [...e.scene.children], keep = new Map<THREE.Object3D, [boolean, boolean]>(); let n = 0;
-    for (const k of kids) {
-      k.traverse((o) => { keep.set(o, [o.visible, o.frustumCulled]); }); const others = kids.filter((x) => x !== k).map((x) => [x, x.visible] as const); for (const [x] of others) x.visible = false; k.traverse((o) => { o.visible = true; o.frustumCulled = false; });
-      r.setRenderTarget(e.main); const job = r.compileAsync(e.scene, e.camera); k.traverse((o) => { const f = keep.get(o)!; o.visible = f[0]; o.frustumCulled = f[1]; }); for (const [x, v] of others) x.visible = v; r.setRenderTarget(null); await job; progress(++n / kids.length);
-    }
+    const { e } = this, r = e.renderer, all = [...e.scene.children], [main, ...rest] = e.views, total = all.length * 1.5 + e.extras.length; let n = 0;
+    const compile = async (scene: THREE.Object3D, show: THREE.Object3D[], target: THREE.RenderTarget | null, camera: THREE.Camera) => {
+      const keep: [THREE.Object3D, boolean, boolean][] = [], hidden = scene.children.filter((k) => !show.includes(k)).map((k) => [k, k.visible] as const); for (const [k] of hidden) k.visible = false;
+      for (const k of show) k.traverse((o) => { keep.push([o, o.visible, o.frustumCulled]); o.visible = true; o.frustumCulled = false; });
+      // the compiler takes the depth format from the renderer's own setting, while drawing takes it from the target
+      const was = r.getRenderTarget(), depth = r.depth; r.setRenderTarget(target); r.depth = target ? target.depthBuffer : depth; const job = r.compileAsync(scene, camera); r.depth = depth; r.setRenderTarget(was);
+      for (const [o, vis, cull] of keep) { o.visible = vis; o.frustumCulled = cull; } for (const [k, vis] of hidden) k.visible = vis; await job;
+    };
+    // clearing creates the attachments, whose formats the pipelines are built for
+    for (const { target: t } of [...e.views, ...e.extras]) if (t) { r.setRenderTarget(t); r.clear(true, t.depthBuffer, false); } r.setRenderTarget(null);
+    for (const k of all) { await compile(e.scene, [k], main.target, main.camera); progress(++n / total); }
+    for (const v of rest) { await compile(e.scene, all, v.target, v.camera); progress((n += (all.length * 0.5) / rest.length) / total); }
+    for (const x of e.extras) { await compile(x.scene, [...x.scene.children], x.target, x.camera); progress(++n / total); }
   }
   /** Put the aircraft at the start of a preset. Streaming continues in `frame`; `ready` tells when the surroundings are in. */
   async start(p: Preset, o: StartOptions = {}) {
     const { sim, w, env } = this; this.preset = p; env.hours = o.time ?? p.time; env.set(o.weather ?? p.weather, 0); const x = p.x * 1000, z = p.z * 1000, S = w.shape, gh = Math.max(S.at(x, z), S.inland ? S.water : 0), flying = p.speed > 0, y = p.agl ? gh + (flying ? p.alt : 1.81) : p.alt, air = isa(y), v = !flying ? 0 : p.speed < 5 ? p.speed * air.a : machFromCas((p.speed * 0.514444), air.p) * air.a;
     sim.ac.tempOffset = env.now.dT; sim.ap.off(sim.ac); sim.ac.init({ pos: [x, y, z], heading: p.hdg * DEG, speed: v, gamma: (p.gamma ?? 0) * DEG, fuel: o.fuel ?? p.fuel, running: !p.cold, gearDown: p.gear ?? !flying, throttle: p.throttle }); sim.wind.reset();
     const u = sim.input; u.pitch = u.roll = u.yaw = u.brakeL = u.brakeR = u.airbrake = 0; u.gearDown = p.gear ?? !flying; u.thrL = u.thrR = sim.ac.thr[0]; if (!flying && !p.cold) sim.ac.sys.sw.pbrake = true;
-    sim.sync(); this.replay.clear(); this.view = sim.view; this.data.route = p.route; this.data.leg = 0; this.data.resetPeaks(); this.paused = false; this.rig.set(p.camera, true); this.rig.orbitYaw = this.rig.orbitPitch = 0; this.rig.zoom = 1; for (const f of this.followers) f.reset?.(this); this.e.cut(); this.clouds?.cut(); await this.fields.prepare(x, z, 30000);
+    sim.sync(); this.replay.clear(); this.view = sim.view; this.data.route = p.route; this.data.leg = 0; this.data.resetPeaks(); this.paused = false; this.rig.set(p.camera, true); this.rig.orbitYaw = this.rig.orbitPitch = 0; this.rig.zoom = 1; for (const f of this.followers) f.reset?.(this); this.e.cut(); this.clouds?.cut();
   }
   /** Streaming state around the camera, 0..1. */
   get ready() { return this.w.tree.loading === 0 ? 1 : this.w.tree.progress; }
@@ -98,7 +109,7 @@ export class Session {
     e.rel([v[CH.x], v[CH.y], v[CH.z]], this.acPos); this.acQ.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]); this.cockpit(v, dt); ac.update(v, this.pose, fdt); ac.place(this.acPos, this.acQ, e.camera.position); e.shadowTarget = this.acPos;
     const dist = this.acPos.distanceTo(e.camera.position); ac.showPilotHead = !rig.inside; ac.selectLod(rig.inside ? 1000 : e.height / (2 * Math.tan((rig.fov * DEG) / 2) * Math.max(1, dist)), rig.inside); const pool = this.puddles(rig.pos); e.mirror.plane = pool; ac.reflect((v[CH.agl] < 110 && v[CH.surf] === 0) || (pool > 0 && v[CH.agl] < 60)); this.lights(v, dt); this.lamps.update(v, this.acPos, this.acQ, fdt);
     // --- instruments
-    const wind = Math.hypot(v[CH.windx], v[CH.windz]); void wind; const m = sim.wind.mean; data.windKt = Math.hypot(m[0], m[2]) / 0.514444; data.windDir = ((Math.atan2(-m[0], m[2]) * 180) / Math.PI + 360) % 360; const ap = sim.ap; data.ap.on = ap.on; data.ap.alt = !Number.isNaN(ap.alt); data.ap.hdg = !Number.isNaN(ap.hdg); data.update(v, fdt, live);
+    const m = sim.wind.mean; data.windKt = Math.hypot(m[0], m[2]) / 0.514444; data.windDir = ((Math.atan2(-m[0], m[2]) * 180) / Math.PI + 360) % 360; const ap = sim.ap; data.ap.on = ap.on; data.ap.alt = !Number.isNaN(ap.alt); data.ap.hdg = !Number.isNaN(ap.hdg); data.update(v, fdt, live);
     this.eyeM.copy(ac.root.matrix).invert(); _eye.copy(e.camera.position).applyMatrix4(this.eyeM); const sw = sim.ac.sys.sw; this.hud.conformal = rig.inside; this.hud.brightness = 0.35 + sw.kn_hud * 0.8; this.hud.update(v, data, e.camera, e.outH, _eye, dt, e.frame.night.value as number); this.hud.mesh.visible &&= this.showHud && !this.hudOff && (rig.inside || (this.outsideHud && live));
     if (rig.inside || dist < 14) this.displays.update(e.renderer, v, data, dt, { battery: sim.ac.sys.battery, auto: sim.ac.sys.auto, tvc: sw.tvc });
     for (const f of this.followers) f.update(v, this, fdt, live); w.update(dt, this.time); if (draw) e.render(dt, this.time);
@@ -109,18 +120,18 @@ export class Session {
   cloudAt?: (p: V3) => number;
 
   private cockpit(v: Snapshot, dt: number) {
-    const s = this.sim.ac.sys.sw, P = this.pose, ap = this.sim.ap; for (const [k, x] of Object.entries(s)) { const t = typeof x === 'number' ? x : x ? 1 : 0; P.sw[k] = damp(P.sw[k] ?? t, t, 18, dt); } for (const k of Object.keys(P.press)) P.press[k] = Math.max(0, P.press[k] - dt * 5); void ap;
+    const s = this.sim.ac.sys.sw, P = this.pose; for (const [k, x] of Object.entries(s)) { const t = typeof x === 'number' ? x : x ? 1 : 0; P.sw[k] = damp(P.sw[k] ?? t, t, 18, dt); } for (const k of Object.keys(P.press)) P.press[k] = Math.max(0, P.press[k] - dt * 5);
     // the pilot looks into the turn and checks the instruments
     const lk = clamp(-Math.atan2(-this.data.ub[0], this.data.ub[1]) * -0.35, -0.6, 0.6), g = clamp((v[CH.nz] - 1) * 0.05, -0.1, 0.35); P.head.yaw = damp(P.head.yaw, lk + Math.sin(this.time * 0.31) * 0.12, 2.2, dt); P.head.pitch = damp(P.head.pitch, clamp((v[CH.nz] - 1) * 0.06, -0.1, 0.35) * 0.5 - g * 0.3 + Math.sin(this.time * 0.23) * 0.04, 2.4, dt); P.head.roll = damp(P.head.roll, clamp(v[CH.p] * -0.10, -0.2, 0.2), 4, dt);
   }
   private lights(v: Snapshot, dt: number) {
-    const { ac, e } = this, pre = e.frame.pre.value as number, night = e.frame.night.value as number, main = v[CH.main] > 0.5, ess = v[CH.ess] > 0.5, sw = this.sim.ac.sys.sw;
+    const { ac, e } = this, night = e.frame.night.value as number, main = v[CH.main] > 0.5, ess = v[CH.ess] > 0.5, sw = this.sim.ac.sys.sw;
     (ac.heat.value as THREE.Vector4).set(sat((v[CH.egtL] - 620) / 620), sat((v[CH.egtR] - 620) / 620), v[CH.abL], v[CH.abR]);
     // displays keep their own brightness: bright enough by day, dimmed for the dark-adapted eye
     ac.displayGain.value = (0.15 + sw.kn_mfd) * (0.34 * (1 - night) + 0.10 * night); ac.panelLight.value = ess ? sw.kn_panel * (0.02 + 0.10 * night) : 0; ac.flood.value = main ? sw.kn_flood * 0.035 * night : 0;
     const ln = (n: string, leg: number) => { const d = leg > 0.99, m = leg > 0.01 && !d, on = ess ? 1 : 0; ac.setLamp(n, m ? 0.9 * on : 0, d ? 0.75 * on : 0, d ? 0.2 * on : 0); }; ln('lamp_gear_n', v[CH.legN]); ln('lamp_gear_l', v[CH.legL]); ln('lamp_gear_r', v[CH.legR]); const m = this.data.master, bl = (this.time * 3) % 1 < 0.6 ? 1 : 0; ac.setLamp('lamp_warning', m === 'W' ? 1.4 * bl : 0, 0.02, 0.01); ac.setLamp('lamp_caution', m === 'C' ? 1.1 : 0, m === 'C' ? 0.6 : 0, 0.01);
     // sun visibility at the aircraft: terrain, buildings and cloud between it and the sun
-    this.visT -= dt; if (this.visT <= 0) { this.visT = 0.1; const d = e.light.dir.value as THREE.Vector3, p: V3 = [v[CH.x], v[CH.y], v[CH.z]]; let s = this.w.shade.lit(p); if (s > 0.01 && v[CH.agl] < 500) for (let t = 9; t < 420; t *= 1.32) if (this.w.sim.solid(p[0] + d.x * t, p[1] + d.y * t, p[2] + d.z * t)) { s = 0; break; } this.sunVis = s * (this.cloudShade?.(p) ?? 1); } ac.sunVis.value = damp(ac.sunVis.value as number, this.sunVis, 7, dt); void pre;
+    this.visT -= dt; if (this.visT <= 0) { this.visT = 0.1; const d = e.light.dir.value as THREE.Vector3, p: V3 = [v[CH.x], v[CH.y], v[CH.z]]; let s = this.w.shade.lit(p); if (s > 0.01 && v[CH.agl] < 500) for (let t = 9; t < 420; t *= 1.32) if (this.w.sim.solid(p[0] + d.x * t, p[1] + d.y * t, p[2] + d.z * t)) { s = 0; break; } this.sunVis = s * (this.cloudShade?.(p) ?? 1); } ac.sunVis.value = damp(ac.sunVis.value as number, this.sunVis, 7, dt);
   }
   cloudShade?: (p: V3) => number;
   city?: City; forest?: Forest; roads?: Highways; traffic?: Traffic; boats?: Boats; clouds?: Clouds; fx?: Effects; vision?: Vision;

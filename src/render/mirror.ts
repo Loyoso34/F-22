@@ -23,7 +23,7 @@ export class Mirror {
   readonly depth = new THREE.DepthTexture(4, 4, THREE.FloatType); readonly target = makeTarget(4, 4, { depth: this.depth, name: 'mirror' });
   /** strength, fades out with height */ readonly on = uniform(0);
   /** draw every n-th frame */ every = 2; /** largest height at which the pass still runs */ ceiling = 2600; /** height of the reflecting surface */ plane = 0;
-  private readonly cam = new MirrorCamera(); private n = 0; private readonly size = uniform(new THREE.Vector2(4, 4));
+  readonly cam = new MirrorCamera(); private n = 0; private readonly size = uniform(new THREE.Vector2(4, 4));
   /** reads the shared atlas: (screen uv, 1 distances | 2 colour) */
   read?: (suv: N, panel: number) => N;
   constructor(private readonly e: RenderEngine) { const c = this.cam; c.main = e.camera; c.layers.set(LAYER.MIRROR); c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false; }
