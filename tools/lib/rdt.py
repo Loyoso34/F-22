@@ -2,7 +2,8 @@
 
 Layout (little endian): magic 'RDT1', u16 width, u16 height, u8 channels, u8 bytes per sample, u8 filter, u8 0,
 then a zlib stream of the planes. Filter 1 stores each sample as the difference to the MED/gradient
-prediction from its left, upper and upper-left neighbours, which suits smooth fields."""
+prediction from its left, upper and upper-left neighbours, which suits smooth fields. Filter 2 is the
+same with signed residuals folded to small non-negative numbers, which keeps the high byte plane empty."""
 import struct, zlib
 import numpy as np
 
@@ -22,6 +23,9 @@ def encode(a, filt=1, level=9):
             q[0, 1:] = 0; q[1:, 0] = 0
             pred = q[1:, :-1] + q[:-1, 1:] - q[:-1, :-1]
             r = (p.astype(np.int64) - pred) & (0xFF if bps == 1 else 0xFFFF)
+            if filt == 2:
+                r = np.where(r >= 32768, r - 65536, r) if bps == 2 else np.where(r >= 128, r - 256, r)
+                r = np.where(r < 0, -2 * r - 1, 2 * r)
         else:
             r = p
         r = r.astype(np.uint8 if bps == 1 else '<u2')

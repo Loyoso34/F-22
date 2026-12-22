@@ -1,0 +1,145 @@
+import { clamp, lerp, sat, smooth } from '../core/math';
+import { fbm2, noise2 } from './noise';
+import type { WorldShape } from './shape';
+
+/** Corner heights per side kept for the GPU, and texels per side of the surface maps (2-texel border). */
+export const HN = 65, TN = 132, QUADS = 128, BORDER = 2;
+export interface Tile { heights: Float32Array; maps: Uint8Array; lo: number; hi: number; sea: boolean; land: boolean; }
+/** Paints streets, lots, pavement and roofs into a tile. Supplied by the city layout. */
+export interface Painter { paint(x0: number, z0: number, cell: number, n: number, rgb: Float32Array, mat: Float32Array, h: Float32Array): void; }
+
+const C = (r: number, g: number, b: number) => [r, g, b] as const;
+/** Linear albedos. */
+export const ALB = {
+  lush: C(0.052, 0.082, 0.026), lawn: C(0.066, 0.108, 0.030), dryGrass: C(0.205, 0.165, 0.092), scrub: C(0.112, 0.108, 0.058), forest: C(0.020, 0.036, 0.013), soil: C(0.155, 0.108, 0.068), desert: C(0.375, 0.272, 0.180),
+  redSoil: C(0.335, 0.172, 0.096), playa: C(0.585, 0.530, 0.445), rock: C(0.190, 0.172, 0.150), rockDark: C(0.105, 0.098, 0.090), redRock: C(0.300, 0.138, 0.076), creamRock: C(0.470, 0.352, 0.248), snow: C(0.80, 0.82, 0.85),
+  sand: C(0.560, 0.492, 0.385), wetSand: C(0.250, 0.208, 0.155), marsh: C(0.060, 0.064, 0.028), mud: C(0.075, 0.062, 0.043), alpine: C(0.118, 0.112, 0.062),
+};
+/** Beer-Lambert attenuation of clear tropical and of silty water, per metre. */
+const K0 = [0.36, 0.078, 0.044], K1 = [0.62, 0.30, 0.42], DEEP = [0.0022, 0.0125, 0.0300], SILT = [0.030, 0.052, 0.040];
+
+const M = 14;               // extra base-height cells around a tile, for slopes and sky visibility
+const B = QUADS + 1 + 2 * (BORDER + M);
+const CN = QUADS + 1 + 2 * BORDER;
+const base = new Float32Array(B * B), alt = new Float32Array(B * B), H = new Float32Array(CN * CN), W = new Float32Array(CN * CN), BK = new Float32Array(CN * CN), IN = new Uint8Array(CN * CN);
+const RB = new Float32Array(CN * CN), RH = new Float32Array(CN * CN), RL = new Float32Array(CN * CN);
+const rgb = new Float32Array(TN * TN * 3), mat = new Float32Array(TN * TN), hc = new Float32Array(TN * TN);
+
+/** Exposure of the sea to ocean swell, from the smooth regional bathymetry. */
+class Exposure {
+  private readonly n = 512; private readonly d: Float32Array;
+  constructor(private readonly S: WorldShape) {
+    const n = this.n, m = S.macro, c = m.size / n, a = new Float32Array(n * n), t = new Float32Array(n * n); this.d = a;
+    m.grid(m.x0 + c / 2, m.z0 + c / 2, c, n, n, a);
+    for (let i = 0; i < n * n; i++) a[i] = smooth(6, 30, -a[i]);
+    for (let p = 0; p < 2; p++) { box(a, t, n, 1, n); box(t, a, n, n, 1); }
+  }
+  at(x: number, z: number) {
+    const n = this.n, m = this.S.macro, u = clamp((x - m.x0) / m.size * n - 0.5, 0, n - 1.001), v = clamp((z - m.z0) / m.size * n - 0.5, 0, n - 1.001), i = u | 0, j = v | 0, f = u - i, g = v - j, k = j * n + i, d = this.d;
+    return sat(lerp(lerp(d[k], d[k + 1], f), lerp(d[k + n], d[k + n + 1], f), g) * 1.9);
+  }
+}
+function box(a: Float32Array, o: Float32Array, n: number, s: number, l: number) {
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const k = j * l + i * s; o[k] = (a[k] * 2 + a[j * l + Math.max(0, i - 1) * s] + a[j * l + Math.min(n - 1, i + 1) * s]) / 4; }
+}
+const exposure = new WeakMap<WorldShape, Exposure>();
+
+/** Build one terrain tile: corner heights (own detail level, parent's level) and two packed surface maps. */
+export function makeTile(S: WorldShape, x0: number, z0: number, size: number, painter?: Painter): Tile {
+  let ex = exposure.get(S); if (!ex) exposure.set(S, (ex = new Exposure(S)));
+  const cell = size / QUADS, x1 = x0 + size, z1 = z0 + size, pad = (BORDER + M) * cell;
+  // --- base heights on a padded grid
+  S.macro.grid(x0 - pad, z0 - pad, cell, B, B, base);
+  for (const r of [S.metro, S.canyon]) {
+    if (x1 + pad < r.x0 || z1 + pad < r.z0 || x0 - pad > r.x0 + r.size || z0 - pad > r.z0 + r.size) continue;
+    r.grid(x0 - pad, z0 - pad, cell, B, B, alt);
+    for (let j = 0, k = 0; j < B; j++) for (let i = 0; i < B; i++, k++) { const a = r.inside(x0 - pad + i * cell, z0 - pad + j * cell); if (a > 200) base[k] += (alt[k] - base[k]) * smooth(200, 1400, a); }
+  }
+  // --- full heights at the cell corners
+  S.riverGrid(x0 - BORDER * cell, z0 - BORDER * cell, cell, CN, RB, RH, RL);
+  const sh = S.shapesIn(x0, z0, x1, z1, Math.max(220, 3 * cell)), g = clamp(Math.round(24 / cell), 1, M);
+  let lo = 1e9, hi = -1e9, sea = false, land = false;
+  for (let j = 0, k = 0; j < CN; j++) for (let i = 0; i < CN; i++, k++) {
+    const x = x0 + (i - BORDER) * cell, z = z0 + (j - BORDER) * cell, b = (j + M) * B + i + M;
+    const h = S.finish(x, z, base[b], (base[b + g] - base[b - g]) / (2 * g * cell), (base[b + g * B] - base[b - g * B]) / (2 * g * cell), cell, RB[k], RH[k], RL[k], sh.f, sh.a);
+    H[k] = h; IN[k] = S.inland ? 1 : 0; W[k] = S.inland ? S.water : 0; BK[k] = S.bank;
+    if (!S.inland && h < 0) sea = true; else land = true;
+  }
+  const heights = new Float32Array(HN * HN * 2), st = QUADS / (HN - 1), vis = (k: number) => (IN[k] ? Math.max(H[k], W[k]) : H[k]);
+  for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) { const h = vis((j * st + BORDER) * CN + i * st + BORDER), o = (j * HN + i) * 2; heights[o] = heights[o + 1] = h; if (h < lo) lo = h; if (h > hi) hi = h; }
+  // --- the parent's detail level at the vertices both share, linear in between
+  for (let j = 0; j < HN; j += 2) for (let i = 0; i < HN; i += 2) {
+    const x = x0 + i * st * cell, z = z0 + j * st * cell, b = (j * st + BORDER + M) * B + i * st + BORDER + M, r = (j * st + BORDER) * CN + i * st + BORDER, G2 = clamp(Math.round(24 / (2 * cell)), 1, M / 2) * 2;
+    const h = S.finish(x, z, base[b], (base[b + G2] - base[b - G2]) / (2 * G2 * cell), (base[b + G2 * B] - base[b - G2 * B]) / (2 * G2 * cell), cell * 2, RB[r], RH[r], RL[r], sh.f, sh.a), o = (j * HN + i) * 2 + 1, v = S.inland ? Math.max(h, S.water) : h;
+    heights[o] = v; if (v < lo) lo = v; if (v > hi) hi = v;
+  }
+  for (let j = 0; j < HN; j += 2) for (let i = 1; i < HN; i += 2) { const o = (j * HN + i) * 2 + 1; heights[o] = (heights[o - 2] + heights[o + 2]) / 2; }
+  for (let j = 1; j < HN; j += 2) for (let i = 0; i < HN; i++) { const o = (j * HN + i) * 2 + 1; heights[o] = (heights[o - 2 * HN] + heights[o + 2 * HN]) / 2; }
+
+  // --- surface maps at cell centres
+  const maps = new Uint8Array(TN * TN * 8), n = TN, far = cell > 60;
+  for (let j = 0, t = 0; j < n; j++) for (let i = 0; i < n; i++, t++) {
+    const k = j * CN + i, a = H[k], b = H[k + 1], c = H[k + CN], d = H[k + CN + 1], h = (a + b + c + d) / 4, x = x0 + (i - BORDER + 0.5) * cell, z = z0 + (j - BORDER + 0.5) * cell;
+    const sx = (b + d - a - c) / (2 * cell), sz = (c + d - a - b) / (2 * cell), slope = Math.hypot(sx, sz), il = 1 / Math.hypot(sx, 1, sz);
+    const inl = IN[k] | IN[k + 1] | IN[k + CN] | IN[k + CN + 1], wl = inl ? Math.max(W[k], W[k + 1], W[k + CN], W[k + CN + 1]) : 0, dep = h - wl; hc[t] = dep;
+    const q = (j + M) * B + i + M, r0 = 5, r1 = M - 1, bh = base[q];
+    const around = (r: number) => (base[q + r] + base[q - r] + base[q + r * B] + base[q - r * B]) / 4 - bh;
+    const ao = clamp(1 - 1.1 * Math.max(0, around(r0) / (r0 * cell)) - 0.9 * Math.max(0, around(r1) / (r1 * cell)), 0.35, 1);
+    maps[t * 4] = 127.5 + 127.5 * sx * -il + 0.5; maps[t * 4 + 1] = 127.5 + 127.5 * sz * -il + 0.5;
+    maps[t * 4 + 2] = clamp(Math.round(127.5 + 127.5 * Math.sign(dep) * Math.sqrt(Math.min(1, Math.abs(dep) / 40))), 0, 255);
+    const bi = S.biome.sample(x, z), moist = bi[0], tree = bi[1], red = bi[2], wet = bi[3], murk = bi[4];
+    if (dep < 0) {
+      const e = inl ? 0 : ex.at(x, z); maps[t * 4 + 3] = e * 255 + 0.5;
+      seabed(x, z, -dep, inl ? Math.max(0.55, murk) : murk * smooth(70, 18, -dep), cell, t); mat[t] = 0;
+    } else { maps[t * 4 + 3] = ao * 255 + 0.5; ground(x, z, h, inl ? h - wl : h, slope, moist, tree, red, wet, BK[k], cell, S.metro.inside(x, z), inl ? 0 : ex.at(x, z), t, far); }
+  }
+  painter?.paint(x0 - BORDER * cell, z0 - BORDER * cell, cell, n, rgb, mat, hc);
+  for (let t = 0, o = TN * TN * 4; t < TN * TN; t++, o += 4) { for (let c = 0; c < 3; c++) maps[o + c] = Math.sqrt(sat(rgb[t * 3 + c])) * 255 + 0.5; maps[o + 3] = sat(mat[t]) * 255 + 0.5; }
+  return { heights, maps, lo, hi, sea, land };
+}
+
+function seabed(x: number, z: number, d: number, murk: number, cell: number, t: number) {
+  // sand, seagrass and reef, then the light that survives the way down and back
+  const p = cell < 60 ? fbm2(x / 310, z / 310, cell < 10 ? 5 : 3, 91) : fbm2(x / 2600, z / 2600, 2, 92) * 0.6, f = cell < 12 ? noise2(x / 17, z / 17, 95) : 0;
+  const grass = smooth(0.02, 0.34, p + f * 0.12) * smooth(0.8, 2.2, d) * smooth(26, 9, d) * (0.45 + 0.4 * murk), reef = smooth(0.26, 0.5, fbm2(x / 520, z / 520, cell < 30 ? 4 : 2, 97)) * smooth(2.5, 5, d) * smooth(30, 14, d) * (1 - murk);
+  const s = 0.86 + 0.16 * p + 0.10 * f;
+  for (let c = 0; c < 3; c++) {
+    let b = ALB.sand[c] * (0.92 - 0.35 * murk) * s; b = lerp(b, [0.030, 0.042, 0.018][c], grass * 0.88); b = lerp(b, [0.075, 0.062, 0.040][c], reef * 0.7);
+    const k = lerp(K0[c], K1[c], murk * murk), e = Math.exp(-1.9 * k * d);
+    rgb[t * 3 + c] = b * e + lerp(DEEP[c], SILT[c], smooth(0.25, 0.95, murk)) * (1 - e);
+  }
+}
+
+function ground(x: number, z: number, h: number, dep: number, slope: number, moist: number, tree: number, red: number, wet: number, bank: number, cell: number, met: number, exp: number, t: number, far: boolean) {
+  const big = fbm2(x / 1900, z / 1900, 3, 51), mid = cell < 200 ? fbm2(x / 260, z / 260, cell < 40 ? 4 : 2, 54) : 0, fine = cell < 12 ? noise2(x / 13, z / 13, 58) : 0;
+  const river = smooth(170, 15, bank) * (1 - 0.6 * wet); moist = sat(moist + river * (1 - moist) * 0.75 + mid * 0.10 + big * 0.05);
+  const arid = smooth(0.36, 0.14, moist), dry = smooth(0.62, 0.30, moist) * (1 - arid);
+  let r: number, g: number, b: number, m: number;
+  const set = (c: readonly number[], k: number, mm = m) => { r += (c[0] - r) * k; g += (c[1] - g) * k; b += (c[2] - b) * k; m += (mm - m) * k; };
+  [r, g, b] = ALB.lush; m = 0.6;
+  set(ALB.dryGrass, dry * sat(0.75 + mid * 0.8), 0.42); set(ALB.desert, arid, 0.2); set(ALB.redSoil, arid * smooth(0.1, 0.7, red), 0.22);
+  // open ground: patches of bare soil and scrub
+  set(ALB.soil, smooth(0.18, 0.5, mid + fine * 0.18) * (0.30 + 0.3 * dry) * (1 - arid), 0.25);
+  set(ALB.scrub, smooth(0.0, 0.42, -mid + fine * 0.35 + big * 0.2) * (0.16 + 0.5 * dry + 0.30 * arid * (1 - red * 0.4)), 0.42);
+  set(ALB.marsh, wet * sat(0.75 + mid * 0.5), 0.55); set(ALB.mud, wet * smooth(0.12, 0.34, fbm2(x / 170, z / 170, cell < 30 ? 4 : 2, 63)) * 0.8, 0.1);
+  // alpine meadow above the tree line
+  set(ALB.alpine, smooth(1950, 2350, h + big * 220) * (1 - arid) * 0.85, 0.42);
+  // woodland
+  const cover = sat(tree + river * 0.5) * smooth(2350, 1950, h + big * 260) * smooth(1.15, 0.7, slope), wood = smooth(0.46, 0.62, cover * 0.86 + mid * 0.34 + big * 0.12 + fine * 0.05);
+  set(ALB.forest, wood * (far ? 0.88 : 0.82), 0.8);
+  // rock on steep ground, banded in the red country
+  const rk = smooth(0.52, 0.86, slope + mid * 0.16 + fine * 0.06 + smooth(1700, 3000, h) * 0.16 - wood * 0.14) ;
+  if (rk > 0) {
+    const w = h + 26 * noise2(x / 900, z / 900, 65) + 3 * noise2(x / 60, z / 60, 66), s1 = noise2(w / 41, 3.3, 67), s2 = noise2(w / 11, 9.1, 68), s3 = noise2(w / 3.3, 1.7, 69), v = 1 + 0.16 * s2 + 0.10 * s3 + 0.14 * mid;
+    const cr = smooth(0.12, 0.4, s1 + 0.25 * s2) * 0.75;
+    for (const [c, k] of [[ALB.rock, 1], [ALB.rockDark, smooth(0, 0.5, big + mid * 0.5) * (1 - red)], [ALB.redRock, smooth(0.05, 0.4, red)], [ALB.creamRock, cr * smooth(0.05, 0.4, red)]] as const) set([c[0] * v, c[1] * v, c[2] * v], rk * k, 0.25);
+  }
+  const talus = smooth(0.34, 0.55, slope) * (1 - rk) * (1 - wood) * 0.45; set(red > 0.1 ? ALB.redSoil : ALB.soil, talus, 0.22);
+  // snow, thinner on steep faces
+  const sn = smooth(0, 1, (h + big * 260 + mid * 150 - 2780) / 420) * smooth(1.45, 0.75, slope); set(ALB.snow, sn, 0.05);
+  // beaches and river bars
+  const top = 0.85 + 0.75 * exp + 0.3 * mid, bch = smooth(top + 0.5, top - 0.1, dep) * (bank < 300 && dep < 3 ? 0.5 : 1) * smooth(0.32, 0.14, slope) * (met > 0 ? 1 : sat(0.55 + exp + big));
+  set(ALB.sand, bch * (1 - wet * 0.7), 0.0); set(ALB.wetSand, smooth(0.42, 0.10, dep) * 0.9 * (1 - wet * 0.5), 0.0); set(ALB.mud, smooth(0.8, 0.1, dep) * wet, 0.1);
+  const v = 1 + 0.13 * mid + 0.10 * big + 0.09 * fine;
+  rgb[t * 3] = r * v; rgb[t * 3 + 1] = g * v; rgb[t * 3 + 2] = b * v; mat[t] = m;
+}
