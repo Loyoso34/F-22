@@ -1,0 +1,27 @@
+# dependencies
+node_modules/
+
+# build output
+dist/
+.vite/
+*.tsbuildinfo
+
+# python
+__pycache__/
+*.pyc
+
+# test / QA output
+coverage/
+test-results/
+playwright-report/
+/qa/out/
+
+# asset pipeline intermediates
+/tools/**/out/
+/tools/**/.cache/
+
+# local
+.DS_Store
+.env
+.env.*
+*.log
