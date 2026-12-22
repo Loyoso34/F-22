@@ -5,8 +5,8 @@ import { GEAR } from './config';
 export const SURF = { WATER: 0, CONCRETE: 1, ASPHALT: 2, GRASS: 3, SAND: 4, DIRT: 5, ROCK: 6, SNOW: 7, STRUCTURE: 8 } as const;
 export interface GroundHit { h: number; nx: number; ny: number; nz: number; surf: number; }
 export interface SimWorld {
-  /** Terrain or pavement under a point. */
-  ground(x: number, z: number, out: GroundHit): GroundHit;
+  /** Terrain or pavement under a point; with a height, also bridges and elevated roads below it. */
+  ground(x: number, z: number, out: GroundHit, y?: number): GroundHit;
   /** True when the point is inside a building, bridge deck or other solid. */
   solid(x: number, y: number, z: number): boolean;
 }

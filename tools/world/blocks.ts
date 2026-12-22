@@ -4,7 +4,7 @@
  */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { BlockMap, FLAG, GRIDS, K, MAP_H, MAP_W, gridAt, isArt, toWorld } from '../../src/city/lattice';
-import { corridor } from '../../src/city/corridor';
+import { corridor, useRoads } from '../../src/city/corridor';
 import type { Grid } from '../../src/city/lattice';
 import { AIRFIELDS, DISTRICTS, TOWNS } from '../../src/world/design';
 import { fbm2, hash01 } from '../../src/world/noise';
@@ -12,7 +12,10 @@ import { WORLD_FILES, decodeWorld } from '../../src/world/protocol';
 import { Poly, WorldShape } from '../../src/world/shape';
 
 const root = process.argv[2], f: Record<string, Uint8Array> = {}; for (const n of WORLD_FILES) if (n !== 'blocks.rdt') f[n] = new Uint8Array(readFileSync(root + '/public/assets/world/' + n));
-const S = new WorldShape(await decodeWorld(f)), districts = DISTRICTS.map((d) => ({ d, p: new Poly(d.pts) })), fields = AIRFIELDS.map((a) => new Poly(a.ground)), map = new Uint8Array(MAP_W * MAP_H * 4), o = [0, 0];
+const S = new WorldShape(await decodeWorld(f)); useRoads(S.roads);
+const districts = DISTRICTS.map((d) => ({ d, p: new Poly(d.pts) })), fields = AIRFIELDS.map((a) => new Poly(a.ground)), map = new Uint8Array(MAP_W * MAP_H * 4), o = [0, 0];
+/** share of a block taken up by main roads and ramps */
+function taken(g: Grid, i: number, j: number) { let n = 0; for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) { toWorld(g, (i + 0.1 + a * 0.2) * g.cu, (j + 0.1 + b * 0.2) * g.cv, o); if (corridor(o[0], o[1]) < 14) n++; } return n / 25; }
 /** land share and centre of a block */
 function land(g: Grid, i: number, j: number) { let n = 0, c = false; for (let a = 0; a < 5; a++) for (let b = 0; b < 5; b++) { toWorld(g, (i + 0.04 + a * 0.23) * g.cu, (j + 0.04 + b * 0.23) * g.cv, o); const h = S.at(o[0], o[1]), ok = !S.inland && h > 1.0; if (ok) n++; if (a === 2 && b === 2) c = ok; } return c ? n / 25 : n / 40; }
 const DK: Record<string, number> = { core: K.CORE, finance: K.FINANCE, midtown: K.MIDTOWN, mixed: K.MIXED, industrial: K.INDUSTRIAL, park: K.PARK, golf: K.GOLF, campus: K.CAMPUS, village: K.VILLAGE, resort: K.RESORT, port: K.NONE, villa: K.NONE, estate: K.NONE, marsh: K.NONE };
@@ -36,7 +39,7 @@ function classify(g: Grid, i: number, j: number): number {
 }
 const t0 = performance.now(); const count: Record<number, number> = {}; const bm = new BlockMap(map);
 for (const g of GRIDS) for (let j = g.j0; j < g.j0 + g.nj; j++) for (let i = g.i0; i < g.i0 + g.ni; i++) {
-  const l = land(g, i, j); if (l < 0.3) continue; const k = classify(g, i, j); if (k === K.NONE) continue; toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, o); if (g.id < 2 && corridor(o[0], o[1]) < 26 && (k === K.SUBURB || k === K.VILLAGE)) { map[bm.index(g, i, j)] = K.VERGE; } else map[bm.index(g, i, j)] = k;
+  const l = land(g, i, j); if (l < 0.3) continue; const k = classify(g, i, j); if (k === K.NONE) continue; toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, o); if (g.id < 2 && ((corridor(o[0], o[1]) < 26 && (k === K.SUBURB || k === K.VILLAGE)) || (k !== K.PARK && k !== K.GOLF && taken(g, i, j) > 0.38))) { map[bm.index(g, i, j)] = K.VERGE; } else map[bm.index(g, i, j)] = k;
   const q = bm.index(g, i, j); map[q + 1] = l < 0.999 ? FLAG.WATER : 0; map[q + 2] = Math.floor(hash01(i, j, 77 + g.id) * 256); map[q + 3] = 255; count[map[q]] = (count[map[q]] ?? 0) + 1;
 }
 // a street exists on every side of a developed block that is on land; large parks and golf courses close the streets inside them

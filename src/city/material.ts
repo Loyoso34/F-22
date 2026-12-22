@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, attribute, cos, dot, exp, float, floor, fn, fract, fwidth, length, max, min, mix, mod, modelWorldMatrix, normalize, pow, reflect, saturate, screenUV, sin, smoothstep, step, texture, uniform, uniformArray, varying, varyingProperty, vec2, vec3, vec4, cross, select } from '../render/tsl';
+import { Fn, If, abs, attribute, cos, dot, exp, float, floor, fn, fract, fwidth, length, max, min, mix, mod, modelWorldMatrix, normalize, pow, reflect, saturate, screenUV, sin, smoothstep, step, texture, uint, uniform, uniformArray, varying, varyingProperty, vec2, vec3, vec4, cross, select } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { rawMaterial } from '../render/gpu';
 import { makeCurve, toClip, toClipNear } from '../render/space';
@@ -59,19 +59,26 @@ export class StructureKit {
     const curve = makeCurve(this.d.light.frame); const v = Fn(() => toClip(curve(modelWorldMatrix.mul(vec4(attribute('position', 'vec4').xyz, 1)).xyz)))();
     return rawMaterial('structureShadow', v, vec4(1), { side: THREE.DoubleSide });
   }
-  private build() {
-    const { light, atm, noise } = this.d, F = light.frame, curve = makeCurve(F);
+  /** Structure material for things that move: `pose` places a local position, `paint` colours palette index 63. */
+  mover(name: string, pose: (p: N, n: N) => { p: N; n: N; keep: N; pull: N }, paint: () => N) { return this.build(name, { pose, paint }); }
+  moverShadow(name: string, pose: (p: N) => { p: N; keep: N }) { const curve = makeCurve(this.d.light.frame), v = Fn(() => { const s = pose(attribute('position', 'vec4').xyz.mul(32767 / 64)), c = toClip(curve(s.p)).toVar(); return vec4(c.xyz, select(s.keep.lessThan(0.5), float(-1), c.w)); })(); return rawMaterial(name, v, vec4(1), { side: THREE.DoubleSide }); }
+  private build(name = 'structure', mv?: { pose: (p: N, n: N) => { p: N; n: N; keep: N; pull: N }; paint: () => N }) {
+    const { light, atm, noise } = this.d, F = light.frame, curve = makeCurve(F), vT = varyingProperty('vec3', 'sT');
     const vP = varyingProperty('vec3', 'sP'), vN = varyingProperty('vec4', 'sN'), vU = varyingProperty('vec2', 'sU');
     const id = varying(vec4(attribute('ids', 'uvec4')), 'sI'); id.setInterpolation?.('flat', 'either');
     const vertex = Fn(() => {
       const p = modelWorldMatrix.mul(vec4(attribute('position', 'vec4').xyz, 1)).xyz.toVar(), n = attribute('normal', 'vec4');
-      vP.assign(p); vN.assign(vec4(modelWorldMatrix.mul(vec4(n.xyz, 0)).xyz, n.w)); vU.assign(attribute('uv', 'vec2').mul(65535 / 32)); return toClip(curve(p));
+      vU.assign(attribute('uv', 'vec2').mul(65535 / 32));
+      if (mv) { const s = mv.pose(attribute('position', 'vec4').xyz.mul(32767 / 64), n.xyz); p.assign(s.p); vP.assign(p); vN.assign(vec4(s.n, n.w)); vT.assign(mv.paint()); const c = toClipNear(curve(p), s.pull).toVar(); return vec4(c.xyz, select(s.keep.lessThan(0.5), float(-1), c.w)); }
+      // roads lying on the ground must win against coarser terrain far away
+      const ids = attribute('ids', 'uvec4'), low = ids.x.equal(uint(MAT.ROAD)).and(ids.w.greaterThan(uint(63)));
+      vP.assign(p); vN.assign(vec4(modelWorldMatrix.mul(vec4(n.xyz, 0)).xyz, n.w)); return toClipNear(curve(p), select(low, float(0.002), float(0)));
     })();
     const fragment = Fn(() => {
       const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist);
       const n = normalize(vN.xyz).toVar(), M = id.x.round().toVar(), seed = id.z.div(255).toVar(), ext = id.w.round().toVar(), is = (...k: number[]) => k.slice(1).reduce((a: N, m) => a.or(M.equal(m)), M.equal(k[0]));
       const u = vU.x.toVar(), v = vU.y.toVar(), fu = fwidth(vU.x).add(1e-4).toVar(), fv = fwidth(vU.y).add(1e-4).toVar(), W = vec3(P.x.add(F.originMod.x), P.y, P.z.add(F.originMod.y)).toVar();
-      const col = this.palette.element(id.y.toInt()).toVar();
+      const col = (mv ? select(id.y.greaterThan(62.5), vT, this.palette.element(min(id.y, 47).toInt())) : this.palette.element(id.y.toInt())).toVar();
       const wallA = W.x.mul(n.z).sub(W.z.mul(n.x)).toVar(), grime = select(n.y.abs().greaterThan(0.6), texture(noise, W.xz.mul(1 / 31)).r, texture(noise, vec2(wallA.div(23), W.y.div(41))).r).toVar(), fineN = select(n.y.abs().greaterThan(0.6), texture(noise, W.xz.mul(1 / 3.1)).g, texture(noise, vec2(wallA.div(2.3), W.y.div(2.3))).g).toVar();
       const alb = col.toVar(), rough = float(0.85).toVar(), metal = float(0).toVar(), f0 = float(0.04).toVar(), glass = float(0).toVar(), emit = vec3(0).toVar(), ao = vN.w.toVar(), tint = vec3(0.03, 0.035, 0.04).toVar();
       const night = F.night, up = step(0.6, n.y);
@@ -155,6 +162,6 @@ export class StructureKit {
       base.addAssign(alb.mul(light.local(P, n)).mul(glass.oneMinus())); base.addAssign(emit.mul(F.pre.mul(NIT)).mul(night));
       return vec4(atm.aerial(base, dist, screenUV), 1);
     })();
-    return rawMaterial('structure', vertex, fragment);
+    return rawMaterial(name, vertex, fragment);
   }
 }

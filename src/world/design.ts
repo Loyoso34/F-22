@@ -2,6 +2,8 @@
  * Hand-drawn geography of the inhabited world, in kilometres (x east, z south, origin downtown).
  * Natural relief comes from the rasters; everything built by people starts here.
  */
+import { DESOLATION, MIRAGE, SIERRA } from './routes';
+
 export type Pt = [number, number];
 export interface Shape { kind: 'fill' | 'cut'; pts: Pt[]; h: number; edge: number; name?: string; }
 export interface Runway { id: string; x: number; z: number; hdg: number; len: number; wid: number; names: [string, string]; surface: 'concrete' | 'asphalt'; }
@@ -127,10 +129,10 @@ function xy(p: Pt) { return { x: p[0], z: p[1] }; }
 export interface Road { name: string; pts: Pt[]; w: number; lanes: number; kind: 'freeway' | 'arterial' | 'causeway' | 'rural'; /** drawn by the street grid, listed here only for maps */ grid?: boolean; bridges?: { a: number; b: number; h: number; type: 'girder' | 'suspension' | 'cable' }[]; }
 export const ROADS: Road[] = [
   { name: 'Coast Freeway', kind: 'freeway', w: 36, lanes: 8, pts: [[-8.2, 28], [-7.9, 24.6], [-6.9, 20.8], [-4.9, 16.9], [-3.6, 12.6], [-2.95, 8.4], [-2.3, 5.2], [-1.25, 2.6], [-0.95, 0.6], [-1.0, -2.2], [-0.95, -6.5], [-0.9, -9.6], [-0.4, -14], [0.2, -21], [2.2, -30], [3.6, -42], [-1.5, -54]] },
-  { name: 'Crosstown Freeway', kind: 'freeway', w: 32, lanes: 6, pts: [[1.2, -1.32], [-0.98, -1.28], [-4.2, -1.1], [-7.6, -1.35], [-11.8, -1.35], [-15.6, -1.9], [-21, -2.6], [-28, -4.2], [-37, -8.4], [-45, -13.8], [-53, -15.2], [-61.5, -13.2], [-68, -14.4]] },
+  { name: 'Crosstown Freeway', kind: 'freeway', w: 32, lanes: 6, pts: [[0.92, -1.3], [-0.98, -1.28], [-4.2, -1.1], [-7.6, -1.35], [-11.8, -1.35], [-15.6, -1.9], [-21, -2.6], [-28, -4.2], [-37, -8.4], [-45.1, -13.8]] },
   { name: 'Beltway', kind: 'freeway', w: 32, lanes: 6, pts: [[-4.9, 16.9], [-9.2, 14.8], [-13.2, 11.4], [-15.4, 6.4], [-15.6, -1.9], [-15.2, -8.6], [-11.8, -13.8], [-6.4, -16.4], [-0.1, -16.8]] },
   { name: 'Cape Highway', kind: 'freeway', w: 28, lanes: 4, pts: [[-0.6, -12.2], [3.4, -12.6], [6.2, -12.75], [7.9, -12.7], [9.6, -13.1]] },
-  { name: 'Harbor Causeway', kind: 'causeway', w: 28, lanes: 6, pts: [[0.9, -1.3], [1.75, -1.32], [2.6, -0.62], [4.6, -0.3], [6.0, 0.3], [6.7, 0.5]], bridges: [{ a: 0.12, b: 0.34, h: 14, type: 'girder' }, { a: 0.8, b: 0.92, h: 9, type: 'girder' }] },
+  { name: 'Harbor Causeway', kind: 'causeway', w: 28, lanes: 6, pts: [[0.92, -1.3], [1.75, -1.32], [2.6, -0.62], [4.6, -0.3], [6.0, 0.3], [6.7, 0.5]], bridges: [{ a: 0.12, b: 0.34, h: 14, type: 'girder' }, { a: 0.8, b: 0.92, h: 9, type: 'girder' }] },
   { name: 'Lantern Way', kind: 'causeway', w: 14, lanes: 2, pts: [[1.5, -2.42], [2.12, -2.42], [3.62, -2.46], [5.12, -2.5], [5.87, -2.52], [7.05, -2.56]], bridges: [{ a: 0, b: 1, h: 5, type: 'girder' }] },
   { name: 'Meridian Causeway', kind: 'causeway', w: 30, lanes: 6, pts: [[-0.95, -4.7], [1.7, -4.62], [3.4, -4.6], [4.2, -4.58], [6.2, -4.5], [7.35, -4.42]], bridges: [{ a: 0.5, b: 0.63, h: 12, type: 'cable' }, { a: 0.85, b: 0.98, h: 9, type: 'girder' }] },
   { name: 'North Bay Causeway', kind: 'causeway', w: 20, lanes: 4, pts: [[-0.9, -7.05], [2.35, -7.15], [4.5, -7.36], [5.6, -7.17], [7.78, -6.86]], bridges: [{ a: 0.38, b: 0.6, h: 8, type: 'girder' }, { a: 0.66, b: 0.72, h: 8, type: 'girder' }, { a: 0.8, b: 0.985, h: 9, type: 'girder' }] },
@@ -138,11 +140,11 @@ export const ROADS: Road[] = [
   { name: 'Solano Causeway', kind: 'causeway', w: 20, lanes: 4, pts: [[-1.2, 4.6], [0.05, 5.05], [1.6, 5.7], [3.2, 6.5], [4.0, 6.95], [4.75, 7.9], [5.4, 8.6]], bridges: [{ a: 0.19, b: 0.61, h: 24, type: 'girder' }, { a: 0.76, b: 0.9, h: 8, type: 'girder' }] },
   { name: 'Halcyon Gate', kind: 'causeway', w: 28, lanes: 6, pts: [[7.9, -12.7], [8.02, -11.5], [8.2, -9.9], [8.37, -8.3], [8.42, -7.2]], bridges: [{ a: 0.15, b: 0.93, h: 62, type: 'suspension' }] },
   { name: 'Ocean Drive', kind: 'arterial', w: 20, lanes: 4, grid: true, pts: [[8.62, -7.2], [8.27, -4.0], [7.89, -0.6], [7.66, 1.0], [7.5, 2.4], [7.32, 3.6], [7.1, 4.7]] },
-  { name: 'Keys Highway', kind: 'rural', w: 16, lanes: 2, pts: [[-8.2, 28], [-6.2, 34], [-1.6, 40], [3.4, 47], [8.0, 55], [11.2, 63], [12.2, 68.2], [13.6, 71], [15.8, 73.5], [17.6, 75.9], [19.6, 78], [21.5, 80], [23.4, 81.6], [25.7, 83.3], [28, 84.6], [30.2, 86], [32.4, 87.4], [34.9, 88.9], [37.4, 90.2], [39.6, 91.2], [42, 92]], bridges: [{ a: 0.52, b: 0.985, h: 9, type: 'girder' }] },
-  { name: 'Sierra Highway', kind: 'rural', w: 14, lanes: 2, pts: [[-68, -14.4], [-76, -20], [-84, -22], [-92, -18.6], [-101, -20.4], [-112, -17], [-124, -12.6], [-136, -11], [-147, -17], [-158, -20], [-168, -27], [-178, -26]] },
+  { name: 'Keys Highway', kind: 'rural', w: 13, lanes: 2, pts: [[-8.2, 28], [-6.2, 34], [-1.6, 40], [3.4, 47], [8.0, 55], [11.2, 63], [12.2, 68.2], [13.6, 71], [15.8, 73.5], [17.6, 75.9], [19.6, 78], [21.5, 80], [23.4, 81.6], [25.7, 83.3], [28, 84.6], [30.2, 86], [32.4, 87.4], [34.9, 88.9], [37.4, 90.2], [39.6, 91.2], [42, 92]], bridges: [{ a: 0.52, b: 0.985, h: 9, type: 'girder' }] },
+  { name: 'Sierra Highway', kind: 'rural', w: 12, lanes: 2, pts: SIERRA },
+  { name: 'Mirage Road', kind: 'rural', w: 11, lanes: 2, pts: MIRAGE },
+  { name: 'Desolation Road', kind: 'rural', w: 11, lanes: 2, pts: DESOLATION },
 ];
-/** Road tunnels: [road, start and end as fractions]. */
-export const TUNNELS: [string, number, number][] = [['Sierra Highway', 0.17, 0.30]];
 
 // ------------------------------------------------------------------ districts
 export interface District { name: string; kind: 'core' | 'finance' | 'midtown' | 'beach' | 'mixed' | 'industrial' | 'villa' | 'estate' | 'park' | 'golf' | 'campus' | 'port' | 'village' | 'resort' | 'marsh'; pts: Pt[]; }

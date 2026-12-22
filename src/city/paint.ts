@@ -5,7 +5,6 @@ import { fbm2, hash01, noise2 } from '../world/noise';
 import { Poly } from '../world/shape';
 import type { WorldShape } from '../world/shape';
 import type { Painter } from '../world/tilegen';
-import { corridor } from './corridor';
 import { hoods } from './hoods';
 import type { Hood } from './hoods';
 import { K, ROW_ART, ROW_LOC, gridAt, isArt, toGrid } from './lattice';
@@ -28,17 +27,24 @@ function segd(x: number, z: number, h: Hole) { const ex = h.x1 - h.x0, ez = h.z1
 
 export class CityPainter implements Painter {
   private readonly hd: { h: Hood; x0: number; z0: number; x1: number; z1: number }[]; private readonly w = [0, 0];
-  constructor(S: WorldShape, private readonly map: BlockMap) { this.hd = hoods(S).map((h) => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const l of h.lots) { x0 = Math.min(x0, l.x); x1 = Math.max(x1, l.x); z0 = Math.min(z0, l.z); z1 = Math.max(z1, l.z); } return { h, x0: x0 - 160, z0: z0 - 160, x1: x1 + 160, z1: z1 + 160 }; }); }
+  constructor(private readonly S: WorldShape, private readonly map: BlockMap) { this.hd = hoods(S).map((h) => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const l of h.lots) { x0 = Math.min(x0, l.x); x1 = Math.max(x1, l.x); z0 = Math.min(z0, l.z); z1 = Math.max(z1, l.z); } return { h, x0: x0 - 160, z0: z0 - 160, x1: x1 + 160, z1: z1 + 160 }; }); }
   paint(x0: number, z0: number, cell: number, n: number, rgb: Float32Array, mat: Float32Array, h: Float32Array) {
     const x1 = x0 + n * cell, z1 = z0 + n * cell, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, set = (t: number, c: C3, k: number, m: number) => { for (let i = 0; i < 3; i++) rgb[t * 3 + i] += (c[i] - rgb[t * 3 + i]) * k; mat[t] += (m - mat[t]) * k; };
-    const any = [cx, x0, x1].some((x) => [cz, z0, z1].some((z) => gridAt(x, z))) || cell > 60; if (!any) return; const w = this.w, coarse = cell > 40;
+    const any = [cx, x0, x1].some((x) => [cz, z0, z1].some((z) => gridAt(x, z))) || cell > 60; if (!any) { this.roads(x0, z0, cell, n, h, set); return; } const w = this.w, coarse = cell > 40;
     for (let j = 0, t = 0; j < n; j++) for (let i = 0; i < n; i++, t++) {
       if (h[t] < 1.05) continue; const x = x0 + (i + 0.5) * cell, z = z0 + (j + 0.5) * cell, g = gridAt(x, z); if (!g) continue; toGrid(g, x, z, w); const u = w[0] / g.cu, v = w[1] / g.cv, a = Math.floor(u), b = Math.floor(v), q = this.map.index(g, a, b); if (q < 0) continue; const k = this.map.d[q], f = this.map.d[q + 1];
       if (!k) { if (!f || coarse) continue; const du = (u - a) * g.cu, dv = (v - b) * g.cv, R = (l: number, p: number) => (isArt(l, p) ? ROW_ART : ROW_LOC); if ((f & 4 && du < R(a, g.au)) || (f & 8 && g.cu - du < R(a + 1, g.au)) || (f & 1 && dv < R(b, g.av)) || (f & 2 && g.cv - dv < R(b + 1, g.av))) set(t, ROAD, 1, 1); continue; }
       if (k === K.GOLF || k === K.PARK) this.green(x, z, k, cell, t, set); else { const c = MEAN[k] ?? MEAN[K.MIXED], y = 1 + 0.10 * noise2(x / 330, z / 330, 151); set(t, [c[0] * y, c[1] * y, c[2] * y], smooth(1.0, 1.5, h[t]), 1); }
-      if (cell < 30 && corridor(x, z) < 4) set(t, [0.20, 0.20, 0.17], 0.6, 1);
     }
     for (const { h: d, x0: a, z0: b, x1: c, z1: e } of this.hd) { if (x1 < a || x0 > c || z1 < b || z0 > e || cell > 130) continue; this.hood(d, x0, z0, cell, n, h, set); }
+    this.roads(x0, z0, cell, n, h, set);
+  }
+  /** Main roads as seen from afar; close up they are covered by their own geometry. */
+  private roads(x0: number, z0: number, cell: number, n: number, h: Float32Array, set: (t: number, c: C3, k: number, m: number) => void) {
+    if (cell > 40) return; const R = this.S.roads, l = R.within(x0, z0, x0 + n * cell, z0 + n * cell), cov = new Float32Array(l.length ? n * n : 0), mt = l.length ? new Uint8Array(n * n) : null; if (!mt) return;
+    for (const q of l) { const p = R.paths[(q / 65536) | 0], i = q & 65535; if (p.mode[i] === 2) continue; const ax = p.x[i], az = p.z[i], ex = p.x[i + 1] - ax, ez = p.z[i + 1] - az, L2 = ex * ex + ez * ez, w = p.w / 2 - 0.6, m = w + cell, i0 = Math.max(0, Math.floor((Math.min(ax, ax + ex) - m - x0) / cell)), i1 = Math.min(n - 1, Math.floor((Math.max(ax, ax + ex) + m - x0) / cell)), j0 = Math.max(0, Math.floor((Math.min(az, az + ez) - m - z0) / cell)), j1 = Math.min(n - 1, Math.floor((Math.max(az, az + ez) + m - z0) / cell));
+      for (let j = j0; j <= j1; j++) for (let k = i0; k <= i1; k++) { const px = x0 + (k + 0.5) * cell - ax, pz = z0 + (j + 0.5) * cell - az, t = clamp((px * ex + pz * ez) / L2, 0, 1), d = Math.hypot(px - ex * t, pz - ez * t), c = clamp((w - d) / cell + 0.5, 0, 1) - clamp((-w - d) / cell + 0.5, 0, 1), o = j * n + k; if (c > cov[o]) { cov[o] = c; mt[o] = p.kind === 'rural' ? 1 : 2; } } }
+    for (let t = 0; t < n * n; t++) if (cov[t] > 0.02 && h[t] > 0.9) set(t, mt[t] === 1 ? [0.115, 0.113, 0.110] : [0.200, 0.195, 0.185], cov[t], mt[t] === 1 ? 0.2 : 1);
   }
   private green(x: number, z: number, k: number, cell: number, t: number, set: (t: number, c: C3, k: number, m: number) => void) {
     const v = noise2(x / 23, z / 23, 161), wood = fbm2(x / 190, z / 190, 3, 162); set(t, [LAWN[0] * (1 + 0.15 * v), LAWN[1] * (1 + 0.1 * v), LAWN[2]], 0.95, 0.6);

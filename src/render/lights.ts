@@ -6,7 +6,7 @@ import { LAYER } from './shadows';
 import { makeCurve, toClipNear } from './space';
 
 /** Behaviour of a light over time. */
-export const LM = { STEADY: 0, RED_BLINK: 1, STROBE: 2, SEQUENCE: 3, FLICKER: 4, PAPI: 5 } as const;
+export const LM = { STEADY: 0, RED_BLINK: 1, STROBE: 2, SEQUENCE: 3, FLICKER: 4, PAPI: 5, SIGNAL: 6 } as const;
 /** x y z, r g b, candela, mode + phase (integer part mode, fraction phase), beam direction xz, elevation centre (rad), beam half width (rad, 0 = omnidirectional) */
 export const LIGHT_STRIDE = 12;
 export class LightList {
@@ -21,7 +21,7 @@ export const LC = { white: [1, 0.90, 0.72], cool: [0.85, 0.93, 1], amber: [1, 0.
 
 /** Point lights seen as light sources: physically scaled sprites that stay at least about a pixel wide and dim with distance squared. */
 export class LightSprites {
-  readonly material: THREE.NodeMaterial; readonly gain = uniform(1); readonly haze = uniform(0.00006);
+  readonly material: THREE.NodeMaterial; readonly gain = uniform(1); readonly haze = uniform(0.00006); /** position in the traffic signal cycle, 0..8 */ readonly signal = uniform(0);
   private readonly quad: THREE.BufferGeometry;
   constructor(readonly F: FrameUniforms) {
     const g = (this.quad = new THREE.BufferGeometry()); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
@@ -37,7 +37,8 @@ export class LightSprites {
       const to = dv.div(d.negate()), hz = normalize(to.xz.add(1e-5)), ca = dot(hz, c.xy), be = c.w, lobe = select(be.greaterThan(0), pow(saturate(ca.mul(0.5).add(0.5)), float(2.77).div(max(be.mul(be), 1e-3))).mul(exp(to.y.asin().sub(select(m.equal(5), float(0.06), c.z)).div(max(be, 0.02)).pow(2).negate())), float(1));
       const e = b.z.mul(lobe).mul(blink).div(d.mul(d)).mul(2.0e-4).mul(exp(d.mul(this.haze).negate())).mul(this.gain).toVar();      // illuminance at the eye, in radiance units
       const px = F.pixel, sz = max(float(0.10).div(d), px.mul(1.25)).toVar(), L = e.mul(F.pre).div(sz.mul(sz).mul(1.6)).toVar(), grow = saturate(L.div(6).log2().mul(0.12)).mul(3.5).add(1).toVar();
-      const col = select(m.equal(5), mix(vec3(1, 0.05, 0.02), vec3(1, 0.93, 0.8), smoothstep(-0.0009, 0.0009, to.y.asin().sub(c.z))), vec3(a.w, b.x, b.y)); vC.assign(col.mul(min(L, 60)).mul(step(0.002, L))); vQ.assign(q.mul(grow));
+      const sx = fract(ph.sub(this.signal.div(8)).add(2)).mul(8), sig = select(sx.greaterThan(7.65).or(sx.lessThan(2.6)), vec3(0.08, 1, 0.55), select(sx.greaterThan(7.0), vec3(1, 0.62, 0.10), vec3(1, 0.05, 0.02)));
+      const col = select(m.equal(6), sig, select(m.equal(5), mix(vec3(1, 0.05, 0.02), vec3(1, 0.93, 0.8), smoothstep(-0.0009, 0.0009, to.y.asin().sub(c.z))), vec3(a.w, b.x, b.y))); vC.assign(col.mul(min(L, 60)).mul(step(0.002, L))); vQ.assign(q.mul(grow));
       const cp = toClipNear(p, 0.0012).toVar(); return vec4(cp.xy.add(q.mul(sz).mul(grow).mul(d).mul(vec2(cameraProjectionMatrix.element(0).x, cameraProjectionMatrix.element(1).y))), cp.z, select(L.lessThan(0.002), float(-1), cp.w));
     })();
     const fragment = Fn(() => { const r = dot(vQ, vQ); return vec4(vC.mul(exp(r.mul(-3.2))).add(vC.mul(0.012).div(r.add(0.35)).mul(saturate(r.mul(-0.08).add(1)))), 0); })();

@@ -9,4 +9,4 @@ export const toClip = (p: N): N => cameraProjectionMatrix.mul(cameraViewMatrix.m
 
 export const depthMode = { reversed: true };
 /** Clip position pulled towards the camera by a fraction of its distance: keeps decals and pavement in front of the ground they lie on. */
-export const toClipNear = (p: N, k: number): N => { const c = toClip(p).toVar(); return depthMode.reversed ? vec4(c.xy, c.z.mul(1 + k), c.w) : vec4(c.xy, c.z.sub(c.w.sub(c.z).mul(k)), c.w); };
+export const toClipNear = (p: N, k: number | N): N => { const c = toClip(p).toVar(); return depthMode.reversed ? vec4(c.xy, c.z.mul(typeof k === 'number' ? 1 + k : k.add(1)), c.w) : vec4(c.xy, c.z.sub(c.w.sub(c.z).mul(k)), c.w); };

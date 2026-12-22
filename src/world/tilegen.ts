@@ -61,7 +61,7 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
   let lo = 1e9, hi = -1e9, sea = false, land = false;
   for (let j = 0, k = 0; j < CN; j++) for (let i = 0; i < CN; i++, k++) {
     const x = x0 + (i - BORDER) * cell, z = z0 + (j - BORDER) * cell, b = (j + M) * B + i + M;
-    const h = S.finish(x, z, base[b], (base[b + g] - base[b - g]) / (2 * g * cell), (base[b + g * B] - base[b - g * B]) / (2 * g * cell), cell, RB[k], RH[k], RL[k], sh.f, sh.a);
+    const h = S.finish(x, z, base[b], (base[b + g] - base[b - g]) / (2 * g * cell), (base[b + g * B] - base[b - g * B]) / (2 * g * cell), cell, RB[k], RH[k], RL[k], sh.f, sh.a, sh.road);
     H[k] = h; IN[k] = S.inland ? 1 : 0; W[k] = S.inland ? S.water : 0; BK[k] = S.bank;
     if (!S.inland && h < 0) sea = true; else land = true;
   }
@@ -70,7 +70,7 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
   // --- the parent's detail level at the vertices both share, linear in between
   for (let j = 0; j < HN; j += 2) for (let i = 0; i < HN; i += 2) {
     const x = x0 + i * st * cell, z = z0 + j * st * cell, b = (j * st + BORDER + M) * B + i * st + BORDER + M, r = (j * st + BORDER) * CN + i * st + BORDER, G2 = clamp(Math.round(24 / (2 * cell)), 1, M / 2) * 2;
-    const h = S.finish(x, z, base[b], (base[b + G2] - base[b - G2]) / (2 * G2 * cell), (base[b + G2 * B] - base[b - G2 * B]) / (2 * G2 * cell), cell * 2, RB[r], RH[r], RL[r], sh.f, sh.a), o = (j * HN + i) * 2 + 1, v = S.inland ? Math.max(h, S.water) : h;
+    const h = S.finish(x, z, base[b], (base[b + G2] - base[b - G2]) / (2 * G2 * cell), (base[b + G2 * B] - base[b - G2 * B]) / (2 * G2 * cell), cell * 2, RB[r], RH[r], RL[r], sh.f, sh.a, sh.road), o = (j * HN + i) * 2 + 1, v = S.inland ? Math.max(h, S.water) : h;
     heights[o] = v; if (v < lo) lo = v; if (v > hi) hi = v;
   }
   for (let j = 0; j < HN; j += 2) for (let i = 1; i < HN; i += 2) { const o = (j * HN + i) * 2 + 1; heights[o] = (heights[o - 2] + heights[o + 2]) / 2; }

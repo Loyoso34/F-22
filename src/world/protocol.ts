@@ -9,7 +9,7 @@ export interface FieldJob { kind: 'field'; id: number; field: string; }
 export interface ChartJob { kind: 'chart'; id: number; level: number; }
 export type Job = TileJob | ShadeJob | DetailJob | FieldJob | ChartJob | ExtraJob;
 /** Jobs contributed by other modules (city chunks, vegetation, clouds). */
-export interface ExtraJob { kind: 'chunk' | 'cloud' | 'trees' | 'leaves'; id: number; [k: string]: unknown; }
+export interface ExtraJob { kind: 'chunk' | 'cloud' | 'trees' | 'leaves' | 'road' | 'bridge'; id: number; [k: string]: unknown; }
 export interface InitMsg { kind: 'init'; files: Record<string, Uint8Array>; }
 export interface TileResult { id: number; heights: Float32Array; maps: Uint8Array; lo: number; hi: number; sea: boolean; land: boolean; ms: number; }
 export interface WorldFiles { 'terrain.json': Uint8Array; 'macro.rdt': Uint8Array; 'metro.rdt': Uint8Array; 'canyon.rdt': Uint8Array; 'biome.rdt': Uint8Array; 'blocks.rdt': Uint8Array; 'rivers.bin': Uint8Array; }

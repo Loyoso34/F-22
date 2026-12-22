@@ -13,17 +13,18 @@ import type { BlockMap, Grid } from './lattice';
 import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, lotHash, place, street } from './lots';
 import type { Block, House } from './lots';
 import { MAT, MeshBuf } from './mesh';
+import { CLS, CYCLE, Slots } from './slots';
 import type { MeshData } from './mesh';
 
 /** Detail levels: 0 everything, 1 plain houses, 2 larger buildings as simple volumes, 3 skyline only. */
 export const CELL = [512, 512, 1024, 4096] as const, MESH_K = [1, 1, 2, 8] as const;
 /** x, z, heading, half width, half depth, bottom, top; relative to the chunk centre horizontally */
 export const SOLID_N = 7;
-export interface ChunkOut { m: MeshData | null; solids: Float32Array; lights: Float32Array; }
+export interface ChunkOut { m: MeshData | null; solids: Float32Array; lights: Float32Array; cars: Float32Array; }
 const W: number[] = [0, 0], A: number[] = [0, 0], H0: House = { h: 0, w: 0, d: 0, setback: 0, side: 0, roof: 0, pool: false, px: 0 };
 
 class Out implements Build {
-  readonly b: MeshBuf; readonly lights = new LightList(); readonly solids: number[] = [];
+  readonly b: MeshBuf; readonly lights = new LightList(); readonly cars = new Slots(); readonly solids: number[] = [];
   constructor(readonly lod: number, k: number) { this.b = new MeshBuf(k); }
   private at(x: number, z: number) { const { b } = this, c = Math.cos(b.heading), s = Math.sin(b.heading); A[0] = b.ox + x * c - z * s; A[1] = b.oz + x * s + z * c; }
   solid(x: number, z: number, hw: number, hd: number, y0: number, y1: number) { this.at(x, z); this.solids.push(A[0], A[1], this.b.heading, hw, hd, this.b.oy + y0 - 1, this.b.oy + y1); }
@@ -46,11 +47,11 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
   if (level < 2) for (const h of hoods(S)) for (const l of h.lots) if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(q, S, l, cx, cz);
   if (level < 2) lanes(q, S, x0, z0, size, cx, cz);
   for (const l of LANDMARKS) if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) { b.frame(l.x - cx, S.at(l.x, l.z), l.z - cz, l.a); landmark(q, l.kind, 77 + l.x); }
-  return { m: b.empty ? null : b.done(), solids: new Float32Array(q.solids), lights: q.lights.done() };
+  return { m: b.empty ? null : b.done(), solids: new Float32Array(q.solids), lights: q.lights.done(), cars: q.cars.done() };
 }
 
 function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
-  const { b, lod } = q, spec = LOTS[k.k], big = !isHouses(k.k); if (lod < 2) streetLamps(q, S, k, cx, cz);
+  const { b, lod } = q, spec = LOTS[k.k], big = !isHouses(k.k); if (lod < 2) { streetLamps(q, S, k, cx, cz); traffic(q, S, k, cx, cz); }
   if (!spec || (lod >= 2 && !big)) return; const [n, rows] = spec, L = k.P - k.p0 - k.p1, Q = k.Q - k.q0 - k.q1, LW = L / n, D = Q / rows, hav = HALVED(k.k), water = (k.flags & 16) !== 0;
   for (let row = 0; row < rows; row++) for (let i = 0; i < n; i++) {
     const s = seedOf(k, row * 16 + i), pc = k.p0 + (i + 0.5) * LW, qc = k.q0 + (row + 0.5) * D; place(k, pc, qc, W); const x = W[0], z = W[1], h = S.at(x, z); if (S.inland || h < 1.15) continue;
@@ -115,4 +116,31 @@ function streetLamps(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
     for (let t = 19; t < len; t += 38) { const u = along === 'u' ? k.i * g.cu + t : line * g.cu + s * car, v = along === 'u' ? line * g.cv + s * car : k.j * g.cv + t; toWorld(g, u, v, W); const x = W[0], z = W[1], y = S.at(x, z); if (y < 1 || S.inland) continue; toWorld(g, u - (along === 'v' ? s : 0), v - (along === 'u' ? s : 0), W); lampPost(q, x, z, y, Math.atan2(W[1] - z, W[0] - x), art ? 10.5 : 7.5, art ? 2600 : 900, cx, cz, art); }
   }
   void street; void ({} as Grid);
+}
+
+/**
+ * Vehicles on the streets north and west of a block, and signals at its north-west corner. Long block sides hold four
+ * slots and short ones two; with streets along the long side used on every second line only, platoons in both directions
+ * of both axes meet every crossing in their own half of the signal cycle.
+ */
+const QUIET: Record<number, number> = { [K.SUBURB]: 0.1, [K.VILLAGE]: 0.1, [K.RESORT]: 0.1, [K.DESERT]: 0.06, [K.FARM]: 0.03, [K.VERGE]: 0.05, [K.PARK]: 0.12, [K.GOLF]: 0.06, [K.INDUSTRIAL]: 0.22, [K.CAMPUS]: 0.15 };
+function traffic(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
+  const { g, i, j } = k, f = k.flags, longU = g.cu > g.cv, au = isArt(i, g.au), av = isArt(j, g.av), runs = (alongU: boolean) => (alongU ? !longU || (j & 1) === 0 || av : longU || (i & 1) === 0 || au), busy = QUIET[k.k] ?? 0.42, wrap = (n: number) => ((n % CYCLE) + CYCLE) % CYCLE;
+  const P = (u: number, v: number) => { toWorld(g, u, v, W); const x = W[0], z = W[1], y = S.at(x, z); return y < 0.9 || S.inland ? null : [x - cx, y + 0.03, z - cz]; }, unit = (a: number[], b: number[]) => { const x = b[0] - a[0], z = b[2] - a[2], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+  for (const alongU of [true, false]) {
+    if (!(f & (alongU ? 1 : 4)) || !runs(alongU)) continue; const art = alongU ? av : au, m = alongU === longU ? 4 : 2, L = (alongU ? g.cu : g.cv) / m, base = (alongU ? i : j) * m, dens = art ? 0.30 + busy : busy * 0.7, plat = alongU ? wrap(j * (longU ? 2 : 4)) : wrap(i * (longU ? 4 : 2) + 4), line = (alongU ? j : i) * 6 + (alongU ? 3 : 0) + g.id * 911;
+    if (dens < 0.08) continue; for (let t = 0; t < m; t++) for (const o of art ? [1.78, 5.2] : [1.25]) for (const d of [1, -1]) {
+      // drive on the right: along +u the right-hand side is +v, along +v it is -u
+      const s0 = (base + t) * L, s1 = s0 + L, off = alongU ? d * o : -d * o, a = alongU ? P(s0, j * g.cv + off) : P(i * g.cu + off, s0), b = alongU ? P(s1, j * g.cv + off) : P(i * g.cu + off, s1); if (!a || !b) continue; const h = unit(a, b), n = base + t, lane = line * 4 + (o > 3 ? 1 : 0) + (d > 0 ? 0 : 2);
+      if (d > 0) q.cars.add(a, b, h, h, CLS.STREET, dens, n + 4096, lane, plat, 0.0012); else q.cars.add(b, a, [-h[0], -h[1]], [-h[0], -h[1]], CLS.STREET, dens, 4096 - n - 1, lane, plat, 0.0012);
+    }
+  }
+  // signals where a main street meets another street with traffic
+  if ((f & 5) !== 5 || !(au || av) || !runs(true) || !runs(false) || busy < 0.1) return; const ph = wrap(i * (longU ? 4 : 2) + j * (longU ? 2 : 4)), ru = au ? 9.5 : 4.6, rv = av ? 9.5 : 4.6;
+  for (const [du, dv, along] of [[1, 0, 1], [-1, 0, 1], [0, 1, 0], [0, -1, 0]] as const) {
+    // the mast stands beyond the crossing on the right of oncoming drivers, its arm reaching over their lanes
+    const R = along ? rv : ru, F = along ? ru : rv, su = along ? du * (F + 2.2) : -dv * (R + 1.2), sv = along ? du * (R + 1.2) : dv * (F + 2.2), p = P(i * g.cu + su, j * g.cv + sv); if (!p) continue; toWorld(g, i * g.cu + su + (along ? 0 : dv), j * g.cv + sv + (along ? -du : 0), W); const { b } = q, y = p[1], dir = Math.atan2(W[1] - cz - p[2], W[0] - cx - p[0]), arm = R * 0.72 + 1.2, H = 6.4; b.frame(p[0], y, p[2], dir);
+    if (q.lod === 0) { b.use(MAT.STEEL, 29, 1); b.beam([0, 0, 0], [0, H + 0.3, 0], 0.24); b.beam([0, H, 0], [arm, H + 0.25, 0], 0.14); b.use(MAT.STEEL, 7, 1); for (const x of [arm - 0.2, arm - 3.4]) if (x > 1.5) b.box(x, 0, 0.42, 0.3, H - 0.85, H + 0.35, false, true); }
+    const c = Math.cos(dir), t = Math.sin(dir), hd = Math.atan2(along ? -du * g.c : dv * g.s, along ? du * g.s : dv * g.c), phase = wrap(ph + (along ? 0 : 4)) / CYCLE; for (const x of [arm - 0.2, arm - 3.4]) if (x > 1.5) q.lights.add(p[0] + x * c, y + H - 0.25, p[2] + x * t, LC.white, 420, { mode: LM.SIGNAL, phase, hdg: hd, elev: 0.04, beam: 0.6 });
+  }
 }

@@ -6,6 +6,8 @@ import type { Pt } from './design';
 import { G, fbm2, gully, noise2 } from './noise';
 import { BiomeRaster, HeightRaster } from './raster';
 import type { RasterMeta } from './raster';
+import { BlockMap, gridAt, toGrid } from '../city/lattice';
+import { RoadNet } from './roads';
 
 export interface WorldData { macro: Rdt; metro: Rdt; canyon: Rdt; biome: Rdt; /** street-grid block map */ blocks?: Rdt; rivers: Uint8Array; meta: Record<'macro' | 'metro' | 'canyon', RasterMeta> & { biome: { n: number; cell: number; x0: number; z0: number } }; }
 
@@ -80,13 +82,23 @@ export class WorldShape {
     const c = this.canyon.inside(x, z); if (c > 200) h += (this.canyon.sample(x, z) - h) * smooth(200, 1400, c);
     return h;
   }
-  private readonly cells = new Map<number, { r: number[]; f: Fill[]; a: AirfieldGeo[] }>();
+  private net: RoadNet | null = null; private making = false;
+  /** Main roads; built on first use because their profiles follow the ground. */
+  get roads(): RoadNet {
+    if (!this.net) {
+      this.making = true; const map = this.blocks ? new BlockMap(this.blocks) : null, w = [0, 0];
+      const town = (x: number, z: number) => { const g = gridAt(x, z); if (!g || !map) return false; toGrid(g, x, z, w); const q = map.index(g, Math.floor(w[0] / g.cu), Math.floor(w[1] / g.cv)); return q >= 0 && map.d[q] > 0; };
+      this.net = new RoadNet((x, z) => { const h = this.at(x, z), l = this.inland ? this.water : 0, wet = h < l + 0.05; return { h: wet ? l : h, water: wet, town: town(x, z) }; }); this.making = false; this.cells.clear();
+    }
+    return this.net;
+  }
+  private readonly cells = new Map<number, { r: number[]; f: Fill[]; a: AirfieldGeo[]; road: number[] }>();
   /** Ground height at a point, with the same function the terrain tiles use. Allocation-free after the first visit to a cell. */
   at(x: number, z: number, spacing = 4): number {
     const e = 24, h = this.base(x, z), sx = (this.base(x + e, z) - this.base(x - e, z)) / (2 * e), sz = (this.base(x, z + e) - this.base(x, z - e)) / (2 * e);
     const i = Math.floor(x / CELL), j = Math.floor(z / CELL), k = j * 4096 + i; let c = this.cells.get(k);
     if (!c) { if (this.cells.size > 4000) this.cells.clear(); c = { r: this.hash.get(k) ?? NONE, ...this.shapesIn(i * CELL, j * CELL, (i + 1) * CELL, (j + 1) * CELL) }; this.cells.set(k, c); }
-    this.nearRiver(x, z, c.r); return this.finish(x, z, h, sx, sz, spacing, this.rb, this.rh, this.rl, c.f, c.a);
+    this.nearRiver(x, z, c.r); return this.finish(x, z, h, sx, sz, spacing, this.rb, this.rh, this.rl, c.f, c.a, c.road);
   }
   private rb = 1e9; private rh = 0; private rl = 0;
   private nearRiver(x: number, z: number, riv: number[]) {
@@ -109,15 +121,15 @@ export class WorldShape {
       }
     }
   }
-  shapesIn(x0: number, z0: number, x1: number, z1: number, m = 220): { f: Fill[]; a: AirfieldGeo[] } {
-    return { f: this.fills.filter((f) => f.p.overlaps(x0, z0, x1, z1, m)), a: this.fields.filter((f) => f.ground.overlaps(x0, z0, x1, z1, m)) };
+  shapesIn(x0: number, z0: number, x1: number, z1: number, m = 220): { f: Fill[]; a: AirfieldGeo[]; road: number[] } {
+    return { road: this.making ? NONE : this.roads.within(x0, z0, x1, z1, true), f: this.fills.filter((f) => f.p.overlaps(x0, z0, x1, z1, m)), a: this.fields.filter((f) => f.ground.overlaps(x0, z0, x1, z1, m)) };
   }
 
   /**
    * Adds everything below raster resolution to a base height. (sx, sz) is the base gradient; `spacing` is the
    * sample distance, which band-limits detail and keeps thin edges from aliasing on distant tiles.
    */
-  finish(x: number, z: number, h: number, sx: number, sz: number, spacing: number, rb: number, rh: number, rl: number, fills: Fill[], fields: AirfieldGeo[]): number {
+  finish(x: number, z: number, h: number, sx: number, sz: number, spacing: number, rb: number, rh: number, rl: number, fills: Fill[], fields: AirfieldGeo[], road: number[] = NONE): number {
     this.water = 0; this.inland = false; this.bank = 1e9;
     const met = this.metro.inside(x, z), wild = met > 0 ? smooth(3000, 0, met) : 1, can = this.canyon.inside(x, z) > 800;
     if (h > 0.6 && wild > 0) {
@@ -159,6 +171,8 @@ export class WorldShape {
       const e = Math.max(f.edge, spacing * 0.6), m = f.kind === 'fill' && h > 0.8 ? 30 : e; if (!f.p.near(x, z, m)) continue; const d = f.p.sd(x, z); if (d < -m) continue;
       const t = sat((d + m) / (2 * m)); h += (f.h - h) * t * t * (3 - 2 * t);
     }
+    // --- embankments and cuttings of roads
+    if (road.length && spacing < 40 && (!this.inland || h > this.water)) h = this.net!.grade(x, z, h, road);
     // --- airfields are levelled
     for (const f of fields) { if (!f.ground.near(x, z, 160)) continue; const d = f.ground.sd(x, z); if (d > -160) { h += (f.elev - h) * smooth(-160, 0, d) * (h > -0.5 || d > 0 ? 1 : 0); if (d > -20) this.inland = false; } }
     return (this.h = h);

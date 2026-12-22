@@ -47,12 +47,11 @@ export class World {
     for (const f of this.onUpdate) f(e.camAbs, dt, time);
   }
 
-  /** Extra solid or landable things: return height above ground level or -1e9. */
-  readonly surfaces: ((x: number, z: number, h: number) => number)[] = [];
   readonly solids: ((x: number, y: number, z: number) => boolean)[] = [];
   readonly sim: SimWorld = {
-    ground: (x: number, z: number, o: GroundHit) => {
-      const S = this.shape, h = S.at(x, z), wet = S.inland ? S.water : 0, inWater = h < wet, pv = inWater ? -1 : S.paved(x, z);
+    ground: (x: number, z: number, o: GroundHit, y?: number) => {
+      const S = this.shape, h = S.at(x, z), wet = S.inland ? S.water : 0, top = y === undefined ? -1e9 : S.roads.deck(x, z, y + 1.5); if (top > Math.max(h, wet) - 0.6) { o.h = top; o.nx = o.nz = 0; o.ny = 1; o.surf = SURF.ASPHALT; return o; }
+      const inWater = h < wet, pv = inWater ? -1 : S.paved(x, z);
       if (inWater) { o.h = wet; o.nx = 0; o.ny = 1; o.nz = 0; o.surf = SURF.WATER; }
       else if (pv >= 0) { o.h = h; o.nx = 0; o.ny = 1; o.nz = 0; o.surf = pv; }
       else { const e = 3, sx = (S.at(x + e, z) - S.at(x - e, z)) / (2 * e), sz = (S.at(x, z + e) - S.at(x, z - e)) / (2 * e), l = 1 / Math.hypot(sx, 1, sz); o.h = h; o.nx = -sx * l; o.ny = l; o.nz = -sz * l; o.surf = h < 1.4 ? SURF.SAND : l < 0.8 ? SURF.ROCK : h > 2900 ? SURF.SNOW : S.biome.sample(x, z)[0] < 0.25 ? SURF.DIRT : SURF.GRASS; }

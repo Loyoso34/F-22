@@ -139,7 +139,7 @@ export class Aircraft {
     const cgz = lerp(0.05, -0.04, this.fuel / F22.fuelMax);              // fuel burn moves the CG slightly aft
 
     // ------------------------------------------------------------------ air data
-    const g = world.ground(pos[0], pos[2], this.hit);
+    const g = world.ground(pos[0], pos[2], this.hit, pos[1]);
     this.groundH = g.h; this.agl = pos[1] - g.h;
     isa(pos[1], this.air, this.tempOffset);
     wind.step(dt, pos[1], this.agl, this.V, this.cloudiness);
@@ -268,7 +268,7 @@ export class Aircraft {
         const lp = _r; lp[0] = w.side * leg.x; lp[1] = -1.81 - leg.statX; lp[2] = leg.z - cgz;
         const wp = rotate(_t, q, lp);
         const px = pos[0] + wp[0], py = pos[1] + wp[1], pz = pos[2] + wp[2];
-        const g = world.ground(px, pz, this.hit);
+        const g = world.ground(px, pz, this.hit, py);
         const f = FRICTION[g.surf];
         // pavement and rough-field profile, felt through the struts
         const bump = f.rough * (Math.sin(px * 1.7 + pz * 2.3) + Math.sin(px * 0.61 - pz * 0.47) * 1.4 + Math.sin(px * 5.1 + 1.0) * 0.4);
@@ -317,7 +317,7 @@ export class Aircraft {
         const wp = rotate(_t, q, lp);
         const px = pos[0] + wp[0], py = pos[1] + wp[1], pz = pos[2] + wp[2];
         if (world.solid(px, py, pz)) { this.crash('structure'); return; }
-        const g = world.ground(px, pz, this.hit);
+        const g = world.ground(px, pz, this.hit, py);
         const depth = (g.h - py) * g.ny;
         if (depth <= 0) continue;
         const vm = cross(_c, wm, lp);
