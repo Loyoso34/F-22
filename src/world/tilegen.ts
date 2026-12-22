@@ -98,6 +98,9 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
   return { heights, maps, lo, hi, sea, land };
 }
 
+/** Share of woodland: used for the ground colour here and for planting trees. */
+export const woodland = (tree: number, river: number, h: number, slope: number, big: number, mid: number, fine: number) => smooth(0.46, 0.62, sat(tree + river * 0.5) * smooth(2350, 1950, h + big * 260) * smooth(1.15, 0.7, slope) * 0.86 + mid * 0.34 + big * 0.12 + fine * 0.05);
+
 function seabed(x: number, z: number, d: number, murk: number, cell: number, t: number) {
   // sand, seagrass and reef, then the light that survives the way down and back
   const p = cell < 60 ? fbm2(x / 310, z / 310, cell < 10 ? 5 : 3, 91) : fbm2(x / 2600, z / 2600, 2, 92) * 0.6, f = cell < 12 ? noise2(x / 17, z / 17, 95) : 0;
@@ -125,7 +128,7 @@ function ground(x: number, z: number, h: number, dep: number, slope: number, moi
   // alpine meadow above the tree line
   set(ALB.alpine, smooth(1950, 2350, h + big * 220) * (1 - arid) * 0.85, 0.42);
   // woodland
-  const cover = sat(tree + river * 0.5) * smooth(2350, 1950, h + big * 260) * smooth(1.15, 0.7, slope), wood = smooth(0.46, 0.62, cover * 0.86 + mid * 0.34 + big * 0.12 + fine * 0.05);
+  const wood = woodland(tree, river, h, slope, big, mid, fine);
   set(ALB.forest, wood * (far ? 0.88 : 0.82), 0.8);
   // rock on steep ground, banded in the red country
   const rk = smooth(0.52, 0.86, slope + mid * 0.16 + fine * 0.06 + smooth(1700, 3000, h) * 0.16 - wood * 0.14) ;

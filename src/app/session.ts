@@ -7,6 +7,7 @@ import { CameraRig } from '../camera/rig';
 import type { CamWorld } from '../camera/rig';
 import { Replay } from '../camera/replay';
 import type { City } from '../city/city';
+import type { Forest } from '../nature/forest';
 import { StructureKit } from '../city/material';
 import type { AssetLoader } from '../core/assets';
 import { DEG, clamp, damp, sat } from '../core/math';
@@ -114,7 +115,7 @@ export class Session {
     this.visT -= dt; if (this.visT <= 0) { this.visT = 0.1; const d = e.light.dir.value as THREE.Vector3, p: V3 = [v[CH.x], v[CH.y], v[CH.z]]; let s = this.w.shade.lit(p); if (s > 0.01 && v[CH.agl] < 500) for (let t = 9; t < 420; t *= 1.32) if (this.w.sim.solid(p[0] + d.x * t, p[1] + d.y * t, p[2] + d.z * t)) { s = 0; break; } this.sunVis = s * (this.cloudShade?.(p) ?? 1); } ac.sunVis.value = damp(ac.sunVis.value as number, this.sunVis, 7, dt); void pre;
   }
   cloudShade?: (p: V3) => number;
-  city?: City;
+  city?: City; forest?: Forest;
   /** A good place to watch from: beside the nearest runway, otherwise the closest open ground ahead of the aircraft. */
   private observer(x: number, z: number, o: V3) {
     let b = 1e12; for (const a of AIRFIELDS) for (const r of a.runways) { const t = r.hdg * DEG, ux = Math.sin(t), uz = -Math.cos(t), dx = x - r.x * 1000, dz = z - r.z * 1000, al = clamp(dx * ux + dz * uz, -r.len * 0.32, r.len * 0.32), side = Math.sign(-dx * uz + dz * ux) || 1, px = r.x * 1000 + ux * al - uz * (r.wid / 2 + 34) * side, pz = r.z * 1000 + uz * al + ux * (r.wid / 2 + 34) * side, d = Math.hypot(px - x, pz - z); if (d < b) { b = d; o[0] = px; o[1] = a.elev + 1.8; o[2] = pz; } }

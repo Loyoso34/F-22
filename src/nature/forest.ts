@@ -1,0 +1,121 @@
+/** Trees around the camera: modelled ones close by, single cards from the species atlas out to the painted canopy of the terrain. */
+import * as THREE from 'three/webgpu';
+import { Discard, Fn, If, asin, atan, attribute, clamp, cos, cross, dot, float, floor, fwidth, instanceIndex, length, max, min, mix, mod, modelWorldMatrix, normalize, pow, round, saturate, screenUV, sin, smoothstep, sqrt, step, texture, uniform, uniformArray, varying, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import type { N } from '../render/tsl';
+import { rawMaterial } from '../render/gpu';
+import { LAYER } from '../render/shadows';
+import { depthMode, makeCurve, toClip } from '../render/space';
+import type { V3 } from '../core/math';
+import type { World } from '../world/world';
+import { TOWNS } from '../world/design';
+import { ELEV, TreeAtlas, leafColour } from './atlas';
+import { foliage } from './foliage';
+import { SIZE, SPECIES } from './species';
+import type { TreeCell } from './place';
+
+const S = 512, CAP = 1400;
+interface Cell { key: number; x: number; z: number; state: 0 | 1 | 2; used: number; t: TreeCell | null; o: THREE.Mesh | null; cast: THREE.Mesh | null; lo: number; hi: number; }
+interface Near { sp: number; lod: number; pos: THREE.InstancedBufferAttribute; aux: THREE.InstancedBufferAttribute; n: number; mesh: THREE.Mesh; cast: THREE.Mesh; }
+
+export class Forest {
+  /** scales viewing distances; set by the quality governor */
+  detail = 1; loading = 0; count = 0;
+  private readonly cells = new Map<number, Cell>(); private readonly root = new THREE.Group(); private readonly nearRoot = new THREE.Group(); private readonly near: Near[] = []; private readonly quad: THREE.BufferGeometry; private tick = 0; private dirty = true; private readonly last: V3 = [1e9, 0, 0]; private readonly anchor: V3 = [0, 0, 0];
+  readonly rNear = uniform(135); readonly rMid = uniform(45); readonly rFull = uniform(700); readonly rFar = uniform(2600); readonly wind = uniform(new THREE.Vector2(0.4, 0.2)); private readonly size = uniformArray(SIZE.map((q) => new THREE.Vector2(...q)), 'vec2');
+  private readonly card: THREE.NodeMaterial; private readonly cardCast: THREE.NodeMaterial; readonly atlas: TreeAtlas;
+  /** Draws the leaf textures in a worker and photographs the species once. */
+  static async create(w: World) { const l = await w.pool.request<{ d: Uint8Array }>({ kind: 'leaves' } as never, 2e9), f = new Forest(w, l.d); f.atlas.render(w.e.renderer); return f; }
+  private constructor(private readonly w: World, leaves: Uint8Array) {
+    this.atlas = new TreeAtlas(leaves);
+    this.quad = new THREE.BufferGeometry(); this.quad.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); this.quad.setIndex([0, 1, 2, 0, 2, 3]);
+    this.card = this.cardMaterial(false); this.cardCast = this.cardMaterial(true); this.root.name = 'trees'; this.nearRoot.name = 'treesNear'; w.e.scene.add(this.root, this.nearRoot);
+    for (const lod of [0, 1]) { const m = this.treeMaterial(lod), c = this.treeCast(); for (let sp = 0; sp < SPECIES; sp++) { const g = new THREE.InstancedBufferGeometry(), src = this.atlas.geo[lod][sp]; for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, src.getAttribute(k)); g.setIndex(src.getIndex()); const pos = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4), aux = new THREE.InstancedBufferAttribute(new Uint8Array(CAP * 4), 4, true); pos.setUsage(THREE.DynamicDrawUsage); aux.setUsage(THREE.DynamicDrawUsage); g.setAttribute('tPos', pos); g.setAttribute('tAux', aux); g.instanceCount = 0; const mesh = new THREE.Mesh(g, m), cast = new THREE.Mesh(g, c); mesh.frustumCulled = cast.frustumCulled = false; mesh.layers.set(LAYER.MAIN); mesh.renderOrder = 2; cast.layers.set(LAYER.SHADOW_NEAR); cast.layers.enable(LAYER.SHADOW_MID); mesh.visible = cast.visible = false; this.nearRoot.add(mesh, cast); this.near.push({ sp, lod, pos, aux, n: 0, mesh, cast }); } }
+    w.onUpdate.push((c) => this.update(c)); w.e.onOrigin.push(() => { for (const c of this.cells.values()) this.place(c); this.dirty = true; });
+  }
+
+  // ---------------------------------------------------------------- shading
+  private common() { const p = attribute('tPos', 'vec4'), a = attribute('tAux', 'vec4'), sp = round(a.x.mul(255)), hdg = a.y.mul(Math.PI * 2); return { foot: modelWorldMatrix.mul(vec4(p.xyz, 1)).xyz, s: p.w, sp, hdg, hue: a.z, rank: a.w }; }
+  private hue(c: N, h: N) { return c.mul(mix(vec3(0.66, 0.78, 0.82), vec3(1.34, 1.14, 0.98), h)); }
+  private sun(P: N, off: N): N { const { light, shadows } = this.w.deps, q = P.add(light.dir.mul(off)); return shadows.world(q, vec3(0, 1, 0)).mul(light.occlusion(P)); }
+  /** Cards: facing the camera when seen, facing the light when casting. */
+  private cardMaterial(cast: boolean) {
+    const { light, atm } = this.w.deps, F = light.frame, curve = makeCurve(F), T = this.atlas, vP = varyingProperty('vec3', 'kP'), vA = varyingProperty('vec4', 'kA'), vR = varyingProperty('vec4', 'kR'), vU = varyingProperty('vec4', 'kU'), vD = varyingProperty('vec3', 'kD');
+    const vertex = Fn(() => {
+      const i = this.common(), g = this.size.element(i.sp.toInt()).toVar(), C = i.foot.add(vec3(0, g.x.mul(0.5).mul(i.s), 0)).toVar(), to = F.camPos.sub(C).toVar(), dist = length(to).toVar();
+      // thinning with distance: trees of high rank dissolve first and the remaining ones grow to keep the cover
+      const keep = clamp(pow(this.rFull.div(dist), 1.35), 0.14, 1).toVar(), grow = pow(keep, -0.36), fade = saturate(keep.mul(1.09).sub(i.rank).mul(14)).mul(smoothstep(this.rFar, this.rFar.mul(0.78), dist)).mul(cast ? step(this.rNear, dist) : smoothstep(this.rNear.mul(0.88), this.rNear.mul(0.97), dist)).toVar();
+      const D = (cast ? vec3(light.dir) : to.div(dist)).toVar(), R = normalize(vec3(D.z, 0, D.x.negate())).toVar(), U = cross(D, R).toVar(), rad = g.y.mul(i.s).mul(grow).toVar(), q = attribute('position', 'vec3').xy;
+      const el = asin(clamp(D.y, -0.2, 1)), rf = clamp(el.lessThan(ELEV[1]).select(el.sub(ELEV[0]).div(ELEV[1] - ELEV[0]), el.lessThan(ELEV[2]).select(el.sub(ELEV[1]).div(ELEV[2] - ELEV[1]).add(1), el.sub(ELEV[2]).div(ELEV[3] - ELEV[2]).add(2))), 0, 2.999).toVar(), row = floor(rf).toVar();
+      const col = mod(round(atan(D.x, D.z).sub(i.hdg).div(Math.PI / 2)).add(8), 4), cell = vec2(mod(i.sp, 4).mul(4).add(col), floor(i.sp.div(4).add(0.01)).mul(4).add(row)), uvq = q.mul(vec2(0.5, -0.5)).add(0.5);
+      const p = C.add(vec3(0, g.x.mul(0.5).mul(i.s).mul(grow.sub(1)), 0)).add(R.mul(q.x.mul(rad.div(0.98)))).add(U.mul(q.y.mul(rad.div(0.98)))).toVar(); vP.assign(p); vA.assign(vec4(cell.add(uvq).div(vec2(16, 8)), smoothstep(0.25, 0.75, rf.sub(row)), fade)); vR.assign(vec4(R, i.hue)); vU.assign(vec4(U, rad)); vD.assign(D);
+      const c = toClip(cast ? curve(p) : curve(p)).toVar(), k = cast ? float(0) : rad.mul(0.55).div(dist); if (!cast) c.assign(depthMode.reversed ? vec4(c.xy, c.z.mul(k.add(1)), c.w) : vec4(c.xy, c.z.sub(c.w.sub(c.z).mul(k)), c.w));
+      return fade.lessThan(0.02).select(vec4(2, 2, 2, 1).mul(depthMode.reversed ? 1 : 1), c);
+    })();
+    const fragment = Fn(() => {
+      const a = texture(T.color.texture, vA.xy).toVar(), b = texture(T.color.texture, vA.xy.add(vec2(0, 1 / 8))), t = mix(a, b, vA.z).toVar();
+      if (cast) { If(t.a.lessThan(0.42), () => { Discard(); }); return vec4(1); }
+      const cov = saturate(t.a.sub(0.40).div(clamp(fwidth(t.a), 0.25, 1.0)).add(0.5)).mul(vA.w).toVar(); If(cov.lessThan(0.10), () => { Discard(); });
+      const s = mix(texture(T.shape.texture, vA.xy), texture(T.shape.texture, vA.xy.add(vec2(0, 1 / 8))), vA.z).toVar(), nx = s.x.mul(2).sub(1).toVar(), ny = s.y.mul(2).sub(1).toVar(), n = normalize(vR.xyz.mul(nx).add(vU.xyz.mul(ny)).add(vD.mul(sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02))))).toVar();
+      const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist); const alb = this.hue(t.rgb.mul(t.rgb).mul(0.5), vR.w);
+      const out = foliage(this.w.deps, { alb, n, V, ao: s.z, leaf: float(1), sh: this.sun(P, vU.w.mul(1.15)), light: light.lightAt(P.y) }); return vec4(atm.aerial(out, dist, screenUV), cov);
+    })();
+    return rawMaterial(cast ? 'treeCardCast' : 'treeCard', vertex, fragment, { side: THREE.DoubleSide, alphaToCoverage: !cast });
+  }
+  /** World position of a vertex of a modelled tree, swaying in the wind. */
+  private bend(i: ReturnType<Forest['common']>): [N, N] {
+    const F = this.w.deps.light.frame, l = attribute('position', 'vec3'), c = cos(i.hdg), s = sin(i.hdg), rot = (v: N) => vec3(v.x.mul(c).add(v.z.mul(s)), v.y, v.z.mul(c).sub(v.x.mul(s))), p = rot(l).mul(i.s).toVar(), h = p.y.mul(0.1), t = F.time, ph = i.rank.mul(40), w = length(this.wind).toVar();
+    const slow = sin(t.mul(0.9).add(ph)).mul(0.35).add(0.65).mul(h.mul(h)).mul(0.10), fast = sin(t.mul(4.1).add(l.x.mul(2.3)).add(l.z.mul(1.9)).add(ph)).mul(0.018).mul(h.add(0.2)); p.addAssign(vec3(this.wind.x.mul(slow), fast.mul(w), this.wind.y.mul(slow)));
+    return [i.foot.add(p), rot(attribute('normal', 'vec3'))];
+  }
+  private treeMaterial(lod: number) {
+    const { light, atm } = this.w.deps, F = light.frame, curve = makeCurve(F), vP = varyingProperty('vec3', 'tP'), vN = varyingProperty('vec4', 'tN'), vU = varyingProperty('vec3', 'tU'), vC = varyingProperty('vec4', 'tC');
+    const vertex = Fn(() => {
+      const i = this.common(), [p, n] = this.bend(i), d = length(F.camPos.sub(i.foot)).toVar(), fade = lod ? smoothstep(this.rNear, this.rNear.mul(0.94), d).mul(smoothstep(this.rMid.mul(0.90), this.rMid.mul(0.97), d)) : smoothstep(this.rMid, this.rMid.mul(0.95), d);
+      vP.assign(p); vN.assign(vec4(n, i.hue)); vU.assign(vec3(attribute('uv', 'vec2'), fade)); vC.assign(attribute('color', 'vec4')); return toClip(curve(p));
+    })();
+    const fragment = Fn(() => {
+      const wood = step(1.5, vU.x).toVar(), t = texture(this.atlas.leaves, vU.xy).toVar(), cov = mix(saturate(t.a.sub(0.42).div(clamp(fwidth(t.a), 0.2, 1.0)).add(0.5)), float(1), wood).mul(vU.z).toVar(); If(cov.lessThan(0.08), () => { Discard(); });
+      const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist); const n = normalize(vN.xyz).toVar(), alb = this.hue(leafColour(vC.rgb, t, wood), mix(vN.w, float(0.5), wood)).toVar();
+      alb.mulAssign(mix(float(1), texture(this.w.deps.noise, vec2(vU.x.mul(3), vU.y.mul(0.4))).g.mul(0.8).add(0.6), wood)); const out = foliage(this.w.deps, { alb, n, V, ao: vC.a, leaf: wood.oneMinus(), sh: this.sun(P, mix(float(1.0), float(0.25), wood)), light: light.lightAt(P.y) }).toVar(); out.addAssign(alb.mul(light.local(P, n)));
+      return vec4(atm.aerial(out, dist, screenUV), cov);
+    })();
+    return rawMaterial('tree' + lod, vertex, fragment, { side: THREE.DoubleSide, alphaToCoverage: true });
+  }
+  private treeCast() {
+    const curve = makeCurve(this.w.deps.light.frame), vU = varyingProperty('vec2', 'tU'); const vertex = Fn(() => { const [p] = this.bend(this.common()); vU.assign(attribute('uv', 'vec2')); return toClip(curve(p)); })();
+    return rawMaterial('treeCast', vertex, Fn(() => { If(texture(this.atlas.leaves, vU).a.lessThan(0.4).and(vU.x.lessThan(1.5)), () => { Discard(); }); return vec4(1); })(), { side: THREE.DoubleSide });
+  }
+
+  // ---------------------------------------------------------------- streaming
+  private place(c: Cell) { const o = this.w.e.origin; c.o?.position.set(c.x - o[0], 0, c.z - o[2]); c.cast?.position.set(c.x - o[0], 0, c.z - o[2]); }
+  private cell(i: number, j: number): Cell { const key = (i + 2048) * 4096 + j + 2048; let c = this.cells.get(key); if (!c) { c = { key, x: (i + 0.5) * S, z: (j + 0.5) * S, state: 0, used: 0, t: null, o: null, cast: null, lo: 0, hi: 0 }; this.cells.set(key, c); } c.used = this.tick; return c; }
+  private build(c: Cell, t: TreeCell) {
+    c.state = 2; c.t = t; const n = t.pos.length / 4; if (!n) return; let lo = 1e9, hi = -1e9; for (let k = 1; k < t.pos.length; k += 4) { lo = Math.min(lo, t.pos[k]); hi = Math.max(hi, t.pos[k]); } c.lo = lo; c.hi = hi + 24;
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', this.quad.getAttribute('position')); g.setIndex(this.quad.getIndex()); g.setAttribute('tPos', new THREE.InstancedBufferAttribute(t.pos, 4)); g.setAttribute('tAux', new THREE.InstancedBufferAttribute(t.aux, 4, true)); g.instanceCount = n; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (c.lo + c.hi) / 2, 0), Math.hypot(S * 0.72, (c.hi - c.lo) / 2) + 12);
+    c.o = new THREE.Mesh(g, this.card); c.o.layers.set(LAYER.MAIN); c.o.renderOrder = 4; c.o.visible = false; c.cast = new THREE.Mesh(g, this.cardCast); c.cast.layers.set(LAYER.SHADOW_MID); c.cast.layers.enable(LAYER.SHADOW_FAR); c.cast.visible = false; this.root.add(c.o, c.cast); this.place(c); this.dirty = true;
+  }
+  private update(cam: V3) {
+    this.tick++; const k = this.detail, R = 2600 * k; this.rFar.value = R; this.rFull.value = 700 * k; this.rNear.value = 135 * Math.max(0.6, k); this.rMid.value = 45 * Math.max(0.6, k); this.count = 0;
+    const i0 = Math.floor((cam[0] - R) / S), i1 = Math.floor((cam[0] + R) / S), j0 = Math.floor((cam[2] - R) / S), j1 = Math.floor((cam[2] + R) / S), high = cam[1] > R + 3200;
+    for (const c of this.cells.values()) if (c.o) { c.o.visible = false; c.cast!.visible = false; }
+    if (!high) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+      const x = (i + 0.5) * S, z = (j + 0.5) * S, h = Math.hypot(Math.max(0, Math.abs(x - cam[0]) - S / 2), Math.max(0, Math.abs(z - cam[2]) - S / 2)); if (h > R) continue; const c = this.cell(i, j);
+      if (c.state === 0) { c.state = 1; this.loading++; this.w.pool.run<TreeCell>({ kind: 'trees', cx: c.x, cz: c.z } as never, () => (this.tick - c.used > 40 ? -1 : 2.5e5 - Math.hypot(c.x - this.w.e.camAbs[0], c.z - this.w.e.camAbs[2]) * 10), (r) => { this.loading--; this.build(c, r); }, () => { this.loading--; c.state = 0; }); }
+      if (!c.o || !c.t) continue; const d = Math.hypot(h, Math.max(0, cam[1] - c.hi)); if (d > R) continue; const n = c.t.pos.length / 4, keep = Math.min(1, Math.max(0.14, Math.pow((700 * k) / Math.max(d, 1), 1.35)) * 1.1 + 0.02), g = c.o.geometry as THREE.InstancedBufferGeometry; g.instanceCount = Math.ceil(n * keep); c.o.visible = true; c.cast!.visible = d < 1300 * k; this.count += g.instanceCount;
+    }
+    if (this.dirty || Math.hypot(cam[0] - this.last[0], cam[1] - this.last[1], cam[2] - this.last[2]) > 4) this.gather(cam);
+    if (this.tick % 40 === 0) for (const c of this.cells.values()) if (this.tick - c.used > 240 && c.state !== 1) this.drop(c);
+  }
+  /** Collect modelled trees around the camera. */
+  private gather(cam: V3) {
+    this.dirty = false; this.last[0] = cam[0]; this.last[1] = cam[1]; this.last[2] = cam[2]; const o = this.w.e.origin, R = (this.rNear.value as number) + 6, M = this.rMid.value as number, R2 = R * R; this.anchor[0] = o[0]; this.anchor[2] = o[2]; for (const n of this.near) n.n = 0;
+    for (let j = Math.floor((cam[2] - R) / S); j <= Math.floor((cam[2] + R) / S); j++) for (let i = Math.floor((cam[0] - R) / S); i <= Math.floor((cam[0] + R) / S); i++) {
+      const c = this.cells.get((i + 2048) * 4096 + j + 2048), t = c?.t; if (!c || !t) continue; const p = t.pos, dx = c.x - cam[0], dz = c.z - cam[2];
+      for (let q = 0; q < p.length; q += 4) { const x = p[q] + dx, z = p[q + 2] + dz, h = x * x + z * z; if (h > R2) continue; const y = p[q + 1] - cam[1], d = h + y * y; if (d > R2) continue; const e = Math.sqrt(d); if (e < M + 5) this.push(t.aux[q], 0, c, p, t.aux, q, o); if (e > M * 0.9 - 5) this.push(t.aux[q], 1, c, p, t.aux, q, o); }
+    }
+    for (const n of this.near) { const g = n.mesh.geometry as THREE.InstancedBufferGeometry; g.instanceCount = n.n; n.mesh.visible = n.cast.visible = n.n > 0; if (n.n) for (const a of [n.pos, n.aux]) { a.clearUpdateRanges(); a.addUpdateRange(0, n.n * 4); a.needsUpdate = true; } }
+  }
+  private push(sp: number, lod: number, c: Cell, p: Float32Array, a: Uint8Array, q: number, o: V3) { const n = this.near[lod * SPECIES + sp]; if (n.n >= CAP) return; const k = n.n++ * 4, P = n.pos.array as Float32Array, A = n.aux.array as Uint8Array; P[k] = p[q] + c.x - o[0]; P[k + 1] = p[q + 1]; P[k + 2] = p[q + 2] + c.z - o[2]; P[k + 3] = p[q + 3]; A[k] = a[q]; A[k + 1] = a[q + 1]; A[k + 2] = a[q + 2]; A[k + 3] = a[q + 3]; }
+  private drop(c: Cell) { this.cells.delete(c.key); if (c.o) { this.root.remove(c.o, c.cast!); c.o.geometry.dispose(); } }
+  dispose() { for (const c of [...this.cells.values()]) this.drop(c); this.w.e.scene.remove(this.root, this.nearRoot); for (const n of this.near) n.mesh.geometry.dispose(); this.atlas.dispose(); void TOWNS; void varying; void instanceIndex; void dot; void min; }
+}

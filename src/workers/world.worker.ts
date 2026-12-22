@@ -11,6 +11,8 @@ import { transfer } from '../city/mesh';
 import { BlockMap } from '../city/lattice';
 import { CityPainter } from '../city/paint';
 import { buildChunk } from '../city/chunk';
+import { makeLeaves } from '../nature/leaves';
+import { plantCell } from '../nature/place';
 
 let S: WorldShape, blocks: BlockMap, painter: CityPainter; const post = (m: unknown, t: Transferable[] = []) => (self as unknown as Worker).postMessage(m, t);
 let waiting: Job[] | null = [];
@@ -30,6 +32,8 @@ function run(j: Job) {
     else if (j.kind === 'detail') { const d = makeDetail(); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.a.buffer, d.b.buffer, d.c.buffer]); }
     else if (j.kind === 'chart') { const img = makeChart(S, j.level); post({ id: j.id, img }, [img.buffer]); }
     else if (j.kind === 'chunk') { const d = buildChunk(S, blocks, j.level as number, j.cx as number, j.cz as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.solids.buffer, d.lights.buffer, ...(d.m ? transfer(d.m) : [])]); }
+    else if (j.kind === 'trees') { const d = plantCell(S, blocks, j.cx as number, j.cz as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.pos.buffer, d.aux.buffer]); }
+    else if (j.kind === 'leaves') { const d = makeLeaves(); post({ id: j.id, d, ms: performance.now() - t0 }, [d.buffer]); }
     else if (j.kind === 'field') { const d = buildField(AIRFIELDS.find((a) => a.id === j.field)!); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.sdf.buffer, d.glow.buffer, d.lights.buffer, ...d.parts.flatMap((p) => transfer(p.m)), ...d.decals.flatMap((p) => transfer(p.m))]); }
   } catch (x) { post({ id: j.id, error: String((x as Error)?.stack ?? x) }); }
 }

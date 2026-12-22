@@ -1,0 +1,60 @@
+/** Tree geometry in metres around the foot of the trunk. Leaves are cards from the leaf atlas, wood is solid. */
+import { Rng } from '../core/rng';
+
+export const SP = { COCONUT: 0, ROYAL: 1, OAK: 2, TALL: 3, CONIFER: 4, SHRUB: 5, SAGUARO: 6, MESQUITE: 7 } as const;
+export const SPECIES = 8;
+/** nominal height and bounding radius around the middle of the tree */
+export const SIZE: [h: number, r: number][] = [[11, 7.6], [16, 9.4], [10, 8.6], [15, 9.2], [20, 10.8], [2.6, 2.5], [7, 4.0], [4.6, 4.4]];
+export interface TreeGeo { pos: Float32Array; nrm: Float32Array; uv: Float32Array; col: Float32Array; idx: Uint16Array; }
+
+class G {
+  p: number[] = []; n: number[] = []; t: number[] = []; c: number[] = []; i: number[] = [];
+  v(p: number[], n: number[], u: number, w: number, c: number[], ao: number) { this.p.push(...p); this.n.push(...n); this.t.push(u, w); this.c.push(c[0], c[1], c[2], ao); return this.p.length / 3 - 1; }
+  q(a: number, b: number, c: number, d: number) { this.i.push(a, b, c, a, c, d); }
+  done(): TreeGeo { return { pos: new Float32Array(this.p), nrm: new Float32Array(this.n), uv: new Float32Array(this.t), col: new Float32Array(this.c), idx: new Uint16Array(this.i) }; }
+}
+const norm = (a: number[]) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+/** Solid tube along a path of [x, y, z, radius]. */
+function tube(g: G, path: number[][], sides: number, col: number[], ao0 = 0.7, ao1 = 1) { const rows: number[][] = []; path.forEach((q, k) => { const d = norm((path[Math.min(path.length - 1, k + 1)]).map((v, i) => v - path[Math.max(0, k - 1)][i]).slice(0, 3)), a = norm(cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), b = cross(d, a), r: number[] = []; for (let s = 0; s <= sides; s++) { const t = (s / sides) * 6.2832, c = Math.cos(t), n = Math.sin(t), nn = [a[0] * c + b[0] * n, a[1] * c + b[1] * n, a[2] * c + b[2] * n]; r.push(g.v([q[0] + nn[0] * q[3], q[1] + nn[1] * q[3], q[2] + nn[2] * q[3]], nn, 2 + s / sides, q[1], col, ao0 + ((ao1 - ao0) * k) / (path.length - 1))); } rows.push(r); }); for (let k = 1; k < rows.length; k++) for (let s = 0; s < sides; s++) g.q(rows[k - 1][s], rows[k - 1][s + 1], rows[k][s + 1], rows[k][s]); }
+/** Leaf card: centre, half-width vector, half-height vector, soft shading normal, atlas cell. */
+function card(g: G, c: number[], a: number[], b: number[], n: number[], cell: [number, number], col: number[], ao: number) { const P = (x: number, y: number) => [c[0] + a[0] * x + b[0] * y, c[1] + a[1] * x + b[1] * y, c[2] + a[2] * x + b[2] * y], U = (x: number) => (cell[0] + 0.5 + x * 0.485) / 2, V = (y: number) => (cell[1] + 0.5 - y * 0.485) / 2; g.q(g.v(P(-1, -1), n, U(-1), V(-1), col, ao * 0.9), g.v(P(1, -1), n, U(1), V(-1), col, ao * 0.9), g.v(P(1, 1), n, U(1), V(1), col, ao), g.v(P(-1, 1), n, U(-1), V(1), col, ao)); }
+
+function palm(lod: number, H: number, o: { bend: number; crown: number; royal: boolean; seed: number }): G {
+  const g = new G(), r = new Rng(o.seed), n = lod ? 3 : 7, path = Array.from({ length: n }, (_, i) => { const f = i / (n - 1); return [o.bend * f * f, H * f, 0, o.royal ? 0.27 * (1 + 0.25 * Math.sin(f * 3)) * (1 - 0.35 * f) : 0.2 * (1 - 0.35 * f) + (f < 0.05 ? 0.12 : 0)]; }); tube(g, path, lod ? 4 : 7, o.royal ? [0.215, 0.20, 0.18] : [0.17, 0.142, 0.11]);
+  const top = [o.bend, H, 0]; if (o.royal) { tube(g, [[o.bend, H - 1.0, 0, 0.17], [o.bend, H + 0.9, 0, 0.13]], lod ? 4 : 7, [0.10, 0.17, 0.05]); top[1] += 0.8; }
+  const N = lod ? 10 : o.royal ? 16 : 20; for (let i = 0; i < N; i++) {
+    const f = i / N, a = i * 2.39996 + r.next() * 0.3, e0 = 1.32 - f * (o.royal ? 1.75 : 2.05), L = o.crown * (0.86 + 0.2 * r.next()) * (f < 0.12 ? 0.8 : 1), W = L * 0.17, S = lod ? 2 : 5, col = f > 0.86 && !o.royal ? [0.12, 0.095, 0.042] : [0.050 + 0.016 * f, 0.086 - 0.010 * f, 0.026], ca = Math.cos(a), sa = Math.sin(a); let x = 0, y = 0, e = e0; const st: number[][] = [];
+    for (let k = 0; k <= S; k++) { st.push([x, y, e]); const ds = L / S; x += Math.cos(e) * ds; y += Math.sin(e) * ds; e -= (0.85 + 0.6 * Math.cos(e0)) / S * (0.7 + (k / S) * 1.2); }
+    const rows = st.map(([d, h, el], k) => { const c = [top[0] + ca * d, top[1] + h, top[2] + sa * d], side = [-sa, 0, ca], up = [-ca * Math.sin(el), Math.cos(el), -sa * Math.sin(el)], v = k / S, w = W * (lod ? 1.25 : 1.12), nn = norm([up[0] * 0.8 + ca * 0.25, up[1] * 0.8 + 0.3, up[2] * 0.8 + sa * 0.25]), P = (s: number) => [c[0] + side[0] * w * s - up[0] * w * 0.42 * Math.abs(s), c[1] + side[1] * w * s - up[1] * w * 0.42 * Math.abs(s), c[2] + side[2] * w * s - up[2] * w * 0.42 * Math.abs(s)], tv = (1 - (0.012 + 0.976 * v)) / 2, ao = 0.72 + 0.28 * v; return [g.v(P(-1), nn, 0.504, tv, col, ao), g.v(P(0), nn, 0.75, tv, col, ao * 0.92), g.v(P(1), nn, 0.996, tv, col, ao)]; });
+    for (let k = 1; k <= S; k++) { g.q(rows[k - 1][0], rows[k - 1][1], rows[k][1], rows[k][0]); g.q(rows[k - 1][1], rows[k - 1][2], rows[k][2], rows[k][1]); }
+  }
+  if (!lod && !o.royal) for (let i = 0; i < 5; i++) { const a = i * 1.3, c = [top[0] + Math.cos(a) * 0.32, top[1] - 0.35, Math.sin(a) * 0.32]; tube(g, [[c[0], c[1] - 0.17, c[2], 0.05], [c[0], c[1], c[2], 0.15], [c[0], c[1] + 0.17, c[2], 0.04]], 5, [0.15, 0.14, 0.05]); }
+  return g;
+}
+/** Broadleaf crown: cards scattered over overlapping lobes. */
+function crown(lod: number, o: { H: number; W: number; trunk: number; cards: number; size: number; lobes: number; col: number[]; seed: number; cell: [number, number]; flat: number }): G {
+  const g = new G(), r = new Rng(o.seed), base = o.H * o.trunk, cy = (o.H + base) / 2, ry = (o.H - base) / 2, bark = [0.15, 0.125, 0.10];
+  if (o.trunk > 0) { tube(g, [[0, -0.3, 0, 0.42 * o.W / 13], [0.1, base * 0.8, 0.05, 0.27 * o.W / 13], [0.15, cy, 0.1, 0.16 * o.W / 13]], lod ? 4 : 7, bark, 0.55, 0.5); if (!lod) for (let i = 0; i < 5; i++) { const a = i * 1.257 + 0.4; tube(g, [[0.1, base * 0.85, 0.05, 0.16 * o.W / 13], [Math.cos(a) * o.W * 0.17, cy * 0.95, Math.sin(a) * o.W * 0.17, 0.10 * o.W / 13], [Math.cos(a) * o.W * 0.32, cy + ry * 0.35, Math.sin(a) * o.W * 0.32, 0.03]], 4, bark, 0.5, 0.45); } }
+  const lobes = Array.from({ length: o.lobes }, (_, i) => { const a = i * 2.39996 + 0.7, d = i === 0 ? 0 : o.W * (0.21 + 0.13 * r.next()), k = i === 0 ? 0.55 : 0.30 + 0.20 * r.next(); return [Math.cos(a) * d, cy + (i === 0 ? ry * 0.22 : ry * (-0.42 + 0.80 * r.next())), Math.sin(a) * d, o.W * 0.5 * k, ry * k * 1.15]; });
+  for (let i = 0; i < o.cards; i++) {
+    const L = lobes[i % lobes.length], u = r.next() * 2 - 1, a = r.next() * 6.283, s = Math.sqrt(1 - u * u), d = [s * Math.cos(a), Math.max(u, -0.55) , s * Math.sin(a)], k = 0.72 + 0.30 * r.next(), c = [L[0] + d[0] * L[3] * k, L[1] + d[1] * L[4] * k, L[2] + d[2] * L[3] * k], ctr = norm([c[0] / o.W, (c[1] - cy) / (ry * 2) * 1.2 + 0.10, c[2] / o.W]), out = norm([ctr[0] * 0.5 + d[0] * 0.8, ctr[1] * 0.5 + d[1] * 0.8 + 0.08, ctr[2] * 0.5 + d[2] * 0.8]), q = norm([d[0] + (r.next() - 0.5) * 1.1, d[1] * (1 + o.flat) + (r.next() - 0.5) * 1.1, d[2] + (r.next() - 0.5) * 1.1]), A = norm(cross(q, Math.abs(q[1]) > 0.95 ? [1, 0, 0] : [0, 1, 0])), B = cross(A, q), sz = o.size * (0.8 + 0.5 * r.next()), hi = (c[1] - base) / (o.H - base), v = 0.86 + 0.28 * r.next();
+    card(g, c, A.map((x) => x * sz), B.map((x) => x * sz), out, o.cell, o.col.map((x) => x * v), (0.52 + 0.48 * Math.min(1, Math.max(0, hi * 0.70 + 0.34 * k))) * (0.72 + 0.28 * Math.min(1, Math.max(0, d[1] * 0.9 + 0.6))));
+  }
+  return g;
+}
+function conifer(lod: number): G {
+  const g = new G(), r = new Rng(77), H = 20; tube(g, [[0, -0.4, 0, 0.32], [0, H * 0.5, 0, 0.18], [0, H * 0.97, 0, 0.03]], lod ? 4 : 6, [0.14, 0.105, 0.08], 0.5, 0.8); const W = lod ? 6 : 13, B = lod ? 4 : 6;
+  for (let k = 0; k < W; k++) { const f = k / W, y = 1.6 + (H - 1.9) * Math.pow(f, 0.92), L = 3.7 * Math.pow(1 - f, 0.8) + 0.35; for (let i = 0; i < B; i++) { const a = (i / B) * 6.283 + k * 0.9 + r.next() * 0.35, c = Math.cos(a), s = Math.sin(a), dr = -0.30 - 0.25 * r.next(), l = L * (0.85 + 0.3 * r.next()), d = norm([c, dr, s]), side = [-s, 0, c], n = norm([c * 0.75, 0.65, s * 0.75]), mid = [c * l * 0.5, y + dr * l * 0.5, s * l * 0.5], v = 0.85 + 0.3 * r.next(); card(g, mid, side.map((x) => x * l * (lod ? 0.62 : 0.46)), d.map((x) => x * l * 0.54), n, [0, 1], [0.040 * v, 0.066 * v, 0.030 * v], 0.45 + 0.5 * f + 0.05); } }
+  return g;
+}
+function saguaro(lod: number): G { const g = new G(), s = lod ? 5 : 9, c = [0.085, 0.115, 0.055]; tube(g, [[0, -0.3, 0, 0.26], [0, 2, 0, 0.31], [0, 5.6, 0, 0.27], [0, 6.8, 0, 0.17], [0, 7, 0, 0.02]], s, c, 0.75, 1); for (const [a, y, h] of [[0.4, 2.4, 2.6], [3.3, 3.1, 2.2], [1.9, 3.5, 1.3]]) { const x = Math.cos(a), z = Math.sin(a); tube(g, [[x * 0.2, y, z * 0.2, 0.15], [x * 0.75, y + 0.05, z * 0.75, 0.18], [x * 0.95, y + 0.5, z * 0.95, 0.19], [x * 0.95, y + h, z * 0.95, 0.16], [x * 0.95, y + h + 0.15, z * 0.95, 0.02]], lod ? 4 : 7, c, 0.75, 1); } return g; }
+
+/** All species at two levels of detail. */
+export function makeSpecies(lod: number): TreeGeo[] {
+  const k = lod ? 1 : 0, C = (o: Omit<Parameters<typeof crown>[1], 'cards' | 'size'>, n: number, m: number, s: number) => crown(k, { ...o, cards: k ? m : n, size: s * (k ? 1.75 : 1) });
+  return [
+    palm(k, 10.2, { bend: 1.7, crown: 4.3, royal: false, seed: 5 }), palm(k, 13.4, { bend: 0.2, crown: 4.2, royal: true, seed: 8 }),
+    C({ H: 10, W: 14, trunk: 0.20, lobes: 9, col: [0.040, 0.062, 0.021], seed: 21, cell: [0, 0], flat: 0.5 }, 210, 44, 1.12), C({ H: 15, W: 10.5, trunk: 0.24, lobes: 9, col: [0.036, 0.060, 0.019], seed: 34, cell: [0, 0], flat: 0 }, 210, 44, 1.10),
+    conifer(k), C({ H: 2.6, W: 3.7, trunk: 0, lobes: 4, col: [0.046, 0.064, 0.025], seed: 55, cell: [1, 1], flat: 0 }, 44, 12, 0.62), saguaro(k), C({ H: 4.6, W: 6.6, trunk: 0.22, lobes: 5, col: [0.078, 0.086, 0.042], seed: 63, cell: [1, 1], flat: 0.4 }, 60, 16, 0.85),
+  ].map((g) => g.done());
+}

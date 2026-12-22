@@ -22,7 +22,7 @@ export function dwelling(b: MeshBuf, q: House, L: number, D: number, roofCol: nu
   if (lod) { b.walls(cx, cz, q.w, q.d, -0.4, H); b.use(tile, roofCol, h); if (flat) b.flat(cx - q.w / 2 - 0.4, cz - q.d / 2 - 0.4, cx + q.w / 2 + 0.4, cz + q.d / 2 + 0.4, H + 0.3); else b.hip(cx, cz, q.w, q.d, H, 0.44, 0.6); return H; }
   // main body with a garage wing towards the street and sometimes a rear wing
   b.walls(cx, cz, q.w, q.d, -0.4, H); const s = q.side ? 1 : -1, gx = cx + s * (q.w / 2 - 3.3), g1 = q.setback, gw = 6.6;
-  b.use(MAT.HOUSE, col, h + 3); b.walls(gx, g1 - 1.4, gw, 3.2, -0.4, 2.9); b.use(MAT.METAL, 0, h); b.quad([gx + 2.5, 0.05, g1 - 3.03], [gx - 2.5, 0.05, g1 - 3.03], [gx - 2.5, 2.35, g1 - 3.03], [gx + 2.5, 2.35, g1 - 3.03]);
+  b.use(MAT.HOUSE, col, h + 3); b.walls(gx, g1 - 1.4, gw, 3.2, -0.4, 2.9); b.use(MAT.METAL, 0, h); b.quad([gx - 2.5, 0.05, g1 - 3.03], [gx - 2.5, 2.35, g1 - 3.03], [gx + 2.5, 2.35, g1 - 3.03], [gx + 2.5, 0.05, g1 - 3.03]);
   const wing = (h & 4) !== 0 && D - q.setback - q.d > 17; if (wing) { b.use(MAT.HOUSE, col, h + 5); b.walls(cx - s * (q.w / 2 - 2.8), cz + q.d / 2 + 2.2, 5.6, 4.6, -0.4, 3.1); }
   b.use(tile, roofCol, h);
   if (flat) { b.box(cx, cz, q.w + 0.9, q.d + 0.9, H, H + 0.35); b.box(gx, g1 - 1.5, gw + 0.6, 3.8, 2.9, 3.2); if (wing) b.box(cx - s * (q.w / 2 - 2.8), cz + q.d / 2 + 2.3, 6.2, 5, 3.1, 3.4); }
