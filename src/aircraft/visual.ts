@@ -43,10 +43,10 @@ export class AircraftVisual {
   readonly rel = uniform(new THREE.Vector3());               // aircraft CG relative to the camera
   readonly rot = uniform(new THREE.Matrix3());
   readonly altitude = uniform(0);
-  readonly heat = uniform(new THREE.Vector4());              // nozzle glow L/R, afterburner L/R
+  readonly heat = uniform(new THREE.Vector4(0, 0, 0, 0));              // nozzle glow L/R, afterburner L/R
   readonly formation = uniform(0); readonly landing = uniform(0);
   readonly panelLight = uniform(0); readonly flood = uniform(0); readonly displayGain = uniform(1);
-  readonly inCloud = uniform(new THREE.Vector4());           // rgb fog radiance, a extinction per metre
+  readonly inCloud = uniform(new THREE.Vector4(0, 0, 0, 0));           // rgb fog radiance, a extinction per metre
   readonly wetness = uniform(0);
   private readonly lods = new Map<string, THREE.Mesh[]>();
   private lod = 0;
@@ -56,8 +56,8 @@ export class AircraftVisual {
   constructor(readonly assets: AircraftAssets, readonly ctx: AircraftContext) {
     this.man = assets.man; this.rig = new PartRig(this.man);
     const n = this.rig.n;
-    this.rowData = Array.from({ length: n * 3 }, () => new THREE.Vector4()); this.rows = uniformArray(this.rowData, 'vec4');
-    this.glowData = Array.from({ length: n }, () => new THREE.Vector4()); this.glow = uniformArray(this.glowData, 'vec4');
+    this.rowData = Array.from({ length: n * 3 }, () => new THREE.Vector4(0, 0, 0, 0)); this.rows = uniformArray(this.rowData, 'vec4');
+    this.glowData = Array.from({ length: n }, () => new THREE.Vector4(0, 0, 0, 0)); this.glow = uniformArray(this.glowData, 'vec4');
     const vtx = this.vertex();
     const ext = rawMaterial('aircraft', vtx.clip, this.exterior(vtx)), ck = rawMaterial('cockpit', vtx.clip, this.interior(vtx));
     this.glassMaterial = rawMaterial('canopy', vtx.clip, this.canopyGlass(vtx), { transparent: true, blending: THREE.CustomBlending, side: THREE.DoubleSide, depthWrite: false });
@@ -193,7 +193,7 @@ export class AircraftVisual {
       alb.assign(mix(alb, vec3(pow(at.r, 2.2)).mul(vec3(0.97, 1, 1.03)), isPanel));
       alb.mulAssign(nz.g.sub(0.5).mul(0.22).add(1)); rough.assign(clamp(rough.add(nz.r.sub(0.5).mul(0.16)), 0.05, 1));
       // woven cloth: thread-scale normal variation that fades out before it can alias
-      const thread = vec2(sin(v.raw.y.mul(2600).add(v.raw.z.mul(900))), sin(v.raw.x.mul(2600).add(v.raw.z.mul(1500)))), tf = smoothstep(0.0011, 0.0003, s.dist.mul(frame.pixel));
+      const thread = vec2(sin(v.raw.y.mul(5200).add(v.raw.z.mul(3300))), sin(v.raw.x.mul(5200).sub(v.raw.z.mul(4100)))), tf = smoothstep(0.0004, 0.00012, s.dist.mul(frame.pixel));
       alb.mulAssign(thread.x.mul(thread.y).mul(0.16).mul(isFab).mul(tf).add(1));
       const g = this.glow.element(int(v.pid.add(0.5)));
       emis.addAssign(vec3(0.36, 0.80, 0.55).mul(at.g).mul(isPanel).mul(this.panelLight));
@@ -256,7 +256,7 @@ export class AircraftVisual {
       const inside = g === 'cockpit' || g === 'pilot' || g === 'head' || g === 'screens' || g === 'hudglass';
       const k = Math.min(l, L.length - 1);
       const show = (!inside || (this.showCockpit && l < (g === 'cockpit' || g === 'pilot' || g === 'head' ? 3 : 2))) && !(g === 'head' && interior && !this.showPilotHead);
-      L.forEach((m, i) => { m.visible = show && i === k; const s = m.userData.shadow as THREE.Mesh | undefined; if (s) s.visible = (show || g === 'head') && i === Math.min(k + 1, L.length - 1) ; });
+      L.forEach((m, i) => { m.visible = show && i === k; const s = m.userData.shadow as THREE.Mesh | undefined; if (s) s.visible = (show || g === 'head') && i === (inside ? k : Math.min(k + 1, L.length - 1)); });
     }
   }
   get currentLod() { return this.lod; }

@@ -1,9 +1,12 @@
 import * as THREE from 'three/webgpu';
-import { abs, clamp, cos, dot, float, fn, fract, max, min, mix, saturate, screenCoordinate, sin, smoothstep, step, texture, uniform, vec2, vec3 } from './tsl';
+import { Fn, If, abs, clamp, dot, exp2, float, floor, fn, log2, max, mix, saturate, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4 } from './tsl';
+import { Pass, makeTarget } from './gpu';
 import type { N } from './tsl';
 
 /** Object layers: what the main camera draws and which shadow maps an object is drawn into. */
 export const LAYER = { MAIN: 0, SHADOW_AIR: 1, SHADOW_NEAR: 2, SHADOW_MID: 3, SHADOW_FAR: 4 } as const;
+
+const MASK = 1024;
 
 /** One orthographic shadow map around a moving centre. */
 class ShadowMap {
@@ -46,53 +49,63 @@ export class Shadows {
   readonly air: ShadowMap; readonly cascades: ShadowMap[];
   private readonly radii = [55, 330, 2400]; private frame = 0;
   readonly strength = uniform(1);
+  /** silhouette of the aircraft seen from the light, with mips */
+  private readonly mask = makeTarget(MASK, MASK, { mip: true, type: THREE.UnsignedByteType, name: 'silhouette' });
+  private readonly maskPass: Pass;
   constructor(reversed: boolean, q: { air: number; world: number }) {
     this.air = new ShadowMap(q.air, LAYER.SHADOW_AIR, reversed, 'shAir');
+    this.maskPass = new Pass(Fn(() => { const z = texture(this.air.depth, uv()).compare(float(reversed ? 1e-6 : 1 - 1e-6)); return vec4(vec3(z.oneMinus()), 1); })(), 'silhouette');
     this.cascades = [new ShadowMap(q.world, LAYER.SHADOW_NEAR, reversed, 'sh0'), new ShadowMap(q.world, LAYER.SHADOW_MID, reversed, 'sh1'), new ShadowMap(q.world, LAYER.SHADOW_FAR, reversed, 'sh2')];
   }
-  private taps(m: ShadowMap, c: N, radius: N, n: number): N {
-    // interleaved gradient noise rotates a golden-angle disc; hardware comparison smooths each tap
-    const ign = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))))).mul(6.2831853).toVar();
-    let s: N = float(0);
-    for (let i = 0; i < n; i++) {
-      const a = ign.add(i * 2.399963), r = Math.sqrt((i + 0.5) / n);
-      s = s.add(texture(m.depth, c.xy.add(vec2(cos(a), sin(a)).mul(radius.mul(r)))).compare(c.z));
+  /** Tent-filtered comparison built from bilinear hardware taps: smooth edges without noise. `wide` covers 5x5 texels. */
+  private pcf(m: ShadowMap, c: N, wide: boolean): N {
+    const S = m.size, q = c.xy.mul(S), b0 = floor(q.add(0.5)).toVar(), f = q.add(0.5).sub(b0).toVar(), b = b0.sub(0.5);
+    const tap = (u: N, v: N) => texture(m.depth, b.add(vec2(u, v)).div(S)).compare(c.z);
+    if (!wide) {
+      const w0 = f.mul(-2).add(3), w1 = f.mul(2).add(1), o0 = f.negate().add(2).div(w0).sub(1).toVar(), o1 = f.div(w1).add(1).toVar();
+      return tap(o0.x, o0.y).mul(w0.x.mul(w0.y)).add(tap(o1.x, o0.y).mul(w1.x.mul(w0.y))).add(tap(o0.x, o1.y).mul(w0.x.mul(w1.y))).add(tap(o1.x, o1.y).mul(w1.x.mul(w1.y))).div(16);
     }
-    return s.div(n);
+    const w = [f.mul(-3).add(4), vec2(7), f.mul(3).add(1)], o = [f.mul(-2).add(3).div(w[0]).sub(2).toVar(), f.add(3).div(7).toVar(), f.div(w[2]).add(2).toVar()];
+    let s: N = float(0);
+    for (let j = 0; j < 3; j++) for (let i = 0; i < 3; i++) s = s.add(tap(o[i].x, o[j].y).mul(w[i].x.mul(w[j].y)));
+    return s.div(144);
   }
   /** Aircraft shadow on itself. `n` is the geometric normal in world orientation. */
   readonly onAircraft = fn(([p, n]) => {
-    const nl = dot(n, this.air.to), slope = saturate(nl.oneMinus());
-    const c = this.air.coords(p.add(n.mul(slope.mul(0.022).add(0.006))), float(0.004)).toVar();
-    return mix(float(1), this.taps(this.air, c, float(0.0011), 8), this.strength);
+    // the offset along the normal must cover the filter radius (about 2.7 cm) at grazing light
+    const nl = dot(n, this.air.to), sinT = sqrt(saturate(nl.mul(nl).oneMinus()));
+    const c = this.air.coords(p.add(n.mul(sinT.mul(0.032).add(0.004))), float(0.003)).toVar();
+    return mix(float(1), this.pcf(this.air, c, true), this.strength);
   });
-  /** Aircraft shadow on the world below, with a penumbra that widens with distance. */
+  /** Aircraft shadow on the world below: a prefiltered silhouette whose blur follows the sun's angular size. */
   readonly fromAircraft = fn(([p]) => {
     const d = p.sub(this.air.center), along = dot(d, this.air.to).negate().toVar();
-    const lat = max(abs(dot(d, this.air.right)), abs(dot(d, this.air.up))).div(this.air.radius);
-    const c0 = this.air.coords(p, float(0)), z = this.air.reversed ? max(c0.z, 0.0005) : min(c0.z, 0.9995);
-    const pen = clamp(max(along, 0).mul(0.0047).div(this.air.radius.mul(2)), 0.0010, 0.03);
-    const s = this.taps(this.air, vec3(c0.xy, z), pen, 8);
-    const inside = step(lat, 0.985).mul(step(-14, along)).mul(this.air.valid).mul(this.strength).mul(smoothstep(2600, 900, along));
-    return mix(float(1), s, inside);
+    const q = vec2(dot(d, this.air.right), dot(d, this.air.up).negate()).div(this.air.radius).toVar(), lat = max(abs(q.x), abs(q.y));
+    const texel = this.air.radius.mul(2 / MASK), lod = clamp(log2(max(max(along, 0).mul(0.0062).div(texel), 1)), 0, 8).toVar();
+    const o = exp2(lod).mul(0.5 / MASK), uv = q.mul(0.5).add(0.5), t = (x: number, y: number) => texture(this.mask.texture, uv.add(vec2(o.mul(x), o.mul(y)))).level(lod).r;
+    const occ = t(-0.5, -0.5).add(t(0.5, -0.5)).add(t(-0.5, 0.5)).add(t(0.5, 0.5)).mul(0.25);
+    return occ.mul(step(lat, 1.4)).mul(step(-3, along)).mul(this.air.valid).mul(this.strength).mul(smoothstep(3200, 1200, along)).oneMinus();
   });
   /** World shadows (buildings, trees, structures) at a point. */
   readonly world = fn(([p, n]) => {
     const [a, b, c] = this.cascades;
     const e = (m: ShadowMap) => { const d = p.sub(m.center); return max(abs(dot(d, m.right)), abs(dot(d, m.up))).div(m.radius); };
-    const ea = e(a).toVar(), eb = e(b).toVar(), ec = e(c).toVar();
-    const off = (k: number) => p.add(n.mul(k));
-    const sa = this.taps(a, a.coords(off(0.05), float(0.03)), float(1.6 / a.size), 6), sb = this.taps(b, b.coords(off(0.3), float(0.2)), float(1.4 / b.size), 5), sc = this.taps(c, c.coords(off(2.0), float(1.5)), float(1.3 / c.size), 4);
-    const far = mix(sc, float(1), smoothstep(0.86, 0.98, ec));
-    const mid = mix(sb, far, smoothstep(0.86, 0.98, eb));
-    const near = mix(sa, mid, smoothstep(0.86, 0.98, ea));
-    return mix(float(1), near, a.valid.mul(this.strength));
+    const ea = e(a).toVar(), eb = e(b).toVar(), ec = e(c).toVar(), s = float(1).toVar(), off = (k: number) => p.add(n.mul(k));
+    // only the finest cascade that covers the point is sampled, with a short cross-fade
+    If(ea.lessThan(0.98), () => {
+      s.assign(this.pcf(a, a.coords(off(0.09), float(0.04)), false));
+      If(ea.greaterThan(0.86), () => { s.assign(mix(s, this.pcf(b, b.coords(off(0.5), float(0.25)), false), smoothstep(0.86, 0.98, ea))); });
+    }).ElseIf(eb.lessThan(0.98), () => {
+      s.assign(this.pcf(b, b.coords(off(0.5), float(0.25)), false));
+      If(eb.greaterThan(0.86), () => { s.assign(mix(s, this.pcf(c, c.coords(off(3.5), float(1.8)), false), smoothstep(0.86, 0.98, eb))); });
+    }).ElseIf(ec.lessThan(0.98), () => { s.assign(mix(this.pcf(c, c.coords(off(3.5), float(1.8)), false), float(1), smoothstep(0.80, 0.98, ec))); });
+    return mix(float(1), s, a.valid.mul(this.strength));
   });
 
   update(r: THREE.WebGPURenderer, scene: THREE.Scene, o: { light: THREE.Vector3; cam: THREE.Vector3; fwd: THREE.Vector3; aircraft: THREE.Vector3 | null; world: boolean; force?: boolean }) {
     const f = this.frame++;
     if (o.light.y < -0.02) { this.air.valid.value = 0; for (const c of this.cascades) c.valid.value = 0; return; }
-    if (o.aircraft) { this.air.fit(o.aircraft, 11.2, 13, o.light, false); this.draw(r, scene, this.air); this.air.valid.value = 1; } else this.air.valid.value = 0;
+    if (o.aircraft) { this.air.fit(o.aircraft, 11.2, 13, o.light, false); this.draw(r, scene, this.air); this.maskPass.render(r, this.mask); this.air.valid.value = 1; } else this.air.valid.value = 0;
     if (!o.world) { for (const c of this.cascades) c.valid.value = 0; return; }
     this.cascades.forEach((c, i) => {
       const every = [1, 2, 4][i];

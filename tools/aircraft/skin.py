@@ -510,14 +510,14 @@ DECALS = [
     Decal('wing', .34, .08, 800, _txt(['1st HALCYON'], [1])),
 ]
 DIDX = {d.name: i + 1 for i, d in enumerate(DECALS)}
-# placements: (decal, chart, centre a, centre b, rotation deg, sides, mirror artwork on the left side)
+# placements: (decal, chart, centre a, centre b, rotation deg, sides, height for body-side charts)
 PLACE = [
     ('tail', CH_FO, 14.98, 1.52, 180, 'LR'), ('serial', CH_FO, 14.72, .83, 180, 'LR'), ('crest', CH_FI, 14.95, 1.60, 180, 'LR'), ('wing', CH_FO, 15.12, 2.62, 180, 'LR'),
-    ('star', CH_WU, 11.95, 3.62, 90, 'L'), ('star', CH_WL, 11.95, 3.62, 90, 'R'), ('star', CH_LM, 9.05, None, 0, 'LR', .10),
+    ('star', CH_WU, 11.95, 3.62, -90, 'L'), ('star', CH_WL, 11.95, 3.62, -90, 'R'), ('star', CH_LM, 9.05, None, 0, 'LR', .10),
     ('rescue', CH_LF, 4.40, None, 0, 'LR', .02), ('eject', CH_LF, 3.62, None, 0, 'LR', .02), ('intake', CH_LM, 7.55, None, 0, 'LR', .12), ('name', CH_LF, 2.55, None, 0, 'LR', -.02),
-    ('nostep', CH_WU, 14.60, 3.45, 107, 'LR'), ('nostep', CH_WU, 14.00, 5.35, 107, 'LR'), ('nostep', CH_WU, 10.75, 4.15, 48, 'LR'), ('nostep', CH_SU, 17.45, 3.05, 90, 'LR'),
+    ('nostep', CH_WU, 14.60, 3.45, -73, 'LR'), ('nostep', CH_WU, 14.00, 5.35, -73, 'LR'), ('nostep', CH_WU, 10.75, 4.15, 48, 'LR'), ('nostep', CH_SU, 17.45, 3.05, -90, 'LR'),
     ('sten1', CH_LM, 12.96, None, 0, 'LR', -.145), ('sten2', CH_LF, 3.58, None, 0, 'LR', -.30), ('sten3', CH_LM, 12.05, None, 0, 'LR', -.12), ('sten4', CH_LM, 10.95, None, 0, 'LR', -.24),
-    ('fuel', CH_UP, 9.86, 'y.31', 180, 'R'), ('sten4', CH_LM, 8.25, None, 0, 'LR', .14), ('sten2', CH_LM, 14.6, None, 0, 'LR', -.10), ('sten3', CH_LF, 5.0, None, 0, 'LR', -.45),
+    ('fuel', CH_UP, 9.86, 'y.31', 0, 'R'), ('sten4', CH_LM, 8.25, None, 0, 'LR', .14), ('sten2', CH_LM, 14.6, None, 0, 'LR', -.10), ('sten3', CH_LF, 5.0, None, 0, 'LR', -.45),
     ('sten4', CH_WL, 12.10, 3.24, 180, 'LR'), ('sten1', CH_WL, 10.60, 2.50, 180, 'LR'), ('sten4', CH_WU, 11.12, 3.02, 0, 'LR'), ('sten2', CH_WU, 12.52, 4.10, 0, 'LR'),
 ]
 
@@ -647,6 +647,7 @@ def place_center(pl):
 def face_uvs(buf, tag, left):
     """Per-corner skin UV (texels) and decal UV (texels) for one body half."""
     v, f, m = buf.arrays()
+    flips = art_flips(buf, tag)
     L = decal_layout()
     U, W = [], []
     cache = {}
@@ -674,7 +675,7 @@ def face_uvs(buf, tag, left):
             row = []
             for p in P:
                 lx, ly = (p - o) @ ux, (p - o) @ uy
-                if mirrored_art(c, left, pl[4]):
+                if flips[tg] != left:
                     lx = -lx
                 row.append((x + w / 2 + lx * d.dens, y + h / 2 + ly * d.dens))
             W.append(row)
@@ -683,11 +684,28 @@ def face_uvs(buf, tag, left):
     return U, W
 
 
-def mirrored_art(chart, left, rot):
-    """True when the chart frame is left-handed as seen from outside, so artwork must be flipped."""
-    # seen from outside: a = aft; b is outboard (upper charts), down (side charts) or up (fins)
-    right_handed = {CH_UP: 1, CH_WU: 1, CH_SU: 1, CH_LF: 0, CH_LM: 0, CH_WL: 0, CH_SL: 0, CH_FO: 0, CH_FI: 1}.get(chart, 1)
-    return bool(right_handed) == bool(left)
+def art_flips(buf, tag):
+    """Placement index -> True when right-side artwork must be flipped to read correctly from outside.
+
+    Derived from the surface itself: with artwork x to the right and y down, x cross y points away from
+    the reader, so it has to oppose the outward normal.
+    """
+    v, f, m = buf.arrays()
+    out = {}
+    for ti in sorted(set(tag) - {0}):
+        pl = PLACE[ti - 1]; t = np.radians(pl[4]); o = place_center(pl)
+        ux, uy = np.array([np.cos(t), np.sin(t)]), np.array([-np.sin(t), np.cos(t)])
+        votes = 0.0
+        for q, mm, tg in zip(f, m, tag):
+            if tg != ti:
+                continue
+            P = np.array([v[i] for i in q]); C = np.array([ab(mm // 100, p) for p in P]) - o
+            L = np.stack([C @ ux, C @ uy, np.ones(len(q))], 1)
+            G = np.linalg.lstsq(L, P, rcond=None)[0]
+            n = sum(np.cross(P[i], P[(i + 1) % len(P)]) for i in range(len(P)))
+            votes += float(np.sign(np.cross(G[0], G[1]) @ n) * np.linalg.norm(n))
+        out[ti] = votes > 0
+    return out
 
 
 if __name__ == '__main__':

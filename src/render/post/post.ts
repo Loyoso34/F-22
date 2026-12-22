@@ -13,7 +13,7 @@ export class Post {
   readonly blackout = uniform(0); readonly redout = uniform(0);
   readonly fade = uniform(1); readonly saturation = uniform(1.04);
   readonly rain = uniform(0); readonly time = uniform(0);
-  readonly motion = uniform(new THREE.Vector4());        // screen-space blur: focus of expansion xy, radial amount, roll amount
+  readonly motion = uniform(new THREE.Vector4(0, 0, 0, 0));        // screen-space blur: focus of expansion xy, radial amount, roll amount
   readonly sharpen = uniform(0.35);
   readonly passes: Pass[] = [];
   private levels: THREE.RenderTarget[] = []; private ups: THREE.RenderTarget[] = [];
@@ -74,7 +74,8 @@ export class Post {
 
     // --- composite: ACES-style curve (fitted RRT and ODT), grading, dither
     const aces = fn(([c]) => {
-      const i = mat3(0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777), o = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+      // row-major order
+      const i = mat3(0.59719, 0.35458, 0.04823, 0.076, 0.90834, 0.01566, 0.0284, 0.13383, 0.83777), o = mat3(1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602);
       const v = i.mul(c), a = v.mul(v.add(0.0245786)).sub(0.000090537), b = v.mul(v.mul(0.983729).add(0.432951)).add(0.238081);
       return saturate(o.mul(a.div(b)));
     });

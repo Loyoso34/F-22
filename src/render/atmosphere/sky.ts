@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { Fn, Loop, If, abs, acos, asin, atan, clamp, cos, dot, exp, float, floor, fract, int, max, min, mix, normalize, outputStruct, pow, saturate, select, sin, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4, fn, cross } from '../tsl';
+import { Fn, Loop, If, abs, acos, asin, atan, clamp, cos, dot, exp, float, floor, fract, int, max, min, mix, normalize, pow, saturate, select, sin, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4, fn, cross, twoOutputs, varying, positionGeometry } from '../tsl';
 import type { N } from '../tsl';
-import { Pass, dataTexture, makeTarget, toHalf } from '../gpu';
+import { Pass, dataTexture, makeTarget, rawMaterial, toHalf } from '../gpu';
 import { AtmosphereModel, H_MIE, H_RAY, MIE_A, MIE_G, MIE_S, MS_N, OZ, RAY, RG, RT, T_H, T_W } from './model';
 import type { AtmoParams, RGB } from './model';
 
@@ -170,15 +170,15 @@ export class Atmosphere {
 
   // ------------------------------------------------------------------ aerial perspective froxels in a 2D atlas
   private aerialNode() {
-    return Fn(() => {
+    return twoOutputs(() => {
       const p = uv().mul(vec2(AP_X * AP_Z, AP_Y)), sl = floor(p.x.div(AP_X)).toVar(), q = vec2(p.x.sub(sl.mul(AP_X)), p.y);
       const n = q.sub(0.5).div(vec2(AP_X - 1, AP_Y - 1)).mul(2).sub(1);
       const dir = normalize(this.camFwd.add(this.camRight.mul(n.x)).sub(this.camUp.mul(n.y))).toVar();
       const w = sl.add(1).div(AP_Z), h = max(this.camH, 0.002);
       const dist = min(w.mul(w).mul(this.apRange), this.rayLength(h, dir.y).add(select(dir.y.lessThan(0), float(3), float(1e5))));
       const { L, T } = this.march(h, dir, dist, int(sl.mul(0.4).add(5)), [{ dir: this.sunDir, E: this.sunE }, { dir: this.moonDir, E: this.moonE }], false);
-      return outputStruct(vec4(L, 1), vec4(T, 1));
-    })();
+      return [vec4(L, 1), vec4(T, 1)];
+    });
   }
   /** Apply aerial perspective to a colour at a distance in metres for a given screen position (0..1, y down). */
   readonly aerial = fn(([color, dist, suv]) => {
@@ -189,6 +189,17 @@ export class Atmosphere {
     const T = mix(vec3(1), mix(texture(this.apRT.textures[1], u0).level(0).rgb, texture(this.apRT.textures[1], u1).level(0).rgb, f), near.mul(near));
     return color.mul(T).add(L);
   });
+
+  /** World direction through a point in normalised device coordinates. */
+  viewRay(ndc: N): N { return this.camFwd.add(this.camRight.mul(ndc.x)).add(this.camUp.mul(ndc.y)); }
+  /** Background drawn at the far plane, after opaque geometry. */
+  background(reversed: boolean): THREE.Mesh {
+    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
+    const ray = varying(this.viewRay(positionGeometry.xy), 'vSkyRay');
+    const m = rawMaterial('sky', vec4(positionGeometry.xy, reversed ? 0 : 1, 1), Fn(() => vec4(this.sky(normalize(ray)), 1))(), { depthWrite: false });
+    const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 50; o.name = 'sky';
+    return o;
+  }
 
   update(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera, altitude: number) {
     this.camH.value = Math.max(0.002, altitude / 1000);

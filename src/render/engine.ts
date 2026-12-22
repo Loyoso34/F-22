@@ -52,6 +52,7 @@ export class RenderEngine {
     e.depth = new THREE.DepthTexture(4, 4, THREE.FloatType);
     e.main = makeTarget(4, 4, { samples: o.samples, depth: e.depth, name: 'main' });
     e.distortion = makeTarget(2, 2, { name: 'distort' });
+    e.scene.add(atm.background(info.reversed));
     e.post = new Post(e.main.texture, e.distortion.texture);
     return e;
   }
