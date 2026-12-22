@@ -1,0 +1,129 @@
+import * as THREE from 'three/webgpu';
+import { createRenderer, makeTarget } from './gpu';
+import type { GpuInfo } from './gpu';
+import { Atmosphere } from './atmosphere/sky';
+import { FrameUniforms, Lighting } from './lighting';
+import { Shadows } from './shadows';
+import { Post } from './post/post';
+import { makeNoiseTexture } from './noise';
+import { clamp, smooth } from '../core/math';
+import type { V3 } from '../core/math';
+import type { RGB } from './atmosphere/model';
+
+export interface EngineOptions { shadowAir: number; shadowWorld: number; samples: number; force?: 'webgl2'; }
+/** Sun strength at the top of the atmosphere, in the renderer's radiometric scale. */
+export const SUN_E = 20;
+/** Full-moon irradiance relative to the sun; brightened from the physical 1/400000 so nights stay flyable. */
+const MOON_K = 1 / 26000;
+
+/** Owns the renderer, frame-wide resources and the order of GPU work. */
+export class RenderEngine {
+  readonly scene = new THREE.Scene();
+  /** drawn at native resolution after tone mapping: HUD and vector overlays */
+  readonly overlay = new THREE.Scene();
+  readonly camera = new THREE.PerspectiveCamera(60, 2, 0.05, 900000);
+  readonly frame = new FrameUniforms();
+  readonly sun = new THREE.Vector3(0.3, 0.6, 0.4).normalize(); readonly moon = new THREE.Vector3(0, -1, 0);
+  /** floating origin in absolute world metres */
+  readonly origin: V3 = [0, 0, 0];
+  readonly camAbs: V3 = [0, 100, 0];
+  readonly noise = makeNoiseTexture();
+  main!: THREE.RenderTarget; depth!: THREE.DepthTexture;
+  distortion!: THREE.RenderTarget;
+  scale = 1; width = 0; height = 0; outW = 0; outH = 0;
+  /** hooks run each frame, in order, before the main pass */
+  readonly prePasses: ((r: THREE.WebGPURenderer, dt: number) => void)[] = [];
+  readonly onOrigin: ((o: V3) => void)[] = [];
+  moonLight = 0; overcast = 0; groundAlbedo: RGB = [0.07, 0.09, 0.10];
+  shadowTarget: THREE.Vector3 | null = null; worldShadows = true;
+  private frameNo = 0; private lastAmb = new THREE.Vector4(9, 9, 9, 9);
+  private readonly sunE = new THREE.Color(); private readonly moonE = new THREE.Color();
+  private exposureInstant = 3;
+
+  private constructor(readonly renderer: THREE.WebGPURenderer, readonly info: GpuInfo, readonly atm: Atmosphere, readonly light: Lighting, readonly shadows: Shadows, readonly opt: EngineOptions, frame: FrameUniforms) {
+    this.frame = frame; this.scene.matrixWorldAutoUpdate = false; this.overlay.matrixWorldAutoUpdate = false; this.camera.matrixAutoUpdate = false;
+  }
+  post!: Post;
+
+  static async create(canvas: HTMLCanvasElement, o: EngineOptions): Promise<RenderEngine> {
+    const { renderer, info } = await createRenderer(canvas, o.force);
+    const frame = new FrameUniforms(), atm = new Atmosphere({ mie: 4, fog: 0, fogH: 0.12 }), light = new Lighting(atm, frame);
+    const e = new RenderEngine(renderer, info, atm, light, new Shadows(info.reversed, { air: o.shadowAir, world: o.shadowWorld }), o, frame);
+    e.depth = new THREE.DepthTexture(4, 4, THREE.FloatType);
+    e.main = makeTarget(4, 4, { samples: o.samples, depth: e.depth, name: 'main' });
+    e.distortion = makeTarget(2, 2, { name: 'distort' });
+    e.post = new Post(e.main.texture, e.distortion.texture);
+    return e;
+  }
+
+  resize(cssW: number, cssH: number, dpr: number, scale: number) {
+    this.outW = Math.max(2, Math.round(cssW * dpr)); this.outH = Math.max(2, Math.round(cssH * dpr)); this.scale = scale;
+    const w = Math.max(16, Math.round((this.outW * scale) / 8) * 8), h = Math.max(16, Math.round((this.outH * scale) / 8) * 8);
+    this.renderer.setPixelRatio(1); this.renderer.setSize(this.outW, this.outH, false);
+    if (w !== this.width || h !== this.height) { this.width = w; this.height = h; this.main.setSize(w, h); this.distortion.setSize(w >> 2, h >> 2); }
+    this.post.resize(w, h, this.outW, this.outH);
+    this.camera.aspect = cssW / cssH; this.camera.updateProjectionMatrix();
+  }
+
+  /** Position the camera in absolute world coordinates and move the floating origin when needed. */
+  setCamera(pos: V3, q: THREE.Quaternion, fov: number) {
+    this.camAbs[0] = pos[0]; this.camAbs[1] = pos[1]; this.camAbs[2] = pos[2];
+    const G = 1024, ox = Math.round(pos[0] / G) * G, oz = Math.round(pos[2] / G) * G;
+    if (Math.abs(pos[0] - this.origin[0]) > G * 0.75 || Math.abs(pos[2] - this.origin[2]) > G * 0.75) {
+      this.origin[0] = ox; this.origin[2] = oz;
+      for (const f of this.onOrigin) f(this.origin);
+    }
+    const c = this.camera; c.position.set(pos[0] - this.origin[0], pos[1], pos[2] - this.origin[2]); c.quaternion.copy(q); c.updateMatrix(); c.matrixWorld.copy(c.matrix); c.matrixWorldInverse.copy(c.matrixWorld).invert();
+    if (c.fov !== fov) { c.fov = fov; c.updateProjectionMatrix(); }
+    const f = this.frame;
+    f.camPos.value.copy(c.position); f.camAlt.value = pos[1];
+    f.originMod.value.set(((this.origin[0] % 4096) + 4096) % 4096, ((this.origin[2] % 4096) + 4096) % 4096); f.originKm.value.set(this.origin[0] / 1000, this.origin[2] / 1000);
+    f.pixel.value = (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(1, this.height);
+  }
+  rel(p: V3, o: THREE.Vector3) { return o.set(p[0] - this.origin[0], p[1] - this.origin[1], p[2] - this.origin[2]); }
+
+  /** Work out light strengths and pre-exposure from the sun and moon positions. */
+  private lighting() {
+    const { sun, moon, atm, light, frame } = this, h = Math.max(0.002, this.camAbs[1] / 1000);
+    const T: RGB = [0, 0, 0]; atm.model.sunColor(h, sun.y, T);
+    const day = Math.max(T[1] * Math.max(0, sun.y + 0.05), 0.5 * Math.exp(Math.min(0, (sun.y - 0.02) * 26)) * 0.35);
+    const mk = this.moonLight * smooth(-0.05, 0.12, moon.y);
+    const level = SUN_E * (day * 0.10 * (1 - 0.72 * this.overcast) + mk * MOON_K * 0.16 * (1 - 0.6 * this.overcast) + 1.1e-6);
+    const pre = clamp(0.19 / level, 0.02, 2600);
+    frame.pre.value = pre; frame.night.value = 1 - smooth(-0.12, 0.03, sun.y);
+    this.sunE.setRGB(1, 0.985, 0.955).multiplyScalar(SUN_E * pre); this.moonE.setRGB(0.78, 0.88, 1.0).multiplyScalar(SUN_E * pre * MOON_K * this.moonLight);
+    if (sun.y < -0.32) this.sunE.setScalar(0);
+    atm.sunDir.value.copy(sun); atm.moonDir.value.copy(moon); atm.sunE.value.copy(this.sunE); atm.moonE.value.copy(this.moonE);
+    const floor = SUN_E * pre * 1.0e-7; atm.nightSky.value = floor * (1 - smooth(-0.16, -0.05, sun.y));
+    const useSun = sun.y > -0.012 - 0.02 * Math.sqrt(h) || mk <= 0.001;
+    light.dir.value.copy(useSun ? sun : moon); light.E.value.copy(useSun ? this.sunE : this.moonE);
+    atm.model.sunColor(h, light.dir.value.y, light.sunAtCam as RGB);
+    const k = this.lastAmb, key = [sun.y, h, pre, this.overcast];
+    if (Math.abs(k.x - key[0]) > 0.0015 || Math.abs(k.y - key[1]) > 0.02 + h * 0.03 || Math.abs(k.z / key[2] - 1) > 0.015 || Math.abs(k.w - key[3]) > 0.02 || this.frameNo % 90 === 0) {
+      k.set(key[0], key[1], key[2], key[3]);
+      light.updateAmbient(h, sun, this.sunE, moon, this.moonE, floor, this.groundAlbedo, this.overcast);
+    }
+  }
+  /** Skip temporal exposure adaptation for a few frames, after a cut or teleport. */
+  cut() { this.exposureInstant = 6; this.lastAmb.set(9, 9, 9, 9); }
+
+  render(dt: number, time: number) {
+    const r = this.renderer; this.frameNo++;
+    r.info.reset();
+    this.frame.time.value = time;
+    this.lighting();
+    this.atm.update(r, this.camera, this.camAbs[1]);
+    const cut = this.exposureInstant > 0;
+    if (cut || this.frameNo % 3 === 0) this.light.renderEnv(r);
+    for (const p of this.prePasses) p(r, dt);
+    this.scene.updateMatrixWorld();
+    const e = this.camera.matrixWorld.elements;
+    this.shadows.update(r, this.scene, { light: this.light.dir.value, cam: this.camera.position, fwd: _f.set(-e[8], -e[9], -e[10]), aircraft: this.shadowTarget, world: this.worldShadows, force: cut });
+    r.setRenderTarget(this.main); r.clear(true, true, false);
+    r.render(this.scene, this.camera);
+    this.post.render(r, dt, cut);
+    if (cut) this.exposureInstant--;
+    if (this.overlay.children.length) { r.setRenderTarget(null); this.overlay.updateMatrixWorld(); r.render(this.overlay, this.camera); }
+  }
+}
+const _f = new THREE.Vector3();

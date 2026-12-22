@@ -1,0 +1,150 @@
+import * as THREE from 'three/webgpu';
+import { Fn, acos, atan, clamp, dot, exp, float, max, min, mix, normalize, pow, saturate, smoothstep, texture, uniform, uniformArray, uv, vec2, vec3, vec4, cos, sin, fn, abs, dFdx, dFdy, sqrt, reflect } from './tsl';
+import type { N } from './tsl';
+import { Pass, makeTarget } from './gpu';
+import type { Atmosphere } from './atmosphere/sky';
+import type { RGB } from './atmosphere/model';
+
+/** Per-frame values shared by every material. Positions are relative to the floating origin, in metres. */
+export class FrameUniforms {
+  readonly camPos = uniform(new THREE.Vector3());
+  readonly camAlt = uniform(0);
+  /** origin position modulo 4096 m, keeps procedural patterns stable across origin shifts */
+  readonly originMod = uniform(new THREE.Vector2());
+  /** absolute origin in km, for low-frequency lookups */
+  readonly originKm = uniform(new THREE.Vector2());
+  readonly time = uniform(0);
+  readonly pre = uniform(1);
+  readonly pixel = uniform(0.001);             // tangent of one pixel, for distance-based filtering
+  readonly night = uniform(0);
+  readonly wet = uniform(0);
+}
+
+const ENV_W = 256, ENV_H = 128;
+
+/** Sun or moon, sky light as spherical harmonics, and a small prefiltered environment panorama. */
+export class Lighting {
+  readonly dir = uniform(new THREE.Vector3(0, 1, 0));
+  readonly E = uniform(new THREE.Color());            // outer-space irradiance of the active light, pre-exposed
+  readonly sh = uniformArray(Array.from({ length: 9 }, () => new THREE.Vector3()), 'vec3');
+  readonly ground = uniform(new THREE.Color());       // average radiance of the surface below, for reflections
+  readonly envRT = makeTarget(ENV_W, ENV_H, { mip: true, wrapS: THREE.RepeatWrapping, name: 'env' });
+  private envPass?: Pass;
+  /** Extra light occlusion supplied by the weather and terrain systems: (position) => 0..1 */
+  occluders: ((p: N) => N)[] = [];
+  /** Cloud radiance for reflections, supplied by the cloud system: (direction, colour) => colour */
+  envClouds?: (dir: N, c: N) => N;
+  /** light colour at the camera, for the CPU side */
+  readonly sunAtCam: RGB = [1, 1, 1];
+  readonly ambient: RGB = [0.1, 0.1, 0.1];
+
+  constructor(readonly atm: Atmosphere, readonly frame: FrameUniforms) {}
+
+  build() {
+    this.envPass = new Pass(Fn(() => {
+      const q = uv(), ph = q.x.sub(0.5).mul(Math.PI * 2), th = q.y.mul(Math.PI);
+      const d = vec3(sin(th).mul(sin(ph)), cos(th), sin(th).mul(cos(ph)).negate()).toVar();
+      const h = this.atm.horizonMu(max(this.atm.camH, 0.002));
+      let sky: N = this.atm.radiance(d);
+      if (this.envClouds) sky = this.envClouds(d, sky);
+      const dist = this.atm.camH.div(max(d.y.negate(), 1e-3)), hz = this.atm.radiance(normalize(vec3(d.x, h.add(0.004), d.z)));
+      const g = mix(hz, this.ground, exp(dist.div(-22)));
+      return vec4(min(mix(g, sky, smoothstep(-0.012, 0.004, d.y.sub(h))), vec3(60)), 1);
+    })(), 'env');
+  }
+  renderEnv(r: THREE.WebGPURenderer) { this.envPass!.render(r, this.envRT); }
+
+  // ---------------------------------------------------------------- shader functions
+  /** Diffuse sky light arriving on a surface, divided by pi. */
+  readonly skyDiffuse = fn(([n]) => {
+    const c = (i: number) => this.sh.element(i);
+    return max(c(0).add(c(1).mul(n.y)).add(c(2).mul(n.z)).add(c(3).mul(n.x)).add(c(4).mul(n.x.mul(n.y))).add(c(5).mul(n.y.mul(n.z))).add(c(6).mul(n.z.mul(n.z).mul(3).sub(1))).add(c(7).mul(n.x.mul(n.z))).add(c(8).mul(n.x.mul(n.x).sub(n.y.mul(n.y)))), vec3(0));
+  });
+  readonly env = fn(([d, rough]) => {
+    const u = atan(d.x, d.z.negate()).div(Math.PI * 2).add(0.5), v = acos(clamp(d.y, -1, 1)).div(Math.PI);
+    const lod = pow(rough, 0.6).mul(5.6);
+    return texture(this.envRT.texture, vec2(u, clamp(v, 0.5 / ENV_H, 1 - 0.5 / ENV_H))).level(lod).rgb;
+  });
+  /** Light colour at a height above sea level in metres. */
+  readonly lightAt = fn(([alt]) => this.E.mul(this.atm.lightT(max(alt, 0).div(1000).add(0.001), this.dir.y)));
+  occlusion(p: N): N { let o: N = float(1); for (const f of this.occluders) o = o.mul(f(p)); return o; }
+
+  /**
+   * Physically based shading: GGX sun/moon, Lambert diffuse, sky irradiance and prefiltered reflections.
+   * `shadow` is the direct-light visibility and `ao` the ambient visibility.
+   */
+  shade(s: { albedo: N; N: N; V: N; rough: N; metal?: N; ao?: N; shadow: N; light: N; f0?: N; env?: N; envScale?: N; bounce?: N; coat?: N }): N {
+    const metal = s.metal ?? float(0), ao = s.ao ?? float(1), { N: n, V } = s;
+    const rough = clamp(s.rough, 0.045, 1).toVar();
+    const f0 = mix(vec3(s.f0 ?? 0.04), s.albedo, metal).toVar(), diff = s.albedo.mul(metal.oneMinus()).toVar();
+    const nv = max(abs(dot(n, V)), 1e-3).toVar(), nl = saturate(dot(n, this.dir)).toVar();
+    const H = normalize(V.add(this.dir)), nh = saturate(dot(n, H)), vh = saturate(dot(V, H));
+    const a = rough.mul(rough), a2 = a.mul(a).toVar();
+    const d = nh.mul(nh).mul(a2.sub(1)).add(1), D = a2.div(d.mul(d).mul(Math.PI));
+    const vis = float(0.5).div(mix(nl.mul(nv).mul(2), nl.add(nv), a).add(1e-4));
+    const F = f0.add(f0.oneMinus().mul(pow(vh.oneMinus(), 5)));
+    const E = s.light.mul(s.shadow).mul(nl).toVar();
+    const spec = min(D.mul(vis), 260).mul(F);
+    let out = E.mul(diff.div(Math.PI).mul(F.oneMinus()).add(spec));
+    // ambient diffuse
+    const amb = this.skyDiffuse(n);
+    out = out.add(diff.mul(s.bounce ? amb.add(s.bounce) : amb).mul(ao));
+    // ambient specular with the analytic environment BRDF
+    const R = reflect(V.negate(), n), envL = (s.env ?? this.env(R, rough));
+    const r4 = rough.mul(vec4(-1, -0.0275, -0.572, 0.022)).add(vec4(1, 0.0425, 1.04, -0.04));
+    const a004 = min(r4.x.mul(r4.x), pow(float(2), nv.mul(-9.28))).mul(r4.x).add(r4.y);
+    const ab = vec2(-1.04, 1.04).mul(a004).add(r4.zw);
+    const so = saturate(pow(nv.add(ao), rough.mul(-16).sub(1).exp2()).sub(1).add(ao));
+    out = out.add(envL.mul(f0.mul(ab.x).add(ab.y)).mul(so).mul(s.envScale ?? 1));
+    if (s.coat) {                                  // clear layer: acrylic, helmet visor, wet tarmac
+      const Fc = pow(nv.oneMinus(), 5).mul(0.96).add(0.04).mul(s.coat);
+      const dc = nh.mul(nh).mul(0.0004 - 1).add(1), Dc = min(float(0.0004 / Math.PI).div(dc.mul(dc)), 900).mul(0.25);
+      out = out.mul(Fc.oneMinus()).add(this.env(R, float(0.06)).mul(Fc).mul(so)).add(E.mul(Dc).mul(Fc));
+    }
+    return out;
+  }
+  /** Widen roughness where the normal varies inside a pixel, which removes specular shimmer. */
+  readonly filterRough = fn(([rough, n]) => {
+    const dx = dFdx(n), dy = dFdy(n), v = min(dot(dx, dx).add(dot(dy, dy)).mul(0.5), 0.18), a = rough.mul(rough);
+    return sqrt(sqrt(saturate(a.mul(a).add(v))));
+  });
+
+  // ---------------------------------------------------------------- CPU side
+  private readonly dirs = fibonacci(48);
+  /** Recompute sky irradiance from the atmosphere model. Amortised by the caller. */
+  updateAmbient(hKm: number, sun: THREE.Vector3, sunE: THREE.Color, moon: THREE.Vector3, moonE: THREE.Color, floor: number, groundAlbedo: RGB, overcast: number) {
+    const m = this.atm.model, c = Array.from({ length: 9 }, () => [0, 0, 0]), o: RGB = [0, 0, 0], T: RGB = [0, 0, 0];
+    const n = this.dirs.length, w = (4 * Math.PI) / n;
+    // light falling on the ground, for bounce
+    m.sunColor(Math.max(0, hKm * 0.2), sun.y, T);
+    const up = [0, 0, 0], L: number[][] = [];
+    for (const d of this.dirs) {
+      const l = [0, 0, 0];
+      if (d.y > -0.02) {
+        const y = Math.max(d.y, 0.012);
+        m.sky(hKm, y, d.dot(sun), sun.y, 14, o); l[0] = o[0] * sunE.r; l[1] = o[1] * sunE.g; l[2] = o[2] * sunE.b;
+        if (moonE.g > 0) { m.sky(hKm, y, d.dot(moon), moon.y, 8, o); l[0] += o[0] * moonE.r; l[1] += o[1] * moonE.g; l[2] += o[2] * moonE.b; }
+        l[0] += floor * 0.35; l[1] += floor * 0.5; l[2] += floor;
+        if (overcast > 0) { const g = (l[0] + l[1] + l[2]) / 3 * (1 - 0.25 * overcast); for (let k = 0; k < 3; k++) l[k] += (g * 1.15 - l[k]) * overcast * 0.8; }
+        for (let k = 0; k < 3; k++) up[k] += l[k] * Math.max(0, d.y) * w;
+      }
+      L.push(l);
+    }
+    const sunK = Math.max(0, sun.y) * (1 - 0.85 * overcast);
+    const gr = [0, 1, 2].map((k) => (groundAlbedo[k] / Math.PI) * (up[k] + T[k] * [sunE.r, sunE.g, sunE.b][k] * sunK));
+    this.ground.value.setRGB(gr[0], gr[1], gr[2]);
+    this.dirs.forEach((d, i) => {
+      const l = d.y > -0.02 ? L[i] : gr;
+      const b = [0.282095, 0.488603 * d.y, 0.488603 * d.z, 0.488603 * d.x, 1.092548 * d.x * d.y, 1.092548 * d.y * d.z, 0.315392 * (3 * d.z * d.z - 1), 1.092548 * d.x * d.z, 0.546274 * (d.x * d.x - d.y * d.y)];
+      for (let j = 0; j < 9; j++) for (let k = 0; k < 3; k++) c[j][k] += l[k] * b[j] * w;
+    });
+    const basis = [0.282095, 0.488603, 0.488603, 0.488603, 1.092548, 1.092548, 0.315392, 1.092548, 0.546274];
+    const conv = [1, 2 / 3, 2 / 3, 2 / 3, 0.25, 0.25, 0.25, 0.25, 0.25];
+    const arr = (this.sh as N).array as THREE.Vector3[];
+    for (let j = 0; j < 9; j++) arr[j].set(c[j][0], c[j][1], c[j][2]).multiplyScalar(basis[j] * conv[j]);
+    for (let k = 0; k < 3; k++) this.ambient[k] = up[k];
+  }
+}
+function fibonacci(n: number) {
+  return Array.from({ length: n }, (_, i) => { const y = 1 - (2 * (i + 0.5)) / n, r = Math.sqrt(1 - y * y), a = i * 2.399963; return new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a)); });
+}

@@ -1,0 +1,141 @@
+import * as THREE from 'three/webgpu';
+import { Fn, Loop, clamp, dot, exp, float, floor, fract, int, length, log, max, min, mix, pow, saturate, screenCoordinate, select, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4, mat3, fn } from '../tsl';
+import type { N } from '../tsl';
+import { Pass, makeTarget } from '../gpu';
+
+const LUMA = vec3(0.2126, 0.7152, 0.0722);
+
+/** HDR resolve chain: exposure metering, bloom, lens and heat effects, tone mapping, reconstruction. */
+export class Post {
+  readonly bloomStrength = uniform(0.045); readonly vignette = uniform(0.16);
+  readonly key = uniform(0.17); readonly exposureBias = uniform(1); private readonly adapt = uniform(1); private readonly limits = uniform(new THREE.Vector2(0.3, 5));
+  /** pilot effects: grey-out and tunnel vision under load, red-out under negative load */
+  readonly blackout = uniform(0); readonly redout = uniform(0);
+  readonly fade = uniform(1); readonly saturation = uniform(1.04);
+  readonly rain = uniform(0); readonly time = uniform(0);
+  readonly motion = uniform(new THREE.Vector4());        // screen-space blur: focus of expansion xy, radial amount, roll amount
+  readonly sharpen = uniform(0.35);
+  readonly passes: Pass[] = [];
+  private levels: THREE.RenderTarget[] = []; private ups: THREE.RenderTarget[] = [];
+  private downPass: Pass[] = []; private upPass: Pass[] = [];
+  private readonly exp = [makeTarget(1, 1, { filter: THREE.NearestFilter, name: 'expA' }), makeTarget(1, 1, { filter: THREE.NearestFilter, name: 'expB' })];
+  private flip = 0;
+  private readonly expPrev = texture(this.exp[0].texture); private readonly expCur = texture(this.exp[1].texture);
+  private readonly src: N; private readonly distort: N;
+  private meter!: Pass; private composite!: Pass; private upscale!: Pass; private readonly ldrTex: N;
+  private ldr: THREE.RenderTarget; private readonly texel = uniform(new THREE.Vector2()); private readonly outTexel = uniform(new THREE.Vector2());
+  private w = 0; private h = 0;
+
+  constructor(hdr: THREE.Texture, distortion: THREE.Texture) {
+    this.src = texture(hdr); this.distort = texture(distortion);
+    this.ldr = makeTarget(4, 4, { type: THREE.UnsignedByteType, name: 'ldr' }); this.ldrTex = texture(this.ldr.texture);
+    for (let i = 0; i < 6; i++) { this.levels.push(makeTarget(4, 4, { name: 'bd' + i })); this.ups.push(makeTarget(4, 4, { name: 'bu' + i })); }
+    this.build();
+  }
+  /** Current exposure multiplier, for materials that must hold a constant screen brightness. */
+  get exposure(): N { return this.expCur.sample(vec2(0.5)).level(0).r; }
+
+  private build() {
+    // --- 13-tap downsample; the first level suppresses isolated bright samples
+    const down = (src: N, px: N, first: boolean) => Fn(() => {
+      const q = uv(), s = (x: number, y: number) => src.sample(q.add(px.mul(vec2(x, y)))).level(0).rgb;
+      const w = (c: N) => (first ? c.div(dot(c, LUMA).mul(0.25).add(1)) : c), u = (c: N) => (first ? c.div(max(dot(c, LUMA).mul(-0.25).add(1), 0.02)) : c);
+      const a = w(s(-1, -1)).add(w(s(1, -1))).add(w(s(-1, 1))).add(w(s(1, 1))).mul(0.125);
+      const b = w(s(-2, -2)).add(w(s(2, -2))).add(w(s(-2, 2))).add(w(s(2, 2))).mul(0.03125);
+      const c = w(s(0, -2)).add(w(s(-2, 0))).add(w(s(2, 0))).add(w(s(0, 2))).mul(0.0625);
+      return vec4(min(u(a.add(b).add(c).add(w(s(0, 0)).mul(0.125))), vec3(3000)), 1);
+    })();
+    const up = (small: N, big: N, px: N, k: number) => Fn(() => {
+      const q = uv(), s = (x: number, y: number) => small.sample(q.add(px.mul(vec2(x, y)))).level(0).rgb;
+      const t = s(0, 0).mul(4).add(s(-1, 0).add(s(1, 0)).add(s(0, -1)).add(s(0, 1)).mul(2)).add(s(-1, -1)).add(s(1, -1)).add(s(-1, 1)).add(s(1, 1)).div(16);
+      return vec4(mix(big.sample(q).level(0).rgb, t, k), 1);
+    })();
+    const px = this.levels.map(() => uniform(new THREE.Vector2())); this.px = px;
+    this.levels.forEach((l, i) => {
+      const s = i === 0 ? this.src : texture(this.levels[i - 1].texture);
+      this.downPass.push(new Pass(down(s, i === 0 ? this.texel : px[i - 1], i === 0), 'bloom-down' + i)); void l;
+    });
+    for (let i = this.levels.length - 2; i >= 0; i--) {
+      const small = i === this.levels.length - 2 ? texture(this.levels[i + 1].texture) : texture(this.ups[i + 1].texture);
+      this.upPass.push(new Pass(up(small, texture(this.levels[i].texture), px[i + 1], 0.62), 'bloom-up' + i));
+    }
+    // --- centre-weighted log-average meter with temporal adaptation
+    const met = texture(this.levels[4].texture);
+    this.meter = new Pass(Fn(() => {
+      const sum = float(0).toVar(), wt = float(0).toVar();
+      Loop({ start: int(0), end: int(128), type: 'int', condition: '<' }, ({ i }: { i: N }) => {
+        const f = float(i), x = fract(f.mul(0.754877666).add(0.5)), y = fract(f.mul(0.569840291).add(0.5));
+        const l = dot(met.sample(vec2(x, y)).level(0).rgb, LUMA), c = vec2(x, y).sub(vec2(0.5, 0.55)).mul(vec2(1.5, 1.7)), k = exp(dot(c, c).mul(-2.2)).add(0.12);
+        sum.addAssign(log(max(min(l, 30), 1e-4)).mul(k)); wt.addAssign(k);
+      });
+      const target = clamp(this.key.div(exp(sum.div(wt))), this.limits.x, this.limits.y), prev = this.expPrev.sample(vec2(0.5)).level(0).r;
+      return vec4(mix(select(prev.greaterThan(0), prev, target), target, this.adapt), 0, 0, 1);
+    })(), 'meter');
+
+    // --- composite: ACES-style curve (fitted RRT and ODT), grading, dither
+    const aces = fn(([c]) => {
+      const i = mat3(0.59719, 0.076, 0.0284, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777), o = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
+      const v = i.mul(c), a = v.mul(v.add(0.0245786)).sub(0.000090537), b = v.mul(v.mul(0.983729).add(0.432951)).add(0.238081);
+      return saturate(o.mul(a.div(b)));
+    });
+    const bloom = texture(this.ups[0].texture);
+    this.composite = new Pass(Fn(() => {
+      const q0 = uv(), ds = this.distort.sample(q0).level(0).rg, q = q0.add(ds).toVar();
+      // restrained radial and rotational blur, driven by the flight state
+      const foe = this.motion.xy, r = q.sub(foe), amt = this.motion.z, tan = vec2(r.y.negate(), r.x).mul(this.motion.w);
+      const vel = r.mul(amt).mul(smoothstep(0.12, 0.75, length(r))).add(tan).toVar();
+      const n = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))))).toVar();
+      const c = this.src.sample(q).level(0).rgb.toVar();
+      const blurOn = step(0.0004, length(vel));
+      const b = c.toVar();
+      for (let k = 1; k <= 4; k++) b.addAssign(this.src.sample(q.sub(vel.mul(n.add(k - 1).div(4)))).level(0).rgb);
+      c.assign(mix(c, b.div(5), blurOn));
+      c.assign(mix(c, bloom.sample(q).level(0).rgb, this.bloomStrength));
+      c.mulAssign(this.exposure.mul(this.exposureBias));
+      const p = q0.sub(0.5), d2 = dot(p, p);
+      c.mulAssign(d2.mul(this.vignette).mul(2).oneMinus());
+      const l = dot(c, LUMA); c.assign(max(mix(vec3(l), c, this.saturation), vec3(0)));
+      // load effects: colour fades first, then vision narrows
+      const tun = smoothstep(float(1.05).sub(this.blackout.mul(1.25)), float(1.35).sub(this.blackout.mul(0.95)), length(p.mul(vec2(1.7, 2.0))));
+      c.assign(mix(c, vec3(dot(c, LUMA)), saturate(this.blackout.mul(1.6)))); c.mulAssign(tun.mul(saturate(this.blackout.mul(3))).oneMinus()); c.mulAssign(saturate(this.blackout.sub(0.8).mul(5)).oneMinus());
+      c.assign(mix(c, c.mul(vec3(1.5, 0.35, 0.3)), this.redout));
+      const t = aces(c.mul(1.15)).mul(this.fade);
+      const s = select(t.lessThanEqual(vec3(0.0031308)), t.mul(12.92), pow(max(t, vec3(1e-6)), vec3(1 / 2.4)).mul(1.055).sub(0.055));
+      return vec4(s.add(n.sub(0.5).div(255)), 1);
+    })(), 'composite');
+
+    // --- reconstruction to native resolution: Catmull-Rom with clamped overshoot and light sharpening
+    this.upscale = new Pass(Fn(() => {
+      const T = this.texel, pos = uv().div(T), c = floor(pos.sub(0.5)).add(0.5), f = pos.sub(c).toVar();
+      const w0 = f.mul(f.mul(f.mul(-0.5).add(1)).sub(0.5)), w1 = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1), w2 = f.mul(f.mul(f.mul(-1.5).add(2)).add(0.5)), w3 = f.mul(f).mul(f.mul(0.5).sub(0.5));
+      const w12 = w1.add(w2), t0 = c.sub(1).mul(T), t3 = c.add(2).mul(T), t12 = c.add(w2.div(w12)).mul(T), s = (x: N, y: N) => this.ldrTex.sample(vec2(x, y)).level(0).rgb;
+      const mid = s(t12.x, t12.y).toVar();
+      const a = s(t12.x, t0.y).toVar(), b = s(t0.x, t12.y).toVar(), d = s(t3.x, t12.y).toVar(), e = s(t12.x, t3.y).toVar();
+      const k = [w12.x.mul(w0.y), w0.x.mul(w12.y), w12.x.mul(w12.y), w3.x.mul(w12.y), w12.x.mul(w3.y)];
+      const sum = a.mul(k[0]).add(b.mul(k[1])).add(mid.mul(k[2])).add(d.mul(k[3])).add(e.mul(k[4])).div(k[0].add(k[1]).add(k[2]).add(k[3]).add(k[4]));
+      const lo = min(mid, min(min(a, b), min(d, e))), hi = max(mid, max(max(a, b), max(d, e)));
+      const sh = sum.add(sum.sub(a.add(b).add(d).add(e).mul(0.25)).mul(this.sharpen));
+      return vec4(clamp(sh, lo.sub(0.015), hi.add(0.015)), 1);
+    })(), 'upscale');
+    this.passes.push(...this.downPass, ...this.upPass, this.meter, this.composite, this.upscale);
+  }
+  private px: N[] = [];
+
+  resize(w: number, h: number, outW: number, outH: number) {
+    this.outTexel.value.set(1 / outW, 1 / outH);
+    if (w === this.w && h === this.h) return;
+    this.w = w; this.h = h; this.texel.value.set(1 / w, 1 / h); this.ldr.setSize(w, h);
+    this.levels.forEach((l, i) => { const a = Math.max(2, w >> (i + 1)), b = Math.max(2, h >> (i + 1)); l.setSize(a, b); this.ups[i].setSize(a, b); this.px[i].value.set(1 / a, 1 / b); });
+  }
+  render(r: THREE.WebGPURenderer, dt: number, instant: boolean) {
+    this.adapt.value = instant ? 1 : 1 - Math.exp(-dt * 1.7);
+    this.downPass.forEach((p, i) => p.render(r, this.levels[i]));
+    const n = this.levels.length;
+    this.upPass.forEach((p, i) => p.render(r, this.ups[n - 2 - i]));
+    const cur = this.exp[1 - this.flip], prev = this.exp[this.flip];
+    this.expPrev.value = prev.texture; this.meter.render(r, cur); this.expCur.value = cur.texture; this.flip = 1 - this.flip;
+    this.composite.render(r, this.ldr);
+    this.upscale.render(r, null);
+  }
+  dispose() { for (const t of [...this.levels, ...this.ups, ...this.exp, this.ldr]) t.dispose(); }
+}
