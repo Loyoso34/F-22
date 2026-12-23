@@ -28,9 +28,11 @@ export class TerrainShade {
     const d = this.cpu; if (!d || !this.on.value) return 1; for (const lv of [0, 1]) { const S = SIZES[lv], u = (p[0] - this.abs[0]) / S + 0.5, v = (p[2] - this.abs[1]) / S + 0.5; if (Math.max(Math.abs(u - 0.5), Math.abs(v - 0.5)) > 0.46) continue; const h = d[lv * N * N + Math.min(N - 1, Math.floor(v * N)) * N + Math.min(N - 1, Math.floor(u * N))], w = (this.soft.value as number) * (lv ? 5 : 1), t = Math.min(1, Math.max(0, (p[1] - h + w) / (2 * w))); return t * t * (3 - 2 * t); } return 1;
   }
   setOrigin(o: V3) { this.center.value.set(this.abs[0] - o[0], this.abs[1] - o[2]); }
+  private outdated(cam: V3, dir: THREE.Vector3) { const l = this.last; return dir.y <= 0.55 && dir.y >= 0.002 && (hyp(cam[0] - l.x, cam[2] - l.z) >= 3500 || hyp3(dir.x - l.dx, dir.y - l.dy, dir.z - l.dz) >= 0.0045); }
+  /** The shadows of this place and this sun are not there yet. */
+  pending(cam: V3, dir: THREE.Vector3) { return this.busy || this.outdated(cam, dir); }
   update(cam: V3, dir: THREE.Vector3, origin: V3) {
-    if (dir.y > 0.55 || dir.y < 0.002) { this.on.value = dir.y > 0.55 ? 0 : this.on.value; if (dir.y > 0.55) this.last.x = 1e12; return; }
-    const l = this.last, moved = hyp(cam[0] - l.x, cam[2] - l.z), turn = hyp3(dir.x - l.dx, dir.y - l.dy, dir.z - l.dz); if (this.busy || (moved < 3500 && turn < 0.0045)) return;
+    if (dir.y > 0.55) { this.on.value = 0; this.last.x = 1e12; } if (this.busy || !this.outdated(cam, dir)) return;
     this.busy = true; const c = SIZES[1] / N, cx = Math.round(cam[0] / c) * c, cz = Math.round(cam[2] / c) * c, hl = hyp(dir.x, dir.z) || 1e-6; this.last = { x: cam[0], z: cam[2], dx: dir.x, dy: dir.y, dz: dir.z };
     this.pool.run<{ data: Float32Array }>({ kind: 'shade', cx, cz, dx: dir.x / hl, dz: dir.z / hl, tan: dir.y / hl, sizes: SIZES } as never, () => 5e5, (r) => {
       for (let i = 0; i < r.data.length; i++) this.data[i] = THREE.DataUtils.toHalfFloat(Math.max(-2000, Math.min(9000, r.data[i])));

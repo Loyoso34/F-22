@@ -75,8 +75,8 @@ export class AirfieldSurface {
       const base = conc ? vec3(0.262, 0.252, 0.232) : vec3(0.098, 0.099, 0.099), body = saturate(float(hw + 0.6).sub(X).div(fb).add(0.5)).mul(saturate(s.add(0.5).div(fa).add(0.5))).toVar();
       // traffic and rain draw dirt out along the runway; patches without direction stay faint
       const drawn = texture(noise, vec2(b.div(3.3), a.div(260))).g.sub(0.5).mul(0.34).add(texture(noise, vec2(b.div(1.15), a.div(74)).add(0.21)).r.sub(0.5).mul(0.16)), surf = base.mul(g1.r.sub(0.5).mul(0.18).add(g2.g.sub(0.5).mul(0.20)).add(drawn).add(1)).mul(grit.mul(conc ? 0.75 : 1.15).add(1)).toVar();
-      // grooves across the runway drain the rain: 6 mm wide, every 38 mm
-      surf.mulAssign(stripe(a.div(0.038), float(0.17), fa.div(0.038)).mul(conc ? -0.42 : -0.30).add(1));
+      // grooves across the runway drain the rain: 6 mm wide, every 38 mm; they blend into the concrete before pixels get too coarse for them and draw false patterns
+      surf.mulAssign(mix(stripe(a.div(0.038), float(0.17), fa.div(0.038)), float(0.17), smoothstep(0.28, 0.5, fa.div(0.038))).mul(conc ? -0.42 : -0.30).add(1));
       if (conc) {
         const jl = stripe(b.div(7.62).add(0.5), float(0.006), fb.div(7.62)), jt = stripe(a.div(6.1), float(0.006), fa.div(6.1)); surf.mulAssign(max(jl, jt).mul(-0.55).add(1)); surf.mulAssign(hash21(vec2(floor(a.div(6.1)), floor(b.div(7.62).add(0.5)))).sub(0.5).mul(0.19).add(1));
       } else surf.mulAssign(stripe(b.div(7.6).add(0.5), float(0.008), fb.div(7.6)).mul(-0.35).add(1).mul(hash21(vec2(floor(b.div(7.6).add(0.5)), floor(a.div(700)))).sub(0.5).mul(0.14).add(1)));
@@ -127,8 +127,18 @@ export class AirfieldSurface {
       if (this.field.id === 'halcyon') {
         // parking places: drips of oil and hydraulic fluid under the engines, soot behind the nozzles, grey tyre tracks along the lead-in line
         const q = P.xz.sub(this.line).toVar(), i = floor(q.x.div(LINE.pitch).add(0.5)).clamp(0, LINE.n - 1), sx = q.x.sub(i.mul(LINE.pitch)).toVar(), sz = q.y.add(step(LINE.shade - 0.5, i).mul(4)).toVar(), on = step(abs(sx), 9).mul(step(abs(sz.add(6)), 24));
-        const drip = smoothstep(0.50, 0.68, texture(noise, W.mul(1 / 3.1)).r.mul(0.6).add(texture(noise, W.mul(1 / 0.87)).g.mul(0.4))).mul(exp(sx.div(1.5).pow(2).negate())).mul(exp(sz.add(2.2).div(3.6).pow(2).negate())), soot = exp(abs(sx).sub(0.67).div(1.1).pow(2).negate()).mul(smoothstep(-5.5, -9, sz)).mul(smoothstep(-25, -11, sz)).mul(g2.r.mul(0.7).add(0.35)), tyres = exp(abs(abs(sx).sub(1.615)).div(0.16).pow(2).negate()).mul(smoothstep(-2.5, 0, sz)).mul(g1.g.mul(0.6).add(0.2));
-        slab.mulAssign(drip.mul(0.62).add(soot.mul(0.42)).add(tyres.mul(0.30)).mul(on).clamp(0, 0.8).oneMinus());
+        const soot = exp(abs(sx).sub(0.67).div(1.1).pow(2).negate()).mul(smoothstep(-5.5, -9, sz)).mul(smoothstep(-25, -11, sz)).mul(g2.r.mul(0.7).add(0.35)), tyres = exp(abs(abs(sx).sub(1.615)).div(0.16).pow(2).negate()).mul(smoothstep(-2.5, 0, sz)).mul(g1.g.mul(0.6).add(0.2));
+        const drip = float(0).toVar(), warp = grain.rg.mul(0.22);
+        If(on.greaterThan(0.5), () => {
+          // round drops of three sizes with a soaked rim, denser towards the engines
+          const under = (x: N, z: N) => exp(x.div(1.25).pow(2).negate()).mul(exp(z.add(2.2).div(3.3).pow(2).negate()));
+          for (const [size, least, most, dark, many] of [[0.31, 0.008, 0.032, 0.62, 0.42], [0.83, 0.02, 0.10, 0.5, 0.5], [1.9, 0.10, 0.36, 0.3, 0.55]]) {
+            const u = vec2(sx, sz.add(i.mul(7.3))).div(size).add(warp.mul(0.06 / size)).toVar(), c = floor(u).toVar(), a = hash21(c.add(size * 100)).toVar(), at = c.add(0.5).mul(size), r = mix(float(least), float(most), fract(a.mul(913.3)).pow(2)).div(size).toVar();
+            const d = length(fract(u).sub(0.5).sub(vec2(fract(a.mul(71.7)), fract(a.mul(331.9))).sub(0.5).mul(0.5))).div(r).toVar(), seen = saturate(r.mul(size * 2).div(px)); drip.assign(max(drip, smoothstep(1.0, 0.45, d).mul(0.65).add(smoothstep(1.7, 0.6, d).mul(0.35)).mul(step(a, under(at.x, at.y.sub(i.mul(7.3))).mul(many))).mul(dark).mul(seen)));
+          }
+          drip.addAssign(under(sx, sz).mul(g2.g.mul(0.2).add(0.05)));
+        });
+        slab.mulAssign(drip.add(soot.mul(0.42)).add(tyres.mul(0.30)).mul(on).clamp(0, 0.8).oneMinus());
       }
       alb.assign(mix(alb, slab, saturate(s.g.div(px).add(0.5))));
       // taxiway edge line pair, following the pavement outline

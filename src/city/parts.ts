@@ -1,6 +1,7 @@
 import { roadCar } from './cars';
 import { MAT, MeshBuf } from './mesh';
 import { hyp, hyp3 } from '../core/math';
+import type { V3 } from '../core/math';
 
 /** Reusable man-made objects, described in local metres (x right, z down the map, y up). */
 type P2 = number[];
@@ -66,15 +67,24 @@ export function loft(b: MeshBuf, rows: number[][]) {
 export type Vehicle = 'car' | 'suv' | 'pickup' | 'van' | 'fuel' | 'tug' | 'bus' | 'truck' | 'fire';
 /** Disc facing local +x or -x: wheel hubs. */
 export function disc(b: MeshBuf, x: number, y: number, z: number, r: number, s: number, seg: number) { const f = b.nv; b.v(x, y, z, s, 0, 0, 0, 0); for (let i = 0; i <= seg; i++) { const a = (i / seg) * 2 * Math.PI; b.v(x, y + Math.sin(a) * r, z + Math.cos(a) * r, s, 0, 0, 0, 0); } for (let i = 0; i < seg; i++) if (s > 0) b.tri(f, f + 2 + i, f + 1 + i); else b.tri(f, f + 1 + i, f + 2 + i); }
-/** Towed ground power unit: louvred housing on four wheels, control panel, exhaust, tow bar and a cable that runs to an aircraft `reach` metres ahead. */
-export function powerCart(b: MeshBuf, x: number, y: number, z: number, hdg: number, col: number, seed: number, reach = 0) {
+/** Tube of radius `r` along a smooth curve through the points given. */
+export function cable(b: MeshBuf, P: number[][], r: number, steps = 4, seg = 5) {
+  const Q = [P[0]]; for (let i = 1; i < P.length; i++) { const [a, c, d, e] = [P[Math.max(0, i - 2)], P[i - 1], P[i], P[Math.min(P.length - 1, i + 1)]]; for (let k = 1; k <= steps; k++) { const u = k / steps; Q.push([0, 1, 2].map((j) => c[j] + 0.5 * u * (d[j] - a[j] + u * (2 * a[j] - 5 * c[j] + 4 * d[j] - e[j] + u * (3 * (c[j] - d[j]) + e[j] - a[j]))))); } }
+  let n = [0, 1, 0], first = 0; Q.forEach((q, i) => { // the frame is carried along without twisting
+    const A = Q[Math.max(0, i - 1)], B = Q[Math.min(Q.length - 1, i + 1)], l = hyp3(B[0] - A[0], B[1] - A[1], B[2] - A[2]) || 1, t = [0, 1, 2].map((k) => (B[k] - A[k]) / l); if (!i && Math.abs(t[1]) > 0.9) n = [1, 0, 0]; const d = n[0] * t[0] + n[1] * t[1] + n[2] * t[2], m = [0, 1, 2].map((k) => n[k] - d * t[k]), w = hyp3(m[0], m[1], m[2]) || 1; n = m.map((x) => x / w); const s = [t[1] * n[2] - t[2] * n[1], t[2] * n[0] - t[0] * n[2], t[0] * n[1] - t[1] * n[0]], ring = b.nv;
+    for (let k = 0; k <= seg; k++) { const a = (k / seg) * 2 * Math.PI, c = Math.cos(a), e = Math.sin(a), N = [0, 1, 2].map((j) => n[j] * c + s[j] * e); b.v(q[0] + N[0] * r, q[1] + N[1] * r, q[2] + N[2] * r, N[0], N[1], N[2], k * 0.05, i * 0.3); } if (i) for (let k = 0; k < seg; k++) { b.tri(first + k, first + k + 1, ring + k + 1); b.tri(first + k, ring + k + 1, ring + k); } first = ring;
+  });
+}
+/** Towed ground power unit: louvred housing on four wheels, control panel, exhaust, tow bar and a cable that lies on the ground and hangs from the `plug` in an aircraft. */
+export function powerCart(b: MeshBuf, x: number, y: number, z: number, hdg: number, col: number, seed: number, plug?: V3) {
   b.frame(x, y, z, hdg); b.use(MAT.GLOSS, col, seed); loft(b, [[-1.32, 0.44, 1.18, 0.66, 0.60], [-1.22, 0.40, 1.34, 0.74, 0.68], [1.22, 0.40, 1.34, 0.74, 0.68], [1.32, 0.44, 1.18, 0.66, 0.60]]); b.flat(-0.68, -1.22, 0.68, 1.22, 1.342);
   b.use(MAT.STEEL, 30, seed); for (const s of [-1, 1]) for (const [a, c] of [[-1.05, -0.15], [0.15, 1.05]]) for (let i = 0; i < 6; i++) { const h = 0.62 + i * 0.105, u = (q: number) => 0.74 - ((q - 0.918) / 0.422) * 0.06 * (q > 0.918 ? 1 : 0) + 0.012; b.beam([s * u(h), h, a], [s * u(h), h, c], 0.014, 0.05); }
   b.box(0, -0.35, 0.95, 0.9, 1.34, 1.42, true); b.cyl(0.36, 0.72, 0.06, 0.06, 1.34, 1.72, 8); b.use(MAT.STEEL, 31, seed); b.cyl(-0.3, 0.75, 0.13, 0.13, 1.34, 1.38, 12); for (const e of [-0.9, 0.9]) b.beam([-0.5, 1.45, e], [0.5, 1.45, e], 0.035);
   b.use(MAT.GLASS, 30, seed); b.quad([0.36, 0.78, -1.292], [-0.36, 0.78, -1.292], [-0.34, 1.10, -1.29], [0.34, 1.10, -1.29]);
   for (const e of [-0.85, 0.85]) for (const s of [-1, 1]) { b.use(MAT.CONCRETE, 30, seed); wheel(b, s * 0.68, 0.25, e, 0.25, 0.17, 14); b.use(MAT.STEEL, 31, seed); disc(b, s * 0.785, 0.25, e, 0.12, s, 10); }
   b.use(MAT.STEEL, 28, seed); for (const s of [-1, 1]) b.beam([s * 0.42, 0.42, 1.3], [0, 0.34, 2.1], 0.05); b.beam([0, 0.34, 2.1], [0, 0.34, 2.45], 0.06);
-  if (reach > 0) { b.use(MAT.CONCRETE, 30, seed); let p = [0.3, 0.62, -1.3]; for (let i = 1; i <= 14; i++) { const t = i / 14, q = [0.3 + Math.sin(t * 5.2) * 0.42 * (1 - t) - t * 0.3, t < 0.16 ? 0.62 * (1 - t / 0.16) + 0.05 : t > 0.86 ? 0.05 + ((t - 0.86) / 0.14) * 1.15 : 0.05, -1.3 - reach * t]; b.beam(p, q, 0.055); p = q; } }
+  if (!plug) return; const c = Math.cos(hdg), s = Math.sin(hdg), O = (f: number, h: number) => [x + 0.3 * c + (1.28 + f) * s, y + h, z + 0.3 * s - (1.28 + f) * c], [px, py, pz] = plug, A = O(0.75, 0.035), l = hyp(A[0] - px, A[2] - pz) || 1, ux = (A[0] - px) / l, uz = (A[2] - pz) / l, G = (f: number, h: number, side = 0) => [px + ux * f - uz * side, y + h, pz + uz * f + ux * side];
+  b.frame(0, 0, 0, 0); b.use(MAT.CONCRETE, 30, seed); cable(b, [O(0, 0.62), O(0.3, 0.5), O(0.55, 0.16), A, G(l * 0.68, 0.035, 0.4), G(l * 0.38, 0.035, -0.3), G(0.5, 0.035), G(0.14, 0.2), G(0.01, 0.62), [px, py, pz]], 0.032); b.use(MAT.STEEL, 28, seed); b.beam([px, py, pz], [px, py - 0.22, pz], 0.09);
 }
 /** Names in the sign atlas (tools/city/signs.py). */
 export const NAME = { SHOPS: 39, MARKET: 39, HOTELS: 40, HOTEL_N: 15, OFFICES: 55, OFFICE_N: 5, ARENA: 60, STADIUM: 61, AIRPORT: 62, PORT: 63 } as const;

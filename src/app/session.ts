@@ -108,7 +108,9 @@ export class Session {
     sim.sync(); this.replay.clear(); this.view = sim.view; this.data.route = p.route; this.data.leg = 0; this.data.reset(); this.paused = false; this.rig.set(p.camera, true); this.rig.orbitYaw = this.rig.orbitPitch = 0; this.rig.zoom = 1; this.rig.jolt = 0; this.renew(); if (this.clouds) { const h = p.hdg * DEG, d = Math.max(v * 14, 1500); this.clouds.set(env.sky, this.quality.clouds); this.clouds.part([x, y, z], [Math.sin(h) * d, -Math.cos(h) * d], !!p.sunlit); }
   }
   /** Streaming state around the camera, 0..1. */
-  get ready() { return this.w.tree.loading === 0 ? 1 : this.w.tree.progress; }
+  get ready() {
+    const { w, e } = this, n = (this.city?.loading ?? 0) + (this.roads?.loading ?? 0) + (this.forest?.loading ?? 0); if (w.tree.loading) return w.tree.progress; return n || w.shade.pending(e.camAbs, e.light.dir.value) ? 0.99 : 1;
+  }
 
   /** Advance and draw one frame. */
   frame(dt: number, draw = true) {

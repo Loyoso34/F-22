@@ -154,8 +154,8 @@ function base(cl: (x: number, z: number, f: (c: Ctx) => void) => void) {
       const x = X(i), z = Z - (i >= LINE.shade ? 4 : 0), h = 9 + ((i * 5) % 3); b.frame(x + 9.4, 0, z - 3.5 + (i % 2), 0.2 * (i % 3)); fireBottle(b); b.frame(0, 0, 0, 0);
       if (i !== 2) vehicle(b, i % 3 === 0 ? 'tug' : 'pickup', x - h, 0.02, z - 12.5, i % 2 ? 1.5 : 1.8, i % 3 === 0 ? 28 : 0, i + 3);
       for (const s of [-1.615, 1.615]) for (const e of [-0.37, 0.37]) if (i !== 2) { b.frame(x, 0, z, 0); chock(b, s, -1.27 + e); }
-      // power cart beside the nose, its cable plugged in under the fuselage
-      powerCart(b, x - 5.4, 0, z + 5.2, 1.9 + (i % 3) * 0.12, i % 2 ? 28 : 47, i, 4.2);
+      // power cart beside the nose, its cable plugged into the belly ahead of the nose wheel; stand 2, where the player starts, is cleared for taxiing
+      if (i === 2) powerCart(b, x - 10.4, 0, z + 0.5, 0.06, 47, i); else powerCart(b, x - 5.4, 0, z + 5.2, 1.9 + (i % 3) * 0.12, i % 2 ? 28 : 47, i, [x - 0.35, 1.31, z + 6.6]);
     }
     for (const x of [11564, 11660, 11756]) floodMast(c, x, LINE.z - 34, 18, 0);
     block(c, LINE.x + LINE.n * LINE.pitch + 26, LINE.z - 8, 0, 34, 16, 2, MAT.STUCCO, 6, 61);

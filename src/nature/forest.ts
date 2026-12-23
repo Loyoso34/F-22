@@ -12,7 +12,7 @@ import type { World } from '../world/world';
 import { ELEV, TreeAtlas, leafColour } from './atlas';
 import { foliage } from './foliage';
 import { LEAF_N } from './leaves';
-import { CROWD, SIZE, SPECIES } from './species';
+import { CROWD, SIZE, SP, SPECIES } from './species';
 import type { TreeCell } from './place';
 import { hyp, hyp3 } from '../core/math';
 
@@ -47,7 +47,7 @@ export class Forest {
   private sun(P: N, off: N): N { const { light, shadows } = this.w.deps, q = P.add(light.dir.mul(off)); return shadows.world(q, vec3(0, 1, 0)).mul(light.occlusion(P)); }
   /** Cards: facing the camera when seen, facing the light when casting. */
   private cardMaterial(cast: boolean) {
-    const { light, atm, shadows } = this.w.deps, F = light.frame, curve = makeCurve(F), T = this.atlas, vP = varyingProperty('vec3', 'kP'), vA = varyingProperty('vec4', 'kA'), vR = varyingProperty('vec4', 'kR'), vU = varyingProperty('vec4', 'kU'), vD = varyingProperty('vec4', 'kD'), vG = varyingProperty('vec2', 'kG');
+    const { light, atm, shadows } = this.w.deps, F = light.frame, curve = makeCurve(F), T = this.atlas, vP = varyingProperty('vec3', 'kP'), vA = varyingProperty('vec4', 'kA'), vR = varyingProperty('vec4', 'kR'), vU = varyingProperty('vec4', 'kU'), vD = varyingProperty('vec4', 'kD'), vG = varyingProperty('vec3', 'kG');
     const vertex = Fn(() => {
       const i = this.common(), g = this.size.element(i.sp.toInt()).toVar(), C = i.foot.add(vec3(0, g.x.mul(0.5).mul(i.s), 0)).toVar(), to = F.camPos.sub(C).toVar(), dist = length(to).toVar();
       // thinning with distance: trees of high rank dissolve first and the remaining ones grow to keep the cover
@@ -55,7 +55,7 @@ export class Forest {
       const D = (cast ? vec3(light.dir) : to.div(dist)).toVar(), R = normalize(vec3(D.z, 0, D.x.negate())).toVar(), U = cross(D, R).toVar(), rad = g.y.mul(i.s).mul(grow).mul(cast ? smoothstep(this.rFull.mul(1.85), this.rFull.mul(1.4), dist) : 1).toVar(), q = attribute('position', 'vec3').xy;
       const el = asin(clamp(D.y, -0.2, 1)), rf = clamp(el.lessThan(ELEV[1]).select(el.sub(ELEV[0]).div(ELEV[1] - ELEV[0]), el.lessThan(ELEV[2]).select(el.sub(ELEV[1]).div(ELEV[2] - ELEV[1]).add(1), el.sub(ELEV[2]).div(ELEV[3] - ELEV[2]).add(2))), 0, 2.999).toVar(), row = floor(rf).toVar();
       const col = mod(round(atan(D.x, D.z).sub(i.hdg).div(Math.PI / 2)).add(8), 4), cell = vec2(mod(i.sp, 4).mul(4).add(col), floor(i.sp.div(4).add(0.01)).mul(4).add(row)), uvq = q.mul(vec2(0.5, -0.5)).add(0.5);
-      const p = C.add(vec3(0, g.x.mul(0.5).mul(i.s).mul(grow.sub(1)), 0)).add(R.mul(q.x.mul(rad.div(0.98)))).add(U.mul(q.y.mul(rad.div(0.98)))).toVar(); vP.assign(p); vA.assign(vec4(cell.add(uvq).div(vec2(16, 8)), smoothstep(0.25, 0.75, rf.sub(row)), fade)); vR.assign(vec4(R, i.hue)); vU.assign(vec4(U, rad)); vD.assign(vec4(D, cast ? 0 : this.lamplit(i.foot, i.hue, i.sp))); vG.assign(vec2(i.crowd.mul(g.x).mul(i.s).mul(exp(light.dir.y.mul(-1.9))).mul(5.7), fract(i.hue.mul(91.7).add(i.rank.mul(37.3)))));
+      const p = C.add(vec3(0, g.x.mul(0.5).mul(i.s).mul(grow.sub(1)), 0)).add(R.mul(q.x.mul(rad.div(0.98)))).add(U.mul(q.y.mul(rad.div(0.98)))).toVar(); vP.assign(p); vA.assign(vec4(cell.add(uvq).div(vec2(16, 8)), smoothstep(0.25, 0.75, rf.sub(row)), fade)); vR.assign(vec4(R, i.hue)); vU.assign(vec4(U, rad)); vD.assign(vec4(D, cast ? 0 : this.lamplit(i.foot, i.hue, i.sp))); vG.assign(vec3(i.crowd.mul(g.x).mul(i.s).mul(exp(light.dir.y.mul(-1.9))).mul(5.7), fract(i.hue.mul(91.7).add(i.rank.mul(37.3))), step(0.5, abs(i.sp.sub(SP.SAGUARO)))));
       const c = toClip(cast ? curve(p) : curve(p)).toVar(), k = cast ? float(0) : rad.mul(0.55).div(dist); if (!cast) c.assign(depthMode.reversed ? vec4(c.xy, c.z.mul(k.add(1)), c.w) : vec4(c.xy, c.z.sub(c.w.sub(c.z).mul(k)), c.w));
       return fade.lessThan(0.02).select(vec4(2, 2, 2, 1).mul(depthMode.reversed ? 1 : 1), c);
     })();
@@ -64,8 +64,8 @@ export class Forest {
       if (cast) { If(t.a.lessThan(0.42), () => { Discard(); }); return vec4(1); }
       const cov = saturate(t.a.sub(0.40).div(clamp(fwidth(t.a), 0.25, 1.0)).add(0.5)).mul(vA.w).toVar(); If(cov.lessThan(0.10), () => { Discard(); });
       const s = mix(texture(T.shape.texture, vA.xy), texture(T.shape.texture, vA.xy.add(vec2(0, 1 / 8))), vA.z).toVar(), nx = s.x.mul(2).sub(1).toVar(), ny = s.y.mul(2).sub(1).toVar(), n = normalize(vR.xyz.mul(nx).add(vU.xyz.mul(ny)).add(vD.xyz.mul(sqrt(max(float(1).sub(nx.mul(nx)).sub(ny.mul(ny)), 0.02))))).toVar();
-      const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist); const alb = this.hue(t.rgb.mul(t.rgb).mul(0.5), vR.w);
-      const out = foliage(this.w.deps, { alb, n, V, ao: s.z, leaf: float(1), sh: shadows.crown(P, vU.w.mul(1.15), this.between(vG.x, n.y, dot(V, light.dir), vG.y.add(nx.mul(fract(vG.y.mul(7.3)).sub(0.5)).mul(0.7))), smoothstep(this.rFull.mul(1.35), this.rFull.mul(1.8), dist)).mul(light.occlusion(P)), light: light.lightAt(P.y) }).add(alb.mul(vec3(...TOWN_COLOR)).mul(vD.w.mul(n.y.mul(-0.45).add(0.75)))); return vec4(atm.aerial(out, dist, screenUV).mul(cov), cov);
+      const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist); const alb = this.hue(t.rgb.mul(t.rgb).mul(0.5), mix(float(0.5), vR.w, vG.z));
+      const out = foliage(this.w.deps, { alb, n, V, ao: s.z, leaf: vG.z, sh: shadows.crown(P, vU.w.mul(1.15), this.between(vG.x, n.y, dot(V, light.dir), vG.y.add(nx.mul(fract(vG.y.mul(7.3)).sub(0.5)).mul(0.7))), smoothstep(this.rFull.mul(1.35), this.rFull.mul(1.8), dist)).mul(light.occlusion(P)), light: light.lightAt(P.y) }).add(alb.mul(vec3(...TOWN_COLOR)).mul(vD.w.mul(n.y.mul(-0.45).add(0.75)))); return vec4(atm.aerial(out, dist, screenUV).mul(cov), cov);
     })();
     return rawMaterial(cast ? 'treeCardCast' : 'treeCard', vertex, fragment, { side: THREE.DoubleSide, alphaToCoverage: !cast, still: true });
   }
