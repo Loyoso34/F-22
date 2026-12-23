@@ -1,4 +1,4 @@
-import { clamp } from '../core/math';
+import { clamp, hyp } from '../core/math';
 import type { Snapshot } from '../sim/snapshot';
 import { CH } from '../sim/snapshot';
 import type { Settings } from '../app/settings';
@@ -39,8 +39,8 @@ export class Deck {
   private place(bx: number, by: number, kx: number, ky: number) { T(this.base, `translate3d(${bx.toFixed(1)}px,${by.toFixed(1)}px,0)`); T(this.knob, `translate3d(${kx.toFixed(1)}px,${ky.toFixed(1)}px,0)`); }
   private stick(el: HTMLElement): TouchControl {
     const upd = (f: Finger) => {
-      const c = this.c, R = this.R, o = this.origin; let dx = f.x - o.x, dy = f.y - o.y; const d = Math.hypot(dx, dy); if (this.set.stick === 'float' && d > R * 1.4) { const k = 1 - (R * 1.4) / d; o.x += dx * k; o.y += dy * k; dx = f.x - o.x; dy = f.y - o.y; }
-      const m = Math.max(1, Math.hypot(dx, dy) / R); dx /= m; dy /= m; c.stickX = dx / R; c.stickY = dy / R; this.place(o.x - this.home.x, o.y - this.home.y, dx, dy);
+      const c = this.c, R = this.R, o = this.origin; let dx = f.x - o.x, dy = f.y - o.y; const d = hyp(dx, dy); if (this.set.stick === 'float' && d > R * 1.4) { const k = 1 - (R * 1.4) / d; o.x += dx * k; o.y += dy * k; dx = f.x - o.x; dy = f.y - o.y; }
+      const m = Math.max(1, hyp(dx, dy) / R); dx /= m; dy /= m; c.stickX = dx / R; c.stickY = dy / R; this.place(o.x - this.home.x, o.y - this.home.y, dx, dy);
     };
     return { el, begin: (f) => { if (this.c.stickHeld) return; this.c.stickHeld = true; this.stickId = f.id; const fl = this.set.stick === 'float'; this.origin.x = fl ? clamp(f.x, this.R, innerWidth - this.R * 0.6) : this.home.x; this.origin.y = fl ? clamp(f.y, this.R, innerHeight - this.R * 0.6) : this.home.y; this.base.classList.add('held'); upd(f); }, move: (f) => { if (f.id === this.stickId) upd(f); },
       end: (f, lost) => { if (f.id !== this.stickId) return; this.stickId = NaN; this.c.stickHeld = false; this.c.stickX = this.c.stickY = 0; this.base.classList.remove('held'); this.place(0, 0, 0, 0); if (!lost && f.travel < 7 && performance.now() - f.t0 < 220) this.onTap?.(f.x, f.y); } };
@@ -58,7 +58,7 @@ export class Deck {
   private brake(): TouchControl { return { el: this.brk, begin: () => { this.c.brakeHeld = true; this.brk.classList.add('held'); }, move: () => {}, end: () => { this.c.brakeHeld = false; this.brk.classList.remove('held'); } }; }
   private button(id: DeckButton, el: HTMLElement): TouchControl { return { el, begin: () => el.classList.add('held'), move: (f) => el.classList.toggle('held', f.travel < 34), end: (f, lost) => { el.classList.remove('held'); if (!lost && f.travel < 34) this.onButton?.(id); } }; }
   private look(el: HTMLElement): TouchControl {
-    const F: Finger[] = []; let span = 0; const spread = () => Math.hypot(F[0].x - F[1].x, F[0].y - F[1].y);
+    const F: Finger[] = []; let span = 0; const spread = () => hyp(F[0].x - F[1].x, F[0].y - F[1].y);
     return { el, begin: (f) => { if (F.length < 2) F.push(f); if (F.length === 2) span = spread(); this.onLookHeld?.(true); }, move: (f, dx, dy) => { if (!F.includes(f)) return; if (F.length === 2) { const s = spread(); if (span > 10 && s > 10) this.onPinch?.(s / span); span = s; } else if (f.travel > 6) this.onLook?.(dx, dy); },
       end: (f, lost) => { const i = F.indexOf(f); if (i >= 0) F.splice(i, 1); if (!F.length) this.onLookHeld?.(false); if (lost || f.travel > 9 || performance.now() - f.t0 > 320) return; const now = performance.now(); if (now - this.lastTap < 320) { this.lastTap = 0; this.onDoubleTap?.(); } else { this.lastTap = now; this.onTap?.(f.x, f.y); } } };
   }

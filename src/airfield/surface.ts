@@ -1,10 +1,10 @@
 import * as THREE from 'three/webgpu';
-import { DEG } from '../core/math';
+import { DEG, hyp } from '../core/math';
 import { AIRFIELDS, LINE, SPOTS } from '../world/design';
 import type { Airfield, Runway } from '../world/design';
 import type { SurfaceDeps } from '../world/terrain';
 import { groundLight } from '../world/terrain';
-import { Discard, Fn, If, abs, attribute, exp, float, floor, fwidth, length, max, mix, modelWorldMatrix, normalize, reflect, saturate, screenUV, select, smoothstep, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Discard, Fn, If, abs, attribute, cos, dot, exp, float, floor, fract, fwidth, length, max, mix, modelWorldMatrix, normalize, reflect, saturate, screenUV, select, sign, sin, smoothstep, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { dataTexture, rawMaterial } from '../render/gpu';
 import { makeCurve, toClipNear } from '../render/space';
@@ -22,8 +22,8 @@ export function fieldFrame(a: Airfield): FieldFrame {
 export function fieldSdf(a: Airfield): Uint8Array {
   const f = fieldFrame(a), { nx, nz } = f, D = new Float32Array(nx * nz).fill(-99), C = new Float32Array(nx * nz).fill(-99), o = new Uint8Array(nx * nz * 2);
   const strip = (T: Float32Array, ax: number, az: number, bx: number, bz: number, hw: number, ext: number, fillet: boolean) => {
-    const dx = bx - ax, dz = bz - az, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l, hl = l / 2 + ext, cx = (ax + bx) / 2, cz = (az + bz) / 2, r = Math.hypot(hl, hw) + 40;
-    each(cx - r, cz - r, cx + r, cz + r, (k, x, z) => { const px = x - cx, pz = z - cz, u = Math.abs(px * ux + pz * uz) - hl, w = Math.abs(-px * uz + pz * ux) - hw, d = -(Math.hypot(Math.max(u, 0), Math.max(w, 0)) + Math.min(Math.max(u, w), 0)); T[k] = fillet ? smax(T[k], d, 22) : Math.max(T[k], d); });
+    const dx = bx - ax, dz = bz - az, l = hyp(dx, dz), ux = dx / l, uz = dz / l, hl = l / 2 + ext, cx = (ax + bx) / 2, cz = (az + bz) / 2, r = hyp(hl, hw) + 40;
+    each(cx - r, cz - r, cx + r, cz + r, (k, x, z) => { const px = x - cx, pz = z - cz, u = Math.abs(px * ux + pz * uz) - hl, w = Math.abs(-px * uz + pz * ux) - hw, d = -(hyp(Math.max(u, 0), Math.max(w, 0)) + Math.min(Math.max(u, w), 0)); T[k] = fillet ? smax(T[k], d, 22) : Math.max(T[k], d); });
   };
   const each = (x0: number, z0: number, x1: number, z1: number, fn: (k: number, x: number, z: number) => void) => { for (let j = Math.max(0, Math.floor((z0 - f.z0) / SDF_CELL)); j <= Math.min(nz - 1, Math.ceil((z1 - f.z0) / SDF_CELL)); j++) for (let i = Math.max(0, Math.floor((x0 - f.x0) / SDF_CELL)); i <= Math.min(nx - 1, Math.ceil((x1 - f.x0) / SDF_CELL)); i++) fn(j * nx + i, f.x0 + (i + 0.5) * SDF_CELL, f.z0 + (j + 0.5) * SDF_CELL); };
   for (const r of a.runways) { const t = r.hdg * DEG, s = (Math.sin(t) * r.len) / 2, c = (-Math.cos(t) * r.len) / 2; strip(D, r.x * 1000 - s, r.z * 1000 - c, r.x * 1000 + s, r.z * 1000 + c, r.wid / 2 + 8, 62, false); }
@@ -39,6 +39,15 @@ const smax = (a: number, b: number, k: number) => { const h = Math.max(k - Math.
 function polySd(p: number[][], x: number, z: number) { let d = 1e18, w = false; for (let i = 0, n = p.length; i < n; i++) { const a = p[i], b = p[(i + 1) % n], ex = b[0] - a[0], ez = b[1] - a[1], px = x - a[0], pz = z - a[1], t = Math.max(0, Math.min(1, (px * ex + pz * ez) / (ex * ex + ez * ez))), qx = px - ex * t, qz = pz - ez * t; d = Math.min(d, qx * qx + qz * qz); if ((a[1] > z) !== (b[1] > z) && x < (ex * (z - a[1])) / ez + a[0]) w = !w; } return w ? Math.sqrt(d) : -Math.sqrt(d); }
 
 let digits: THREE.DataTexture | null = null;
+/**
+ * Cracks in some of the slabs: one slightly crooked line from joint to joint, or a broken corner. A part of them is filled with bitumen.
+ * q counts slabs of the given size in metres, f is the width of a pixel along both axes, bend a noise value.
+ */
+const cracks = (q: N, size: [number, number], f: N, bend: N, share: number, filled: number): N => {
+  const h = hash21(floor(q).add(23)).toVar(), k = fract(h.mul(61.73)).mul(4).toVar(), i = floor(k).toVar(), corner = fract(i.div(2)).mul(2), off = fract(h.mul(391.7)).sub(0.5).toVar(), w = mix(float(0.016), float(0.085), step(fract(h.mul(913.1)), filled)).toVar();
+  const th = i.mul(Math.PI / 4).add(fract(k).sub(0.5).mul(0.45)).toVar(), n = vec2(cos(th), sin(th)).toVar(), d = dot(fract(q).sub(0.5).mul(vec2(...size)), n).sub(mix(off.mul(0.55), sign(off).mul(0.46), corner).mul(Math.min(...size))).add(bend.sub(0.5).mul(0.9));
+  return bandAA(d, w.mul(-0.5), w.mul(0.5), dot(abs(n), f)).mul(step(h, share));
+};
 const FT = 0.3048;
 /** Everything paved on one airfield: runways with complete markings and wear, taxiways and aprons. One draw. */
 export class AirfieldSurface {
@@ -69,8 +78,7 @@ export class AirfieldSurface {
       if (conc) {
         const jl = stripe(b.div(7.62).add(0.5), float(0.006), fb.div(7.62)), jt = stripe(a.div(6.1), float(0.006), fa.div(6.1)); surf.mulAssign(max(jl, jt).mul(-0.55).add(1)); surf.mulAssign(hash21(vec2(floor(a.div(6.1)), floor(b.div(7.62).add(0.5)))).sub(0.5).mul(0.19).add(1));
       } else surf.mulAssign(stripe(b.div(7.6).add(0.5), float(0.008), fb.div(7.6)).mul(-0.35).add(1).mul(hash21(vec2(floor(b.div(7.6).add(0.5)), floor(a.div(700)))).sub(0.5).mul(0.14).add(1)));
-      // sealed cracks wander across the lanes
-      const crack = smoothstep(0.007, 0.0015, abs(texture(noise, vec2(a, b).mul(1 / 83)).g.sub(0.5))).mul(smoothstep(0.50, 0.66, g1.g)).mul(smoothstep(0.6, 0.05, fb)); surf.mulAssign(crack.mul(-0.42).add(1));
+      surf.mulAssign(cracks(conc ? vec2(b.div(7.62).add(0.5), a.div(6.1)) : vec2(b.div(7.6).add(0.5), a.div(17)), conc ? [7.62, 6.1] : [7.6, 17], vec2(fb, fa), g2.r, conc ? 0.09 : 0.30, conc ? 0.4 : 0.8).mul(-0.55).add(1));
       // --- paint
       const box = (x0: number, x1: number, s0: number, s1: number) => bandAA(X, float(x0), float(x1), fb).mul(bandAA(s, float(s0), float(s1), fa)), n = r.wid > 50 ? 16 : 12, sw = 5.75 * FT, half = (n / 2) * 2 * sw;
       const keys = stripe(X.div(2 * sw).sub(0.0), float(0.5), fb.div(2 * sw)).mul(bandAA(s, float(6.1), float(6.1 + 45.7), fa)).mul(step(X, half + 0.5)).toVar();
@@ -108,7 +116,7 @@ export class AirfieldSurface {
       const cz = this.field.runways[0].hdg * DEG, R = vec2(W.x.mul(Math.sin(cz)).sub(W.y.mul(Math.cos(cz))), W.x.mul(Math.cos(cz)).add(W.y.mul(Math.sin(cz)))).toVar(), cell = floor(R.div(6.1)).toVar(), h = hash21(cell).toVar();
       const j = max(stripe(R.x.div(6.1), float(0.0075), px.div(6.1)), stripe(R.y.div(6.1), float(0.0075), px.div(6.1))), slab = vec3(0.300, 0.288, 0.262).mul(h.sub(0.5).mul(0.17).add(1).add(step(0.982, h).mul(0.12)).sub(step(h, 0.014).mul(0.13))).mul(g1.r.sub(0.5).mul(0.16).add(g2.g.sub(0.5).mul(0.14)).add(1)).mul(j.mul(-0.62).add(1)).toVar();
       slab.mulAssign(smoothstep(0.56, 0.86, texture(noise, W.mul(1 / 27)).g).mul(smoothstep(0.52, 0.78, g1.g)).mul(-0.24).add(1));
-      const cr = smoothstep(0.006, 0.0015, abs(texture(noise, W.mul(1 / 71)).r.sub(0.5))).mul(step(0.72, h)).mul(smoothstep(0.5, 0.04, px)); slab.mulAssign(cr.mul(-0.32).add(1));
+      slab.mulAssign(cracks(R.div(6.1), [6.1, 6.1], vec2(px), g2.r, 0.075, 0.4).mul(-0.5).add(1));
       // grain that shows when standing on it
       const near = texture(noise, W.mul(1 / 0.87)), grain = texture(noise, W.mul(1 / 0.19)); slab.mulAssign(near.r.sub(0.5).mul(0.30).add(grain.g.sub(0.5).mul(0.24)).add(1));
       if (this.field.id === 'halcyon') {

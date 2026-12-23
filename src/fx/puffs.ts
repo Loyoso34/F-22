@@ -8,7 +8,7 @@ import { makeCurve } from '../render/space';
 
 const MAX = 420, STRIDE = 16;
 export type PuffKind = 'smoke' | 'dust' | 'spray' | 'fire' | 'soot';
-const LOOK: Record<PuffKind, { c: [number, number, number]; fire: number }> = { smoke: { c: [0.70, 0.71, 0.73], fire: 0 }, dust: { c: [0.52, 0.41, 0.29], fire: 0 }, spray: { c: [0.88, 0.91, 0.93], fire: 0 }, fire: { c: [0.10, 0.09, 0.08], fire: 1 }, soot: { c: [0.055, 0.052, 0.050], fire: 0 } };
+const LOOK: Record<PuffKind, number> = { smoke: 0, fire: 1, dust: 2, spray: 3, soot: 4 };
 export interface Puff { p: V3; v: V3; life: number; r0: number; r1: number; a: number; kind: PuffKind; /** height of the surface below, fades the puff into it */ floor: number; /** drag 1/s */ drag?: number; rise?: number; }
 /** Soft lit billows: tyre smoke, dust, spray, fire. Motion is a closed formula of age, so the CPU only writes births. */
 export class Puffs {
@@ -19,8 +19,8 @@ export class Puffs {
   }
   private rnd() { return ((this.seed = (this.seed * 16807) % 2147483647) & 0xffff) / 65536; }
   add(f: Puff) {
-    const D = this.buf.array as Float32Array, o = (this.i++ % MAX) * STRIDE, L = LOOK[f.kind]; if (this.t > this.until) { this.ref[0] = f.p[0]; this.ref[2] = f.p[2]; }
-    D.set([f.p[0] - this.ref[0], f.p[1], f.p[2] - this.ref[2], this.t, f.v[0], f.v[1], f.v[2], f.life, f.r0, f.r1, f.a, this.rnd() + (L.fire ? 2 : 0) + (f.kind === 'dust' ? 4 : f.kind === 'spray' ? 6 : f.kind === 'soot' ? 8 : 0), f.floor, f.drag ?? 1.6, f.rise ?? 0, 0], o); this.until = Math.max(this.until, this.t + f.life); this.buf.needsUpdate = true;
+    const D = this.buf.array as Float32Array, o = (this.i++ % MAX) * STRIDE; if (this.t > this.until) { this.ref[0] = f.p[0]; this.ref[2] = f.p[2]; }
+    D.set([f.p[0] - this.ref[0], f.p[1], f.p[2] - this.ref[2], this.t, f.v[0], f.v[1], f.v[2], f.life, f.r0, f.r1, f.a, this.rnd() + LOOK[f.kind] * 2, f.floor, f.drag ?? 1.6, f.rise ?? 0, 0], o); this.until = Math.max(this.until, this.t + f.life); this.buf.needsUpdate = true;
   }
   reset() { (this.buf.array as Float32Array).fill(0); this.buf.needsUpdate = true; this.until = 0; this.mesh.visible = false; }
   update(wind: V3, dt: number) { this.t += dt; this.now.value = this.t; const o = this.e.origin; (this.shift.value as THREE.Vector2).set(this.ref[0] - o[0], this.ref[2] - o[2]); (this.wind.value as THREE.Vector3).set(wind[0], wind[1], wind[2]); this.mesh.visible = this.t < this.until; void this.geo; }
@@ -36,9 +36,10 @@ export class Puffs {
       const q = vQ.xy, sd = vQ.z, k = vQ.w, d = vP.sub(F.camPos).toVar(), dist = length(d).toVar(), V = d.div(dist).toVar(), r2 = dot(q, q).toVar(), n = texture(noise, q.mul(0.13).add(vec2(sd.mul(7.1), sd.mul(3.7).add(k.mul(0.06))))).rg.toVar(), n2 = texture(noise, q.mul(0.37).add(vec2(sd.mul(2.3).sub(k.mul(0.1)), sd))).g;
       const body = smoothstep(1, 0.72, r2.sqrt()).mul(smoothstep(1, 0.1, r2.sqrt().add(n.x.sub(0.5).mul(1.1)).add(n2.sub(0.5).mul(0.35)))), soft = smoothstep(0, 0.4, vP.y.sub(vK.z).div(max(vK.w, 0.1)).add(0.05)), near = smoothstep(0.4, 2.5, dist), fade = pow(saturate(k.oneMinus()), 1.3).mul(smoothstep(0, 0.04, k)), al = saturate(body.mul(soft).mul(near).mul(fade).mul(vK.x)).toVar();
       const R = cameraWorldMatrix, z = max(float(1).sub(r2), 0).sqrt(), nn = normalize(R.element(0).xyz.mul(q.x).add(R.element(1).xyz.mul(q.y)).add(R.element(2).xyz.mul(z.add(0.25)))), is = (i: number) => step(vK.y.sub(i).abs(), 0.5);
-      const alb = vec3(0.70, 0.71, 0.73).mul(is(0)).add(vec3(0.10, 0.09, 0.08).mul(is(1))).add(vec3(0.52, 0.41, 0.29).mul(is(2))).add(vec3(0.88, 0.91, 0.93).mul(is(3))).add(vec3(0.055, 0.052, 0.050).mul(is(4)));
+      const alb = vec3(0.70, 0.71, 0.73).mul(is(0)).add(vec3(0.060, 0.054, 0.048).mul(is(1))).add(vec3(0.52, 0.41, 0.29).mul(is(2))).add(vec3(0.88, 0.91, 0.93).mul(is(3))).add(mix(vec3(0.066, 0.060, 0.056), vec3(0.150, 0.144, 0.138), k).mul(is(4)));        // thinning smoke turns from black to grey
       const sh = light.occlusion(vP), c = dot(V, light.dir), E = light.lightAt(vP.y).mul(sh), wrap = saturate(dot(nn, light.dir).mul(0.55).add(0.45)), fwd = pow(saturate(c), 6).mul(0.6);
-      const col = alb.mul(E.mul(wrap.add(fwd)).div(Math.PI).add(light.skyDiffuse(nn)).add(light.local(vP, nn))).toVar(), heat = is(1).mul(smoothstep(0.75, 0.0, k.add(n.y.mul(0.5)))).toVar(); col.addAssign(mix(vec3(1, 0.24, 0.04), vec3(1, 0.62, 0.25), heat).mul(heat.mul(heat)).mul(min(F.pre.mul(9), float(1.1).div(vE))));
+      const col = alb.mul(E.mul(wrap.add(fwd)).div(Math.PI).add(light.skyDiffuse(nn)).add(light.local(vP, nn))).toVar(), young = is(1).mul(smoothstep(0.78, 0.0, k.add(n.y.mul(0.5)))).toVar(), heat = young.mul(smoothstep(0.34, 0.62, n2.mul(0.62).add(n.x.mul(0.38)).add(young.mul(0.20)))).toVar();        // tongues of flame between lanes of soot
+      col.addAssign(mix(vec3(1, 0.19, 0.022), vec3(1, 0.58, 0.17), heat).mul(heat.mul(heat)).mul(min(F.pre.mul(28), float(3.4).div(vE))));
       return vec4(atm.aerial(col, dist, screenUV).mul(al), al);
     })();
     const m = rawMaterial('puffs', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;

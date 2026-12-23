@@ -1,4 +1,4 @@
-import { clamp, sat, slew } from '../core/math';
+import { clamp, sat, slew, hyp } from '../core/math';
 import { GEAR } from './config';
 
 /** Ground surface classes shared by the simulation, audio and effects. */
@@ -76,14 +76,14 @@ export class Wheel {
     const dw = (dt * Tb) / (I * (1 + a * r));
     w = Math.abs(w) <= dw ? 0 : w - Math.sign(w) * dw;
     Fx = (C * (w * r - vx)) / vref;
-    let Fy = (-9.5 * N * vy) / Math.max(3.0, Math.hypot(vx, vy));
+    let Fy = (-9.5 * N * vy) / Math.max(3.0, hyp(vx, vy));
     if (hold) {                                                // static friction: springs to an anchor point
       this.ax = clamp(this.ax + vx * dt, -0.03, 0.03); this.ay = clamp(this.ay + vy * dt, -0.03, 0.03);
       Fx = -this.ax * N * 28 - vx * N * 2.2; Fy = -this.ay * N * 28 - vy * N * 2.2; w = 0;
     } else { this.ax = 0; this.ay = 0; }
-    const F = Math.hypot(Fx, Fy);
+    const F = hyp(Fx, Fy);
     if (F > muN) {
-      const slide = Math.hypot(w * r - vx, vy);
+      const slide = hyp(w * r - vx, vy);
       const m = muN * (0.80 + 0.20 * Math.exp(-slide / 9));    // sliding friction falls below the peak
       Fx *= m / F; Fy *= m / F;
       if (!hold) {
@@ -95,7 +95,7 @@ export class Wheel {
     }
     Fx -= roll * N * clamp(vx / 0.6, -1, 1);
     this.omega = w;
-    this.slip = Math.hypot(w * r - vx, vy * sat(Math.abs(vy) / 1.5));
+    this.slip = hyp(w * r - vx, vy * sat(Math.abs(vy) / 1.5));
     this.heat += Math.abs(Tb * w) * dt;
     this.fx = Fx; this.fy = Fy;
   }

@@ -1,3 +1,4 @@
+import { hyp } from '../core/math';
 /** Runway designation characters after the FAA pattern: 6.1 x 18.3 m, 1.5 m strokes. Rasterised once into a distance field. */
 type P = [number, number];
 const L = 0, R = 20, M = 10;                       // feet, y up from the base
@@ -19,7 +20,7 @@ export function makeDigits(): Uint8Array {
   const n = GLYPHS.length, o = new Uint8Array(GW * n * GH);
   for (let g = 0; g < n; g++) for (let y = 0; y < GH; y++) for (let x = 0; x < GW; x++) {
     const px = x + 0.5 - GPAD, py = GH - (y + 0.5) - 10; let d = 1e9;
-    for (const line of S[GLYPHS[g]]) for (let i = 1; i < line.length; i++) { const [ax, ay] = line[i - 1], [bx, by] = line[i], ex = bx - ax, ey = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / (ex * ex + ey * ey))); d = Math.min(d, Math.hypot(px - ax - ex * t, py - ay - ey * t)); }
+    for (const line of S[GLYPHS[g]]) for (let i = 1; i < line.length; i++) { const [ax, ay] = line[i - 1], [bx, by] = line[i], ex = bx - ax, ey = by - ay, t = Math.max(0, Math.min(1, ((px - ax) * ex + (py - ay) * ey) / (ex * ex + ey * ey))); d = Math.min(d, hyp(px - ax - ex * t, py - ay - ey * t)); }
     o[y * GW * n + g * GW + x] = Math.max(0, Math.min(255, 127.5 + (2.5 - d) * 16));
   }
   return o;

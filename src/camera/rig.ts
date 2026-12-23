@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { DEG, clamp, damp, lerp, sat, smooth } from '../core/math';
+import { DEG, clamp, damp, lerp, sat, smooth, hyp, hyp3 } from '../core/math';
 import type { V3 } from '../core/math';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
@@ -24,6 +24,7 @@ export class CameraRig {
   readonly eye = new THREE.Vector3(0, 1.185, -6.35);
   /** pilot's field of view, look angles and orbit distance; set by touch */
   cockpitFov = 54; lookYaw = 0; lookPitch = 0; orbitYaw = 0; orbitPitch = 0; zoom = 1; looking = false; recentre = true; shake = 1;
+  /** sudden shock that dies away, 0..1 */ jolt = 0; private wreck = 0;
   private yv = 0; private pv = 0;
   private readonly head = new THREE.Vector3(); private readonly headV = new THREE.Vector3();
   private readonly frame = new THREE.Quaternion(); private readonly off = new THREE.Vector3(0, 3, 20); private readonly offV = new THREE.Vector3(); private primed = false; private t = 0;
@@ -50,6 +51,7 @@ export class CameraRig {
     const rough = this.shake * (sat(g('buffet')) * 0.9 + ab * 0.16 + sat((g('qbar') - 30000) / 90000) * 0.22 + (g('wow') ? sat(g('gs') / 90) * 0.28 : 0));
     if (!this.looking && this.recentre && this.mode !== 'orbit') { this.lookYaw = damp(this.lookYaw, 0, 5, dt); this.lookPitch = damp(this.lookPitch, 0, 5, dt); this.orbitYaw = damp(this.orbitYaw, 0, 2.2, dt); this.orbitPitch = damp(this.orbitPitch, 0, 2.2, dt); }
     if (this.mode === 'orbit' && !this.looking) { this.orbitYaw += this.yv; this.orbitPitch = clamp(this.orbitPitch + this.pv, -1.25, 1.35); const k = Math.exp(-dt * 3.2); this.yv *= k; this.pv *= k; }
+    this.jolt *= Math.exp(-dt * 1.9); this.wreck = g('crashed') > 1.5 ? this.wreck + dt : 0; const back = 1 - Math.exp(-this.wreck / 2.2);          // the view draws back from an impact
     let fov = 50; const out = _v;
     if (this.mode === 'cockpit') {
       // the head is a damped mass: it sinks under load, leans back under thrust and sways with sideslip
@@ -61,7 +63,7 @@ export class CameraRig {
       const w = this.mode === 'wing'; out.set(w ? 6.1 : 0, w ? 0.62 : 3.35, w ? 3.6 : 10.8); out.x += wobble(this.t, 4) * rough * 0.004; out.y += wobble(this.t, 5) * rough * 0.006; const look = w ? _w.set(-0.6 + 6.1, 0.15, -14).sub(out).add(_u.set(-5.2, 0, 0)) : _w.set(0, 0.6, -14).sub(out);
       _m.lookAt(_u.set(0, 0, 0), look, _e2.set(0, 1, 0)); this.q.setFromRotationMatrix(_m).multiply(_q.setFromEuler(_e.set(this.lookPitch, -this.lookYaw, 0, 'YXZ'))); this.q.premultiply(ac); out.applyQuaternion(ac); this.rel.copy(out); fov = clamp((w ? 62 : 66) * Math.sqrt(this.zoom), 30, 85);
     } else if (this.mode === 'runway' || this.mode === 'flyby') {
-      this.fixedAge += dt; const dx = this.fixed[0] - px, dy = this.fixed[1] - py, dz = this.fixed[2] - pz, d = Math.hypot(dx, dy, dz);
+      this.fixedAge += dt; const dx = this.fixed[0] - px, dy = this.fixed[1] - py, dz = this.fixed[2] - pz, d = hyp3(dx, dy, dz);
       if (this.mode === 'runway') { if (this.fixedAge > 1e6 || (d > 26000 && this.fixedAge > 4)) { this.world.observer(px, pz, this.fixed); this.fixedAge = 0; } }
       else { const closing = (dx * g('vx') + dy * g('vy') + dz * g('vz')) / Math.max(1, d), lim = Math.max(140, V * 3.4); if (this.fixedAge > 1e6 || (closing < 0 && d > lim) || d > V * 9 + 900) this.placeFlyby(v); }
       this.fixed[1] = Math.max(this.fixed[1], this.world.ground(this.fixed[0], this.fixed[2]) + 1.7); this.rel.set(this.fixed[0] - px, this.fixed[1] - py, this.fixed[2] - pz);
@@ -74,7 +76,7 @@ export class CameraRig {
       const f = _w.set(0, 0, -1).applyQuaternion(ac), steep = smooth(0.80, 0.97, Math.abs(f.y)), up = _u.set(0, 1, 0).applyQuaternion(ac).lerp(_e2.set(0, 1, 0), (1 - roll) * (1 - steep) * (up0(ac) > 0 || roll < 0.2 ? 1 : 0.35)); if (up.lengthSq() < 0.02) up.set(0, 1, 0).applyQuaternion(ac); const dir = _e3.set(f.x, f.y * pitchK, f.z).normalize();
       if (this.mode === 'orbit') { dir.set(f.x, 0, f.z); if (dir.lengthSq() < 0.05) dir.set(-_e2.set(0, 1, 0).applyQuaternion(ac).x, 0, -_e2.z); dir.normalize(); up.set(0, 1, 0); }
       _m.lookAt(_o, dir, up); const tq = _q.setFromRotationMatrix(_m), rate = this.mode === 'close' ? 6.5 : this.mode === 'far' ? 2.6 : this.mode === 'orbit' ? 1.6 : 4.2; if (!this.primed) this.frame.copy(tq); else this.frame.slerp(tq, 1 - Math.exp(-rate * dt));
-      const dist = Math.hypot(by, bz) * this.zoom, el = Math.atan2(by, bz) + this.orbitPitch, ce = Math.cos(el); const tgt = _e3.set(Math.sin(this.orbitYaw) * ce * dist, Math.sin(el) * dist, Math.cos(this.orbitYaw) * ce * dist);
+      const dist = hyp(by, bz) * this.zoom * (1 + back * (28 / bz)), el = Math.atan2(by, bz) + this.orbitPitch + back * 0.10, ce = Math.cos(el); const tgt = _e3.set(Math.sin(this.orbitYaw) * ce * dist, Math.sin(el) * dist, Math.cos(this.orbitYaw) * ce * dist);
       // thrust pulls the aircraft away from the camera, drag lets it catch up, load presses it down
       if (this.mode !== 'orbit') { tgt.z += clamp(g('nx') - Math.sin(Math.asin(clamp(f.y, -1, 1))) * 0, -1.2, 1.2) * 2.4; tgt.y -= clamp((g('nz') - 1) * 0.11, -0.5, 0.9) * (this.mode === 'close' ? 0.6 : 1); }
       const o = this.off, ov = this.offV; if (!this.primed) { o.copy(tgt); ov.set(0, 0, 0); this.primed = true; } const kS = 26, kD = 10.4; for (const a of ['x', 'y', 'z'] as const) { ov[a] += ((tgt[a] - o[a]) * kS - ov[a] * kD) * dt; o[a] += ov[a] * dt; }
@@ -83,6 +85,7 @@ export class CameraRig {
       const aim = _e3.set(0, this.mode === 'far' ? 1.2 : 0.9, this.mode === 'orbit' ? 0 : -6 * Math.cos(this.orbitYaw)).applyQuaternion(this.frame); aim.sub(out); _m.lookAt(_o, aim, _e2.set(0, 1, 0).applyQuaternion(this.frame)); this.q.setFromRotationMatrix(_m); fov = base + sat(V / 700) * 7;
     }
     if (this.blend < 1) { this.blend = Math.min(1, this.blend + dt / 0.9); const k = smooth(0, 1, this.blend); _e3.copy(this.from).lerp(this.rel, k); this.rel.copy(_e3); this.q.slerp(this.fromQ, 1 - k); fov = lerp(this.fromFov, fov, k); }
+    if (this.jolt > 0.004) { const k = this.jolt * this.shake * 0.016; this.q.multiply(_q.setFromEuler(_e.set(wobble(this.t, 10) * k, wobble(this.t, 11) * k * 0.7, wobble(this.t, 12) * k * 0.8))); }
     this.fov = fov; this.pos[0] = px + this.rel.x; this.pos[1] = py + this.rel.y; this.pos[2] = pz + this.rel.z;
   }
   /** Keep the line of sight clear of ground and buildings by shortening the arm. */
@@ -90,7 +93,7 @@ export class CameraRig {
     let k = 1; for (let i = 3; i <= 8; i++) { const s = i / 8; if (this.world.blocked(px + o.x * s, py + o.y * s, pz + o.z * s)) { k = (i - 1) / 8; break; } } if (k < 1) o.multiplyScalar(Math.max(0.36, k)); const h = this.world.ground(px + o.x, pz + o.z) + 1.1; if (py + o.y < h) o.y = h - py;
   }
   private placeFlyby(v: Snapshot) {
-    const g = (c: keyof typeof CH) => v[CH[c]], V = Math.max(30, g('tas')), s = Math.max(60, V * 2.6), vx = g('vx'), vy = g('vy'), vz = g('vz'), sp = Math.max(1, Math.hypot(vx, vy, vz)), hl = Math.hypot(vx, vz) || 1; this.side = -this.side; const w = 16 + V * 0.09, rx = -vz / hl, rz = vx / hl;
+    const g = (c: keyof typeof CH) => v[CH[c]], V = Math.max(30, g('tas')), s = Math.max(60, V * 2.6), vx = g('vx'), vy = g('vy'), vz = g('vz'), sp = Math.max(1, hyp3(vx, vy, vz)), hl = hyp(vx, vz) || 1; this.side = -this.side; const w = 16 + V * 0.09, rx = -vz / hl, rz = vx / hl;
     this.fixed[0] = g('x') + (vx / sp) * s + rx * w * this.side; this.fixed[1] = g('y') + (vy / sp) * s - 6 - V * 0.012; this.fixed[2] = g('z') + (vz / sp) * s + rz * w * this.side; this.fixed[1] = Math.max(this.fixed[1], this.world.ground(this.fixed[0], this.fixed[2]) + 2.2); this.fixedAge = 0;
   }
 }

@@ -1,5 +1,6 @@
 /** Tree geometry in metres around the foot of the trunk. Leaves are cards from the leaf atlas, wood is solid. */
 import { Rng } from '../core/rng';
+import { hyp3 } from '../core/math';
 
 export const SP = { COCONUT: 0, ROYAL: 1, OAK: 2, TALL: 3, CONIFER: 4, SHRUB: 5, SAGUARO: 6, MESQUITE: 7 } as const;
 export const SPECIES = 8;
@@ -13,7 +14,7 @@ class G {
   q(a: number, b: number, c: number, d: number) { this.i.push(a, b, c, a, c, d); }
   done(): TreeGeo { return { pos: new Float32Array(this.p), nrm: new Float32Array(this.n), uv: new Float32Array(this.t), col: new Float32Array(this.c), idx: new Uint16Array(this.i) }; }
 }
-const norm = (a: number[]) => { const l = Math.hypot(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+const norm = (a: number[]) => { const l = hyp3(a[0], a[1], a[2]) || 1; return [a[0] / l, a[1] / l, a[2] / l]; }, cross = (a: number[], b: number[]) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 /** Solid tube along a path of [x, y, z, radius]. */
 function tube(g: G, path: number[][], sides: number, col: number[], ao0 = 0.7, ao1 = 1) { const rows: number[][] = []; path.forEach((q, k) => { const d = norm((path[Math.min(path.length - 1, k + 1)]).map((v, i) => v - path[Math.max(0, k - 1)][i]).slice(0, 3)), a = norm(cross(d, Math.abs(d[1]) > 0.9 ? [1, 0, 0] : [0, 1, 0])), b = cross(d, a), r: number[] = []; for (let s = 0; s <= sides; s++) { const t = (s / sides) * 6.2832, c = Math.cos(t), n = Math.sin(t), nn = [a[0] * c + b[0] * n, a[1] * c + b[1] * n, a[2] * c + b[2] * n]; r.push(g.v([q[0] + nn[0] * q[3], q[1] + nn[1] * q[3], q[2] + nn[2] * q[3]], nn, 2 + s / sides, q[1], col, ao0 + ((ao1 - ao0) * k) / (path.length - 1))); } rows.push(r); }); for (let k = 1; k < rows.length; k++) for (let s = 0; s < sides; s++) g.q(rows[k - 1][s], rows[k - 1][s + 1], rows[k][s + 1], rows[k][s]); }
 /** Leaf card: centre, half-width vector, half-height vector, soft shading normal, atlas cell. */

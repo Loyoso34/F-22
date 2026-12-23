@@ -5,7 +5,7 @@
  * edges stay as sharp as the geometry and no depth buffer has to be read back.
  */
 import * as THREE from 'three/webgpu';
-import { DEG, clamp, sat, smooth } from '../core/math';
+import { DEG, clamp, sat, smooth, hyp } from '../core/math';
 import type { V3 } from '../core/math';
 import type { RenderEngine } from '../render/engine';
 import { TOWN_COLOR, townLux } from '../render/atmosphere/towns';
@@ -227,7 +227,7 @@ export class Clouds {
   private cpu(mx: number, alt: number, mz: number): number {
     const n = this.now, t = (alt - n.base) / (n.top - n.base); if (t <= 0 || t >= 1 || n.cover <= 0.001) return 0;
     const M = MAP_N, u = (((mx / MAP_M) % 1) + 1) % 1 * M - 0.5, v = (((mz / MAP_M) % 1) + 1) % 1 * M - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, g = (x: number, y: number, c: number) => this.d.map[(((y + M) % M) * M + ((x + M) % M)) * 4 + c] / 255, bl = (c: number) => (g(i, j, c) * (1 - a) + g(i + 1, j, c) * a) * (1 - b) + (g(i, j + 1, c) * (1 - a) + g(i + 1, j + 1, c) * a) * b;
-    const s = bl(3) ** 2 * SPAN, P = bl(2), H = Math.min(Math.max(0, P - n.level) * s * RISE + LOW, ((n.top - n.base) * (0.5 + 0.5 * clamp(P * 1.5 - 0.35, 0, 1))) / (1 + GROW)), z = alt - n.base, D = (bl(0) + bl(1) / 255 - n.level) * s, y = z / H - WAIST, r = Math.hypot(1 - clamp(D / (0.8 * H), -1, 1), y > 0 ? y / (1 - WAIST) : (-y * TUCK) / WAIST); if (r > 1 + GROW) return 0;
+    const s = bl(3) ** 2 * SPAN, P = bl(2), H = Math.min(Math.max(0, P - n.level) * s * RISE + LOW, ((n.top - n.base) * (0.5 + 0.5 * clamp(P * 1.5 - 0.35, 0, 1))) / (1 + GROW)), z = alt - n.base, D = (bl(0) + bl(1) / 255 - n.level) * s, y = z / H - WAIST, r = hyp(1 - clamp(D / (0.8 * H), -1, 1), y > 0 ? y / (1 - WAIST) : (-y * TUCK) / WAIST); if (r > 1 + GROW) return 0;
     const X = mx / BASE_M, Y = (alt + this.rise) / BASE_M, Z = mz / BASE_M, big = smooth(350, 900, H), lump = (big > 0 ? (1 - this.vol(X, Y, Z)) * big * LUMP : 0) + (big < 1 ? (1 - this.vol(Y * FINER, Z * FINER, X * FINER)) * (1 - big) * SMALL : 0);
     const d = Math.min(((1 + GROW - r) * 0.85 - lump) * H, z * BASE) - 0.33 * Math.min(H * 0.3, BILLOW) * (0.28 + 0.72 * clamp(z / Math.min(H * 0.35, 240), 0, 1)); return clamp(d / EDGE, 0, 1) * (0.5 + 0.9 * t);
   }

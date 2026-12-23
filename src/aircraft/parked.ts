@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { DEG } from '../core/math';
+import { DEG, hyp3 } from '../core/math';
 import type { V3 } from '../core/math';
 import { LAYER } from '../render/shadows';
 import { GEAR } from '../sim/config';
@@ -37,7 +37,7 @@ export class ParkedFleet {
   private update(c: V3) {
     const e = this.w.e, scale = e.height / (2 * Math.tan((e.camera.fov * DEG) / 2));
     for (const j of this.jets) {
-      const px = scale / Math.max(5, Math.hypot(j.x - c[0], j.y - c[1], j.z - c[2])); let l = 0; while (l < 3 && px < STEPS[l] * (j.lod > l ? 1.12 : 1)) l++;
+      const px = scale / Math.max(5, hyp3(j.x - c[0], j.y - c[1], j.z - c[2])); let l = 0; while (l < 3 && px < STEPS[l] * (j.lod > l ? 1.12 : 1)) l++;
       if (l === j.lod) continue; j.lod = l; j.o.visible = l < 3; for (const set of [j.body, j.cast]) set.forEach((L, k) => { for (const q of L) q.visible = k === l; });
     }
   }

@@ -1,12 +1,13 @@
 /** Leaf atlas drawn at start-up: broadleaf spray, palm frond, conifer branch, fine shrub leaves. r shade, g warmth, b thinness, a coverage. */
 import { Rng } from '../core/rng';
+import { hyp } from '../core/math';
 
 export const LEAF_N = 1024; const C = 512;
 export function makeLeaves(): Uint8Array {
   const o = new Uint8Array(LEAF_N * LEAF_N * 4), r = new Rng(9107), put = (cx: number, cy: number, x: number, y: number, s: number, w: number, t: number, a = 1) => { if (x < 1 || y < 1 || x >= C - 1 || y >= C - 1) return; const k = ((cy * C + (y | 0)) * LEAF_N + cx * C + (x | 0)) * 4, u = (v: number) => Math.max(0, Math.min(255, v * 255)); o[k] = u(s); o[k + 1] = u(w); o[k + 2] = u(t); o[k + 3] = Math.max(o[k + 3], u(a)); };
   /** pointed leaf from (x, y) in direction a */
   const leaf = (cx: number, cy: number, x: number, y: number, a: number, L: number, B: number, s: number, w: number) => { const c = Math.cos(a), n = Math.sin(a), R = L + 2; for (let j = -R; j <= R; j++) for (let i = -R; i <= R; i++) { const u = (i * c + j * n) / L, v = (-i * n + j * c) / B; if (u < 0 || u > 1) continue; const h = Math.sin(Math.PI * Math.pow(u, 0.8)); if (Math.abs(v) > h) continue; put(cx, cy, x + i, y + j, s * (Math.abs(v) < 0.10 ? 1.18 : v > 0 ? 1.0 : 0.86), w, 0.55 + 0.45 * Math.abs(v)); } };
-  const twig = (cx: number, cy: number, x0: number, y0: number, x1: number, y1: number, w: number) => { const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0)); for (let i = 0; i <= n; i++) for (let k = -w; k <= w; k++) put(cx, cy, x0 + ((x1 - x0) * i) / n + k * 0.7, y0 + ((y1 - y0) * i) / n, 0.35, 0.9, 0); };
+  const twig = (cx: number, cy: number, x0: number, y0: number, x1: number, y1: number, w: number) => { const n = Math.ceil(hyp(x1 - x0, y1 - y0)); for (let i = 0; i <= n; i++) for (let k = -w; k <= w; k++) put(cx, cy, x0 + ((x1 - x0) * i) / n + k * 0.7, y0 + ((y1 - y0) * i) / n, 0.35, 0.9, 0); };
   // broadleaf spray: twigs radiating from the middle, small leaves getting brighter towards the front
   for (let i = 0; i < 11; i++) { const a = (i / 11) * 6.283 + r.next() * 0.4, l = 130 + 90 * r.next(); twig(0, 0, 256, 256, 256 + Math.cos(a) * l, 256 + Math.sin(a) * l, 2); }
   for (let i = 0; i < 620; i++) { const a = r.next() * 6.283, w = 0.80 + 0.20 * Math.sin(a * 3 + 1) * Math.sin(a * 5 + 2.2), d = Math.sqrt(r.next()) * 222 * w, f = i / 620; leaf(0, 0, 256 + Math.cos(a) * d, 256 + Math.sin(a) * d, a + (r.next() - 0.5) * 2.4, 20 + 11 * r.next(), 6.5 + 4 * r.next(), 0.24 + 0.58 * f + 0.14 * r.next(), r.next()); }

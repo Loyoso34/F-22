@@ -1,4 +1,5 @@
 import { MAT, MeshBuf } from './mesh';
+import { hyp, hyp3 } from '../core/math';
 
 /** Reusable man-made objects, described in local metres (x right, z down the map, y up). */
 type P2 = number[];
@@ -8,14 +9,14 @@ export const ellipse = (cx: number, cz: number, a: number, b: number, n = 24): P
 
 /** Upstand around a flat roof, given its outline in map order: outer face, inner face and coping. */
 export function parapet(b: MeshBuf, pts: P2[], y0: number, y1: number, t = 0.3, foot = y0) {
-  const n = pts.length, N = pts.map((p, i) => { const q = pts[(i + 1) % n], x = q[0] - p[0], z = q[1] - p[1], l = Math.hypot(x, z) || 1; return [z / l, -x / l]; });
+  const n = pts.length, N = pts.map((p, i) => { const q = pts[(i + 1) % n], x = q[0] - p[0], z = q[1] - p[1], l = hyp(x, z) || 1; return [z / l, -x / l]; });
   const I = pts.map((p, i) => { const a = N[(i + n - 1) % n], c = N[i], k = t / Math.max(0.35, 1 + a[0] * c[0] + a[1] * c[1]); return [p[0] - (a[0] + c[0]) * k, p[1] - (a[1] + c[1]) * k]; });
   b.prism(pts, y0, y1); b.prism([...I].reverse(), foot, y1); for (let i = 0; i < n; i++) { const j = (i + 1) % n; b.quad([pts[i][0], y1, pts[i][1]], [I[i][0], y1, I[i][1]], [I[j][0], y1, I[j][1]], [pts[j][0], y1, pts[j][1]]); }
 }
 /** Body of revolution along local -z (nose first): rows of [distance from nose, radius x, radius y, centre height]. */
 export function fuselage(b: MeshBuf, rows: number[][], z0: number, seg = 14) {
   const R: number[] = [];
-  rows.forEach((r, i) => { R.push(b.nv); const q = rows[Math.min(rows.length - 1, i + 1)], p = rows[Math.max(0, i - 1)], sl = (q[1] - p[1]) / Math.max(0.01, q[0] - p[0]); for (let k = 0; k <= seg; k++) { const t = (k / seg) * 2 * Math.PI, c = Math.sin(t), s = Math.cos(t), l = Math.hypot(1, sl); b.v(c * r[1], r[3] + s * r[2], z0 + r[0], c / l, s / l, -sl / l, (k / seg) * 2 * Math.PI * 2, r[0]); } });
+  rows.forEach((r, i) => { R.push(b.nv); const q = rows[Math.min(rows.length - 1, i + 1)], p = rows[Math.max(0, i - 1)], sl = (q[1] - p[1]) / Math.max(0.01, q[0] - p[0]); for (let k = 0; k <= seg; k++) { const t = (k / seg) * 2 * Math.PI, c = Math.sin(t), s = Math.cos(t), l = hyp(1, sl); b.v(c * r[1], r[3] + s * r[2], z0 + r[0], c / l, s / l, -sl / l, (k / seg) * 2 * Math.PI * 2, r[0]); } });
   for (let i = 1; i < rows.length; i++) for (let k = 0; k < seg; k++) { const a = R[i - 1] + k, c = R[i] + k; b.tri(a, c + 1, a + 1); b.tri(a, c, c + 1); }
 }
 /** Tapered wing panel from a root to a tip section: each [x, y, zLeading, chord, thickness]. */
@@ -43,7 +44,7 @@ export function airliner(b: MeshBuf, x: number, y: number, z: number, hdg: numbe
   for (const s of [-1, 1]) { const ex = s * wx * 0.345, ez = wz + 0.4 * k, ey = H - r * 0.62 - 1.15 * k; b.frame(x, y, z, hdg); b.use(MAT.GLOSS, livery, 9); shiftFuse(b, ex, ey, [[0, 0.98, 0.98, 0], [0.35, 1.12, 1.12, 0], [2.0, 1.16, 1.16, 0], [3.4, 0.92, 0.92, 0], [4.6, 0.5, 0.5, 0]].map((q) => q.map((v, i) => (i === 3 ? v : v * k))), ez, lod ? 6 : 12); b.use(MAT.GLOSS, 30, 2); const disc = b.nv; b.v(ex, ey, ez + 0.25, 0, 0, -1, 0, 0); for (let i = 0; i <= 10; i++) { const t = (i / 10) * 2 * Math.PI; b.v(ex + Math.cos(t) * 0.97 * k, ey + Math.sin(t) * 0.97 * k, ez + 0.25, 0, 0, -1, 0, 0); } for (let i = 0; i < 10; i++) b.tri(disc, disc + 2 + i, disc + 1 + i); b.use(MAT.GLOSS, 31, 1); b.box(ex, ez + 2.4 * k, 0.3, 3.0 * k, ey + 0.9 * k, H - r * 0.3); }
   for (const [gx, gz] of [[0, z0 + 5.1], [-3.8 * Math.sqrt(k), wz + 6.6 * k], [3.8 * Math.sqrt(k), wz + 6.6 * k]]) { b.use(MAT.STEEL, 31, 1); b.box(gx, gz, 0.22, 0.22, 0.5, H - r * 0.6, false); b.use(MAT.STEEL, 7, 1); for (const o of [-0.42, 0.42]) wheel(b, gx + o, 0.55, gz, 0.55, 0.32); }
 }
-function shiftFuse(b: MeshBuf, x: number, y: number, rows: number[][], z0: number, seg: number) { const R: number[] = []; rows.forEach((r, i) => { R.push(b.nv); const q = rows[Math.min(rows.length - 1, i + 1)], p = rows[Math.max(0, i - 1)], sl = (q[1] - p[1]) / Math.max(0.01, q[0] - p[0]), l = Math.hypot(1, sl); for (let k = 0; k <= seg; k++) { const t = (k / seg) * 2 * Math.PI, c = Math.sin(t), s = Math.cos(t); b.v(x + c * r[1], y + s * r[2], z0 + r[0], c / l, s / l, -sl / l, k, r[0]); } }); for (let i = 1; i < rows.length; i++) for (let k = 0; k < seg; k++) { const a = R[i - 1] + k, c = R[i] + k; b.tri(a, c + 1, a + 1); b.tri(a, c, c + 1); } }
+function shiftFuse(b: MeshBuf, x: number, y: number, rows: number[][], z0: number, seg: number) { const R: number[] = []; rows.forEach((r, i) => { R.push(b.nv); const q = rows[Math.min(rows.length - 1, i + 1)], p = rows[Math.max(0, i - 1)], sl = (q[1] - p[1]) / Math.max(0.01, q[0] - p[0]), l = hyp(1, sl); for (let k = 0; k <= seg; k++) { const t = (k / seg) * 2 * Math.PI, c = Math.sin(t), s = Math.cos(t); b.v(x + c * r[1], y + s * r[2], z0 + r[0], c / l, s / l, -sl / l, k, r[0]); } }); for (let i = 1; i < rows.length; i++) for (let k = 0; k < seg; k++) { const a = R[i - 1] + k, c = R[i] + k; b.tri(a, c + 1, a + 1); b.tri(a, c, c + 1); } }
 /** Wheel with its axle along local x. */
 export function wheel(b: MeshBuf, x: number, y: number, z: number, r: number, w: number, seg = 10) {
   for (let i = 0; i < seg; i++) { const a = (i / seg) * 2 * Math.PI, c = ((i + 1) / seg) * 2 * Math.PI, A = [Math.cos(a) * r, Math.sin(a) * r], B = [Math.cos(c) * r, Math.sin(c) * r]; b.quad([x - w / 2, y + A[1], z + A[0]], [x + w / 2, y + A[1], z + A[0]], [x + w / 2, y + B[1], z + B[0]], [x - w / 2, y + B[1], z + B[0]]); }
@@ -102,7 +103,7 @@ export function vehicle(b: MeshBuf, k: Vehicle, x: number, y: number, z: number,
 }
 /** Steel lattice between two points: four legs with diagonal bracing. */
 export function lattice(b: MeshBuf, a: number[], c: number[], w0: number, w1: number, bays: number, t = 0.18) {
-  const L = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], horiz = Math.abs(L[1]) < Math.hypot(L[0], L[2]), ux = horiz ? [0, 1, 0] : [1, 0, 0], l = Math.hypot(L[0], L[1], L[2]), d = L.map((v) => v / l), vx = [d[1] * ux[2] - d[2] * ux[1], d[2] * ux[0] - d[0] * ux[2], d[0] * ux[1] - d[1] * ux[0]];
+  const L = [c[0] - a[0], c[1] - a[1], c[2] - a[2]], horiz = Math.abs(L[1]) < hyp(L[0], L[2]), ux = horiz ? [0, 1, 0] : [1, 0, 0], l = hyp3(L[0], L[1], L[2]), d = L.map((v) => v / l), vx = [d[1] * ux[2] - d[2] * ux[1], d[2] * ux[0] - d[0] * ux[2], d[0] * ux[1] - d[1] * ux[0]];
   const P = (f: number, i: number, j: number) => { const w = (w0 + (w1 - w0) * f) / 2; return [0, 1, 2].map((k) => a[k] + L[k] * f + (ux[k] * i + vx[k] * j) * w); };
   for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) b.beam(P(0, i, j), P(1, i, j), t);
   for (let k = 0; k < bays; k++) { const f = k / bays, g = (k + 1) / bays, C = [[-1, -1], [1, -1], [1, 1], [-1, 1]]; for (let q = 0; q < 4; q++) { const p = C[(q + (k & 1)) % 4], r = C[(q + 1 + (k & 1)) % 4]; b.beam(P(f, p[0], p[1]), P(g, r[0], r[1]), t * 0.6); if (k) b.beam(P(f, C[q][0], C[q][1]), P(f, C[(q + 1) % 4][0], C[(q + 1) % 4][1]), t * 0.5); } }

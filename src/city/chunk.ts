@@ -1,4 +1,4 @@
-import { smooth } from '../core/math';
+import { smooth, hyp } from '../core/math';
 import { LC, LM, LightList } from '../render/lights';
 import { hash01, fbm2 } from '../world/noise';
 import type { WorldShape } from '../world/shape';
@@ -60,7 +60,7 @@ function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
   for (let row = 0; row < rows; row++) for (let i = 0; i < n; i++) {
     const s = seedOf(k, row * 16 + i), pc = k.p0 + (i + 0.5) * LW, qc = k.q0 + (row + 0.5) * D; place(k, pc, qc, W); const x = W[0], z = W[1], h = S.at(x, z); if (S.inland || h < 1.15) continue;
     if (water) { let ok = true; for (const [a, c] of [[-0.42, -0.4], [0.42, -0.4], [0.42, 0.4], [-0.42, 0.4]]) { place(k, pc + a * LW, qc + c * D, W); if (S.at(W[0], W[1]) < 0.95 || S.inland) ok = false; } if (!ok) continue; }
-    if (corridor(x, z) < Math.min(LW, D) * 0.5 + 6) continue; if (LANDMARKS.some((l) => Math.hypot(l.x - x, l.z - z) < l.r)) continue;
+    if (corridor(x, z) < Math.min(LW, D) * 0.5 + 6) continue; if (LANDMARKS.some((l) => hyp(l.x - x, l.z - z) < l.r)) continue;
     const a = angle(k, pc, qc) + (row ? Math.PI : 0);
     if (isHouses(k.k)) {
       place(k, row ? pc + LW / 2 : pc - LW / 2, row ? k.Q - k.q1 : k.q0, W); const hh = lotHash(k.seed, i, row); b.frame(W[0] - cx, h, W[1] - cz, a);
@@ -107,7 +107,7 @@ function lanes(q: Out, S: WorldShape, x0: number, z0: number, size: number, cx: 
       if (i % 2 === 0) { const s = w + 1.2; lampPost(q, a[0] + na[0] * s, a[1] + na[1] * s, S.at(a[0], a[1]), Math.atan2(-na[1], -na[0]), 5.5, 650, cx, cz); b.frame(0, 0, 0); } }
   }
 }
-const nor = (a: number[], c: number[]) => { const dx = c[0] - a[0], dz = c[1] - a[1], l = Math.hypot(dx, dz) || 1; return [-dz / l, dx / l]; };
+const nor = (a: number[], c: number[]) => { const dx = c[0] - a[0], dz = c[1] - a[1], l = hyp(dx, dz) || 1; return [-dz / l, dx / l]; };
 /** Upward-facing ribbon quad: left/right at the start, right/left at the end; u across, v along. */
 export function strip(b: MeshBuf, l0: number[], r0: number[], r1: number[], l1: number[], w: number, v0: number, v1: number) { const m = Math.floor(v0 / 1000) * 1000, k = b.v(l0[0], l0[1], l0[2], 0, 1, 0, 0, v0 - m); b.v(r0[0], r0[1], r0[2], 0, 1, 0, w, v0 - m); b.v(r1[0], r1[1], r1[2], 0, 1, 0, w, v1 - m); b.v(l1[0], l1[1], l1[2], 0, 1, 0, 0, v1 - m); b.tri(k, k + 1, k + 2); b.tri(k, k + 2, k + 3); const p = [l0, r0, r1].map((q) => q), ny = (p[1][2] - p[0][2]) * (p[2][0] - p[0][0]) - (p[1][0] - p[0][0]) * (p[2][2] - p[0][2]); if (ny < 0) { b.swap(6); } }
 
@@ -130,7 +130,7 @@ function streetLamps(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
 const QUIET: Record<number, number> = { [K.SUBURB]: 0.1, [K.VILLAGE]: 0.1, [K.RESORT]: 0.1, [K.DESERT]: 0.06, [K.FARM]: 0.03, [K.VERGE]: 0.05, [K.PARK]: 0.12, [K.GOLF]: 0.06, [K.INDUSTRIAL]: 0.22, [K.CAMPUS]: 0.15 };
 function traffic(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
   const { g, i, j } = k, f = k.flags, longU = g.cu > g.cv, au = isArt(i, g.au), av = isArt(j, g.av), runs = (alongU: boolean) => (alongU ? !longU || (j & 1) === 0 || av : longU || (i & 1) === 0 || au), busy = QUIET[k.k] ?? 0.42, wrap = (n: number) => ((n % CYCLE) + CYCLE) % CYCLE;
-  const P = (u: number, v: number) => { toWorld(g, u, v, W); const x = W[0], z = W[1], y = S.at(x, z); return y < 0.9 || S.inland ? null : [x - cx, y + 0.03, z - cz]; }, unit = (a: number[], b: number[]) => { const x = b[0] - a[0], z = b[2] - a[2], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+  const P = (u: number, v: number) => { toWorld(g, u, v, W); const x = W[0], z = W[1], y = S.at(x, z); return y < 0.9 || S.inland ? null : [x - cx, y + 0.03, z - cz]; }, unit = (a: number[], b: number[]) => { const x = b[0] - a[0], z = b[2] - a[2], l = hyp(x, z) || 1; return [x / l, z / l]; };
   for (const alongU of [true, false]) {
     if (!(f & (alongU ? 1 : 4)) || !runs(alongU)) continue; const art = alongU ? av : au, m = alongU === longU ? 4 : 2, L = (alongU ? g.cu : g.cv) / m, base = (alongU ? i : j) * m, dens = art ? 0.30 + busy : busy * 0.7, plat = alongU ? wrap(j * (longU ? 2 : 4)) : wrap(i * (longU ? 4 : 2) + 4), line = (alongU ? j : i) * 6 + (alongU ? 3 : 0) + g.id * 911;
     if (dens < 0.08) continue; for (let t = 0; t < m; t++) for (const o of art ? [1.78, 5.2] : [1.25]) for (const d of [1, -1]) {

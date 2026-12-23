@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { DEG, RAD, clamp, wrap360, wrapPi } from '../core/math';
+import { DEG, RAD, clamp, wrap360, wrapPi, hyp } from '../core/math';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
 import { LAYER } from '../render/shadows';
@@ -46,7 +46,7 @@ export class Hud {
       // energy caret: acceleration along the flight path, one degree per 0.1 g
       const acc = clamp((v[CH.nx] - Math.sin(f.pitch)) * 6, -3, 3); if (this.declutter < 2 && !wow) b.path([fx - 2.1, fy + acc + 0.28, fx - 1.65, fy + acc, fx - 2.1, fy + acc - 0.28], w); }
     // --- pitch ladder, drawn in the horizon's frame and centred on the flight path
-    const up = Math.hypot(f.ub[0], f.ub[1]), a = up > 0.02 ? Math.atan2(f.ub[0], f.ub[1]) : 0, th = f.pitch * RAD, ca = Math.cos(a), sa = Math.sin(a), lx = flying ? fx * ca - fy * sa : 0, low = dn || v[CH.airbrake] > 0.1;
+    const up = hyp(f.ub[0], f.ub[1]), a = up > 0.02 ? Math.atan2(f.ub[0], f.ub[1]) : 0, th = f.pitch * RAD, ca = Math.cos(a), sa = Math.sin(a), lx = flying ? fx * ca - fy * sa : 0, low = dn || v[CH.airbrake] > 0.1;
     b.frame(0, 0, -a, D);
     if (this.declutter < 2 || Math.abs(f.pitch) < 12 * DEG) for (let e = Math.ceil((th - 16) / 5) * 5; e <= th + 9; e += 5) {
       // rungs that would cross the heading scale or the gear and speed brake captions are left out
@@ -79,7 +79,6 @@ export class Hud {
     // --- alerts
     const al = f.alerts.find((x) => x.sev === 'W'); if (al && (this.blink * 4) % 1 < 0.62) { b.color(0.10, 1, 0.34); if (al.id === 'pullup') b.line(-3.4, -4.2, 3.4, 1.2, 0.2).line(-3.4, 1.2, 3.4, -4.2, 0.2); b.text(al.text, 0, -7.7, 1.05); const W = al.text.length * 1.05 * CHAR_W * 0.5 + 0.35; b.rect(-W, -8.55, W, -6.85, 0.1); }
     else if (f.master === 'C') { const c = f.alerts.find((x) => x.sev === 'C')!; b.text(c.text, 0, -7.7, 0.9); }
-    if (v[CH.crashed] > 0.5) b.text('---', 0, -4, 1);
   }
   /** Conformal runway outline with localiser and glide path needles. */
   private landing(b: VectorBatch, f: FlightData, fx: number, fy: number, w: number, dn: boolean) {

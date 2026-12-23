@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Follower, Session } from '../app/session';
-import { DEG, clamp, damp, sat } from '../core/math';
+import { DEG, clamp, damp, sat, hyp3 } from '../core/math';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
 import { Strain } from '../sim/strain';
@@ -18,7 +18,7 @@ export class Vision implements Follower {
     const { rig, e } = s, p = e.post, m = p.motion.value as THREE.Vector4, pan = p.pan.value as THREE.Vector3, still = p.still.value as THREE.Vector3, c = e.camera;
     if (dt > 0) this.strain.update(v[CH.nz], dt); const inside = rig.inside && live && !v[CH.crashed]; p.blackout.value = inside ? this.strain.grey * this.gain : 0; p.redout.value = inside ? this.strain.red * this.gain : 0;
     // how fast the camera itself turns, in its own axes; a cut starts afresh
-    const key = rig.mode + (rig.script ? '*' : ''), cut = key !== this.mode; this.mode = key; if (dt > 0) { _i.copy(this.q0).invert(); _d.copy(_i).multiply(rig.q); if (_d.w < 0) _d.set(-_d.x, -_d.y, -_d.z, -_d.w); const k = cut || Math.hypot(_d.x, _d.y, _d.z) > 0.12 ? 0 : 2 / dt; this.w.x = damp(this.w.x, _d.x * k, 20, dt); this.w.y = damp(this.w.y, _d.y * k, 20, dt); this.w.z = damp(this.w.z, _d.z * k, 20, dt); if (cut) this.w.set(0, 0, 0); } this.q0.copy(rig.q);
+    const key = rig.mode + (rig.script ? '*' : ''), cut = key !== this.mode; this.mode = key; if (dt > 0) { _i.copy(this.q0).invert(); _d.copy(_i).multiply(rig.q); if (_d.w < 0) _d.set(-_d.x, -_d.y, -_d.z, -_d.w); const k = cut || hyp3(_d.x, _d.y, _d.z) > 0.12 ? 0 : 2 / dt; this.w.x = damp(this.w.x, _d.x * k, 20, dt); this.w.y = damp(this.w.y, _d.y * k, 20, dt); this.w.z = damp(this.w.z, _d.z * k, 20, dt); if (cut) this.w.set(0, 0, 0); } this.q0.copy(rig.q);
     const on = s.motionBlur * (dt > 0 && !rig.script && rig.mode !== 'cockpit' ? 1 : 0), ty = Math.tan((c.fov * DEG) / 2), tx = ty * c.aspect; if (on <= 0) { m.set(0.5, 0.5, 0, 0); pan.set(0, 0, 0); return; }
     // scenery streams away from the point the aircraft flies towards, faster the closer it is
     const fixed = rig.mode === 'runway' || rig.mode === 'flyby', near = Math.max(22, v[CH.agl] * 0.9 + 14); this.radial = damp(this.radial, fixed ? 0 : clamp((v[CH.tas] * SHUTTER * 1.1) / near, 0, 0.045), 4, dt);

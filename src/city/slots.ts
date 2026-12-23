@@ -1,3 +1,4 @@
+import { hyp } from '../core/math';
 /**
  * Moving traffic as slots: short stretches of lane that hand their vehicle on to the next one. A vehicle is the number
  * (slot index minus elapsed slots), so everything about it follows from a hash and the clock: no state, no per-car
@@ -16,7 +17,7 @@ export const CYCLE = 8;
 export class Slots {
   readonly d: number[] = [];
   add(a: number[], b: number[], ha: number[], hb: number[], cls: number, dens: number, k: number, lane: number, platoon: number, pull: number) {
-    this.d.push(a[0], a[1], a[2], cls + Math.min(0.999, dens), b[0] - a[0], b[1] - a[1], b[2] - a[2], k, ha[0], ha[1], hb[0], hb[1], lane & 4095, platoon, Math.hypot(b[0] - a[0], b[2] - a[2]), pull);
+    this.d.push(a[0], a[1], a[2], cls + Math.min(0.999, dens), b[0] - a[0], b[1] - a[1], b[2] - a[2], k, ha[0], ha[1], hb[0], hb[1], lane & 4095, platoon, hyp(b[0] - a[0], b[2] - a[2]), pull);
   }
   done() { return new Float32Array(this.d); }
 }

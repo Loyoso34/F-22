@@ -11,6 +11,7 @@ import { SURF } from './tilegen';
 import { groundLight } from './terrain';
 import { PATCH } from './waves';
 import type { Waves } from './waves';
+import { hyp } from '../core/math';
 
 /** Turned copies of the two larger wave patches as whole periods per 4096 m along x and z: about 7.3 at 16 degrees and 43.1 at -22 degrees. */
 const TURNED = [[7, 2], [40, -16]] as const;
@@ -30,7 +31,7 @@ export class Ocean {
    * changes over kilometres, so no repeat shows from high up. `f` picks what to read; vectors of the copy are turned back.
    */
   private waves2(t: THREE.Texture, W: N, i: 0 | 1, k: N, f: (n: N) => N): { a: N; b: N; turn: (v: N) => N } {
-    const [p, q] = TURNED[i], r = Math.hypot(p, q), c = p / r, s = q / r; return { a: f(texture(t, this.waveUv(W, i))).mul(k.x), b: f(texture(t, vec2(W.x.mul(p).sub(W.y.mul(q)), W.x.mul(q).add(W.y.mul(p))).div(4096).add(vec2(0.37, 0.61)))).mul(k.y), turn: (v) => vec2(v.x.mul(c).add(v.y.mul(s)), v.y.mul(c).sub(v.x.mul(s))) };
+    const [p, q] = TURNED[i], r = hyp(p, q), c = p / r, s = q / r; return { a: f(texture(t, this.waveUv(W, i))).mul(k.x), b: f(texture(t, vec2(W.x.mul(p).sub(W.y.mul(q)), W.x.mul(q).add(W.y.mul(p))).div(4096).add(vec2(0.37, 0.61)))).mul(k.y), turn: (v) => vec2(v.x.mul(c).add(v.y.mul(s)), v.y.mul(c).sub(v.x.mul(s))) };
   }
   private material() {
     const { light, atm, noise, store } = this.d, F = light.frame, curve = makeCurve(F), wv = this.waves;

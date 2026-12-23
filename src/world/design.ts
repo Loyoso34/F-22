@@ -3,6 +3,7 @@
  * Natural relief comes from the rasters; everything built by people starts here.
  */
 import { DESOLATION, MIRAGE, SIERRA } from './routes';
+import { hyp } from '../core/math';
 
 export type Pt = [number, number];
 export interface Shape { kind: 'fill' | 'cut'; pts: Pt[]; h: number; edge: number; name?: string; }
@@ -21,7 +22,7 @@ export function capsule(a: Pt, b: Pt, r: number, n = 9): Pt[] {
 export function ribbon(p: Pt[], w: number, w1 = w): Pt[] {
   const L: Pt[] = [], R: Pt[] = [];
   p.forEach((q, i) => {
-    const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1, h = (w + ((w1 - w) * i) / (p.length - 1)) / 2;
+    const a = p[Math.max(0, i - 1)], b = p[Math.min(p.length - 1, i + 1)], l = hyp(b[0] - a[0], b[1] - a[1]) || 1, h = (w + ((w1 - w) * i) / (p.length - 1)) / 2;
     const nx = -(b[1] - a[1]) / l, nz = (b[0] - a[0]) / l; L.push([q[0] + nx * h, q[1] + nz * h]); R.push([q[0] - nx * h, q[1] - nz * h]);
   });
   return [...L, ...R.reverse()];

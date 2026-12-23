@@ -17,11 +17,17 @@ export class PatchList {
   readonly data: Float32Array; count = 0;
   constructor(readonly cap: number) { this.data = new Float32Array(cap * STRIDE); }
 }
-export interface ViewSpec { cam: V3; planes: THREE.Plane[]; origin: V3; }
+/** clear: height of the camera above the tops of the country around it. */
+export interface ViewSpec { cam: V3; planes: THREE.Plane[]; origin: V3; clear: number; }
 
 /**
  * Streaming quadtree over the whole planet-sized plane. Chooses detail by distance, keeps every ancestor of a drawn
  * patch resident, and falls back to an ancestor's data while a tile is still being generated.
+ *
+ * Neighbouring patches meet without gaps because choice of level and morphing use one measure, `far`: the horizontal
+ * distance together with a height that is the same for every patch. A level hands over at R = k times its size. Finer
+ * patches have taken the coarser shape completely when R is reached, and coarser ones only start to change behind the
+ * farthest corner a finer patch can have.
  */
 export class TileTree {
   private readonly roots: Node[] = []; private readonly nodes = new Map<number, Node>(); private frame = 0; private inFlight = 0;
@@ -55,13 +61,13 @@ export class TileTree {
   }
   private V!: ViewSpec; private L!: PatchList; private W!: PatchList; private minL = 0; private minW = 0; private need = 0; private have = 0;
 
-  private dist(x0: number, z0: number, s: number, lo: number, hi: number) {
-    const c = this.V.cam, dx = Math.max(x0 - c[0], 0, c[0] - x0 - s), dz = Math.max(z0 - c[2], 0, c[2] - z0 - s), d2 = dx * dx + dz * dz, drop = d2 / (2 * R_EARTH), dy = Math.max(lo - drop - c[1], 0, c[1] - hi + drop);
-    return Math.sqrt(d2 + dy * dy);
-  }
+  /** Horizontal distance to a square. */
+  private across(x0: number, z0: number, s: number) { const c = this.V.cam, dx = Math.max(x0 - c[0], 0, c[0] - x0 - s), dz = Math.max(z0 - c[2], 0, c[2] - z0 - s); return Math.sqrt(dx * dx + dz * dz); }
+  /** Distance that decides about detail. */
+  private far(x0: number, z0: number, s: number) { const d = this.across(x0, z0, s), h = this.V.clear; return Math.sqrt(d * d + h * h); }
   /** 0 outside the view, 1 potentially visible. */
-  private visible(x0: number, z0: number, s: number, lo: number, hi: number, d: number) {
-    const o = this.V.origin, c = this.V.cam, drop0 = (d * d) / (2 * R_EARTH), fx = Math.max(Math.abs(x0 - c[0]), Math.abs(x0 + s - c[0])), fz = Math.max(Math.abs(z0 - c[2]), Math.abs(z0 + s - c[2])), drop1 = (fx * fx + fz * fz) / (2 * R_EARTH);
+  private visible(x0: number, z0: number, s: number, lo: number, hi: number) {
+    const d = this.across(x0, z0, s), o = this.V.origin, c = this.V.cam, drop0 = (d * d) / (2 * R_EARTH), fx = Math.max(Math.abs(x0 - c[0]), Math.abs(x0 + s - c[0])), fz = Math.max(Math.abs(z0 - c[2]), Math.abs(z0 + s - c[2])), drop1 = (fx * fx + fz * fz) / (2 * R_EARTH);
     // beyond the horizon: compare with the tangent distance for the camera and for the patch top
     const hc = Math.sqrt(2 * R_EARTH * Math.max(2, c[1])), ht = Math.sqrt(2 * R_EARTH * Math.max(1, hi)); if (d > hc + ht) return 0;
     const ax = x0 - o[0], az = z0 - o[2], y0 = lo - drop1, y1 = hi - drop0;
@@ -69,28 +75,35 @@ export class TileTree {
     return 1;
   }
   private visit(n: Node) {
-    const s = LEAF * 2 ** n.lv, x0 = n.ix * s, z0 = n.iz * s, d = this.dist(x0, z0, s, n.lo, n.hi), vis = this.visible(x0, z0, s, n.lo, n.hi, d), k = vis ? this.kin : this.kout;
+    const s = LEAF * 2 ** n.lv, x0 = n.ix * s, z0 = n.iz * s, d = this.far(x0, z0, s), vis = this.visible(x0, z0, s, n.lo, n.hi), k = vis ? this.kin : this.kout;
     n.used = this.frame; this.visited++;
     if (n.slot < 0) { this.want(n, d, vis); if (n.lv === LEVELS - 1) return; }
     if (vis) { this.need++; if (n.slot >= 0) this.have++; }
     if (n.lv > 0 && !n.flat && d < k * s) {
-      for (let q = 0; q < 4; q++) { const c = n.kids[q] ?? (n.kids[q] = this.node(n.lv - 1, n.ix * 2 + (q & 1), n.iz * 2 + (q >> 1), n)); this.visit(c); }
+      const h = s / 2;
+      for (let q = 0; q < 4; q++) {
+        const x = x0 + (q & 1) * h, z = z0 + (q >> 1) * h; if (this.far(x, z, h) < k * s) { this.visit(n.kids[q] ?? (n.kids[q] = this.node(n.lv - 1, n.ix * 2 + (q & 1), n.iz * 2 + (q >> 1), n))); continue; }
+        // a quarter beyond the reach of the finer level stays with this one
+        if (vis && this.visible(x, z, h, n.lo, n.hi) && !this.horizon.hides(x, z, h, n.hi)) { this.quarter(n, x, z, h, this.L, true); this.quarter(n, x, z, h, this.W, false); }
+      }
       return;
     }
     if (vis && !this.horizon.hides(x0, z0, s, n.hi)) { this.emit(n, x0, z0, s, n.lv, 1, this.L, this.minL, true); this.emit(n, x0, z0, s, n.lv, 1, this.W, this.minW, false); }
   }
+  /** The loaded tile whose data a patch of `n` is drawn with, or null if there is nothing of this kind to draw. */
+  private source(n: Node, land: boolean): Node | null { let a: Node | null = n; while (a && a.slot < 0) a = a.parent; return a && (land ? a === n && !n.land && n.hi < -1.5 : a === n && !n.sea) ? null : a; }
+  private quarter(n: Node, x0: number, z0: number, h: number, out: PatchList, land: boolean) { const a = this.source(n, land); if (a) this.write(n, a, x0, z0, h, h * 2, 1, out); }
   /** Emit a patch, or split it further using the same tile data where the camera is close. */
   private emit(n: Node, x0: number, z0: number, s: number, lv: number, depth: number, out: PatchList, min: number, land: boolean) {
-    let a: Node | null = n; while (a && a.slot < 0) a = a.parent; if (!a) return;
-    if (land ? a === n && !n.land && n.hi < -1.5 : a === n && !n.sea) return;
-    const d = this.dist(x0, z0, s, n.lo, n.hi);
+    const a = this.source(n, land); if (!a) return; const d = this.far(x0, z0, s), h = s / 2;
     if (s > min && (lv <= 0 || n.flat) && d < this.kin * s) {
-      const h = s / 2; for (let q = 0; q < 4; q++) { const x = x0 + (q & 1) * h, z = z0 + (q >> 1) * h; if (this.visible(x, z, h, n.lo, n.hi, this.dist(x, z, h, n.lo, n.hi))) this.emit(n, x, z, h, lv - 1, depth + 1, out, min, land); }
+      for (let q = 0; q < 4; q++) { const x = x0 + (q & 1) * h, z = z0 + (q >> 1) * h; if (!this.visible(x, z, h, n.lo, n.hi)) continue; if (this.far(x, z, h) < this.kin * s) this.emit(n, x, z, h, lv - 1, depth + 1, out, min, land); else this.write(n, a, x, z, h, s, depth, out); }
       return;
     }
     // relief and shorelines need the full resolution of the height data, flat ground and open water do not
-    if (land && s > min && (n.rise > Math.max(d, s) * 0.025 || (n.sea && n.land && s <= 4096))) { const h = s / 2; for (let q = 0; q < 4; q++) { const x = x0 + (q & 1) * h, z = z0 + (q >> 1) * h; if (this.visible(x, z, h, n.lo, n.hi, this.dist(x, z, h, n.lo, n.hi))) this.write(n, a, x, z, h, s, depth, out); } }
-    else this.write(n, a, x0, z0, s, s, depth, out);
+    const fine = land && (n.rise > Math.max(d, s) * 0.025 || (n.sea && n.land && s <= 4096));
+    if (fine && s > min) { for (let q = 0; q < 4; q++) { const x = x0 + (q & 1) * h, z = z0 + (q >> 1) * h; if (this.visible(x, z, h, n.lo, n.hi)) this.write(n, a, x, z, h, s, depth, out); } }
+    else this.write(n, a, x0, z0, s, fine ? s * 2 : s, depth, out); // the smallest patches already have the spacing of the next level there
   }
   /** One instance record: a square of side `s` whose detail level hands over to the next one as decided by `level`. */
   private write(n: Node, a: Node, x0: number, z0: number, s: number, level: number, depth: number, out: PatchList) {
@@ -100,7 +113,7 @@ export class TileTree {
     D[o] = x0 - this.V.origin[0]; D[o + 1] = z0 - this.V.origin[2]; D[o + 2] = s; D[o + 3] = this.kin * 2 * level;
     D[o + 4] = (x0 - a.ix * A) / A; D[o + 5] = (z0 - a.iz * A) / A; D[o + 6] = s / A; D[o + 7] = a.slot;
     D[o + 8] = (x0 - p.ix * P) / P; D[o + 9] = (z0 - p.iz * P) / P; D[o + 10] = s / P; D[o + 11] = p.slot;
-    D[o + 12] = own && p !== a ? 1 : 0; D[o + 13] = a.lv; D[o + 14] = n.lo; D[o + 15] = n.hi;
+    D[o + 12] = own && p !== a ? 1 : 0; D[o + 13] = Math.min(0.5 + 0.36 / this.kin, 0.94); D[o + 14] = this.V.clear; D[o + 15] = n.rise;
   }
   private want(n: Node, d: number, vis: number) {
     const s = LEAF * 2 ** n.lv; n.want = this.frame; n.prio = (n.lv === LEVELS - 1 ? 1e6 : 0) + (s / Math.max(d, s * 0.25)) * (vis ? 4 : 1) + n.lv * 0.02;

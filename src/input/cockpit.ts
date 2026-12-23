@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { Session } from '../app/session';
+import { hyp } from '../core/math';
 
 const _p = new THREE.Vector3(), _d = new THREE.Vector3(), _c = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _m = new THREE.Matrix4();
 /** Lets a tap work the switches, knobs, keys, displays and gear handle of the 3D cockpit. */
@@ -10,7 +11,7 @@ export class CockpitTouch {
   tap(x: number, y: number, W: number, H: number): string | null {
     const { s } = this, C = s.ac.man.cockpit as unknown as { controls: { id: string; kind: string; p: number[]; n: number[] }[]; displays: Record<string, { c: number[]; r: number[]; u: number[]; w: number; h: number }> }, cam = s.e.camera, root = s.ac.root.matrix; if (!s.rig.inside) return null;
     let best: { id: string; kind: string } | null = null, bd = 27;
-    for (const c of C.controls) { _p.set(c.p[0], c.p[1], c.p[2]).applyMatrix4(root); _d.copy(_p).sub(cam.position); if (_d.dot(_u.set(0, 0, -1).applyQuaternion(cam.quaternion)) < 0.05) continue; _p.project(cam); const px = (_p.x * 0.5 + 0.5) * W, py = (0.5 - _p.y * 0.5) * H, d = Math.hypot(px - x, py - y); if (d < bd) { bd = d; best = c; } }
+    for (const c of C.controls) { _p.set(c.p[0], c.p[1], c.p[2]).applyMatrix4(root); _d.copy(_p).sub(cam.position); if (_d.dot(_u.set(0, 0, -1).applyQuaternion(cam.quaternion)) < 0.05) continue; _p.project(cam); const px = (_p.x * 0.5 + 0.5) * W, py = (0.5 - _p.y * 0.5) * H, d = hyp(px - x, py - y); if (d < bd) { bd = d; best = c; } }
     // displays: intersect the finger's ray with each screen
     _d.set((x / W) * 2 - 1, 1 - (y / H) * 2, 0.5).unproject(cam).sub(cam.position).normalize(); _m.copy(root).invert(); const o = _p.copy(cam.position).applyMatrix4(_m), dir = _d.transformDirection(_m); let hit = '', hd = 1e9;
     for (const [k, q] of Object.entries(C.displays)) { _c.fromArray(q.c); _r.fromArray(q.r); _u.fromArray(q.u); const n = _r.clone().cross(_u), t = _c.clone().sub(o).dot(n) / dir.dot(n); if (!(t > 0) || t > hd) continue; const w = o.clone().addScaledVector(dir, t).sub(_c); if (Math.abs(w.dot(_r)) < q.w / 2 && Math.abs(w.dot(_u)) < q.h / 2) { hd = t; hit = k + (w.dot(_u) > 0 ? '+' : '-'); } }

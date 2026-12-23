@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { attribute, floor, fract, ivec2, length, mix, saturate, textureLoad, vec2, vec3 } from '../render/tsl';
+import { attribute, float, floor, fract, ivec2, length, mix, saturate, textureLoad, vec2, vec3 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { FrameUniforms } from '../render/lighting';
 import type { TileStore } from './store';
@@ -37,12 +37,11 @@ export const tileUv = (q: N): N => q.mul(QUADS).add(BORDER).div(TN);
 /** Morphed vertex position on the water plane (y = 0) and the data needed to sample both detail levels. */
 export function patchVertex(f: FrameUniforms): PatchVertex {
   const a = attribute('position', 'vec3'), i0 = attribute('i0', 'vec4'), i1 = attribute('i1', 'vec4'), i2 = attribute('i2', 'vec4'), i3 = attribute('i3', 'vec4');
-  // distance decides how far this vertex has moved towards the coarser grid (R is where the parent patch takes over)
-  const raw = i0.xy.add(a.xz.mul(i0.z)), mid = i3.z.add(i3.w).mul(0.5), dv = vec3(raw.x, mid, raw.y).sub(f.camPos), hy = i3.w.sub(i3.z).mul(0.5);
-  const d = length(vec3(dv.x, dv.y.abs().sub(hy).max(0), dv.z)), k = saturate(d.div(i0.w).sub(0.62).div(0.34)).toVar();
+  // distance decides how far this vertex has moved towards the coarser grid, by the same measure as the quadtree (i0.w is where the parent patch takes over)
+  const raw = i0.xy.add(a.xz.mul(i0.z)).sub(f.camPos.xz), k = saturate(length(vec3(raw.x, i3.z, raw.y)).div(i0.w).sub(i3.y).div(float(0.98).sub(i3.y))).toVar();
   const g = a.xz.mul(GRID), odd = fract(g.mul(0.5)).mul(2), q = g.sub(odd.mul(k)).div(GRID).toVar();
   const w = i0.xy.add(q.mul(i0.z));
-  return { p: vec3(w.x, 0, w.y), k, own: vec3(i1.xy.add(q.mul(i1.z)), i1.w), par: vec3(i2.xy.add(q.mul(i2.z)), i2.w), parent: i3.x, skirt: a.y, size: i0.z, spacing: i0.z.div(GRID) };
+  return { p: vec3(w.x, 0, w.y), k, own: vec3(i1.xy.add(q.mul(i1.z)), i1.w), par: vec3(i2.xy.add(q.mul(i2.z)), i2.w), parent: i3.x, skirt: a.y.mul(i0.z.mul(0.018).add(i3.w.mul(0.3)).min(i0.z.mul(0.2))), size: i0.z, spacing: i0.z.div(GRID) };
 }
 /** Bilinear height from the tile array: x own detail, y parent's detail. */
 export function tileHeight(s: TileStore, uvl: N): N {

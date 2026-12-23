@@ -2,6 +2,7 @@ import { SHAPES } from '../world/design';
 import type { WorldShape } from '../world/shape';
 import { MAT } from './mesh';
 import type { MeshBuf } from './mesh';
+import { hyp } from '../core/math';
 
 /** One stretch of bulkhead: line of its outer face, unit normal towards the water, level of the promenade behind it. */
 export interface Wall { ax: number; az: number; bx: number; bz: number; /** mitred inland directions at both ends */ na: [number, number]; nb: [number, number]; h: number; name?: string }
@@ -12,11 +13,11 @@ export function seawalls(S: WorldShape): Wall[] {
   let o = cache.get(S); if (o) return o; o = [];
   for (const f of SHAPES) {
     if (f.edge > 3) continue; const P = f.pts.map((p) => [p[0] * 1000, p[1] * 1000]), n = P.length; let area = 0; for (let i = 0; i < n; i++) { const a = P[i], b = P[(i + 1) % n]; area += a[0] * b[1] - b[0] * a[1]; }
-    const sg = (area > 0 ? 1 : -1) * (f.kind === 'fill' ? 1 : -1), nor = (i: number) => { const a = P[(i + n) % n], b = P[(i + 1 + n) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [((b[1] - a[1]) / l) * sg, (-(b[0] - a[0]) / l) * sg]; };
+    const sg = (area > 0 ? 1 : -1) * (f.kind === 'fill' ? 1 : -1), nor = (i: number) => { const a = P[(i + n) % n], b = P[(i + 1 + n) % n], l = hyp(b[0] - a[0], b[1] - a[1]) || 1; return [((b[1] - a[1]) / l) * sg, (-(b[0] - a[0]) / l) * sg]; };
     // direction pointing out to the water at each corner, lengthened so that offset faces stay parallel
     const mit = (i: number): [number, number] => { const a = nor(i - 1), b = nor(i), d = Math.max(0.4, 1 + a[0] * b[0] + a[1] * b[1]); return [(a[0] + b[0]) / d, (a[1] + b[1]) / d]; };
     for (let i = 0; i < n; i++) {
-      const a = P[i], b = P[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 0.5) continue; const m = nor(i), k = Math.max(1, Math.round(l / STEP)), ma = mit(i), mb = mit(i + 1);
+      const a = P[i], b = P[(i + 1) % n], l = hyp(b[0] - a[0], b[1] - a[1]); if (l < 0.5) continue; const m = nor(i), k = Math.max(1, Math.round(l / STEP)), ma = mit(i), mb = mit(i + 1);
       for (let s = 0; s < k; s++) {
         const t0 = s / k, t1 = (s + 1) / k, tm = (t0 + t1) / 2, x = a[0] + (b[0] - a[0]) * tm, z = a[1] + (b[1] - a[1]) * tm; if (S.at(x + m[0] * 11, z + m[1] * 11) > -0.35 || S.inland) continue; const h = S.at(x - m[0] * 7, z - m[1] * 7); if (h < 0.9 || h > 6 || S.inland) continue;
         const na: [number, number] = s === 0 ? ma : [m[0], m[1]], nb: [number, number] = s === k - 1 ? mb : [m[0], m[1]], px = a[0] + (b[0] - a[0]) * t0, pz = a[1] + (b[1] - a[1]) * t0, qx = a[0] + (b[0] - a[0]) * t1, qz = a[1] + (b[1] - a[1]) * t1;
@@ -28,7 +29,7 @@ export function seawalls(S: WorldShape): Wall[] {
 }
 /** Wall face with a darker tide line, coping and a strip of paving. (cx, base, cz) is the origin of the buffer. */
 export function buildWall(b: MeshBuf, w: Wall, cx: number, cz: number, detail: boolean, base = 0, paving = 5.4) {
-  b.frame(-cx, -base, -cz, 0); const y = w.h + 0.16, l = Math.hypot(w.bx - w.ax, w.bz - w.az), flip = (w.bx - w.ax) * w.na[1] - (w.bz - w.az) * w.na[0] > 0, seed = Math.round(w.ax * 3 + w.az) & 255;
+  b.frame(-cx, -base, -cz, 0); const y = w.h + 0.16, l = hyp(w.bx - w.ax, w.bz - w.az), flip = (w.bx - w.ax) * w.na[1] - (w.bz - w.az) * w.na[0] > 0, seed = Math.round(w.ax * 3 + w.az) & 255;
   const A = (d: number, h: number) => [w.ax + w.na[0] * d, h, w.az + w.na[1] * d], B = (d: number, h: number) => [w.bx + w.nb[0] * d, h, w.bz + w.nb[1] * d], strip = (d0: number, h0: number, d1: number, h1: number) => { if (flip) b.quad(B(d0, h0), A(d0, h0), A(d1, h1), B(d1, h1)); else b.quad(A(d0, h0), B(d0, h0), B(d1, h1), A(d1, h1)); };
   b.use(MAT.CONCRETE, 3, seed); b.ao = 0.7; strip(0, -2.2, 0, 0.42); b.ao = 1; b.use(MAT.CONCRETE, 2, seed); strip(0, 0.42, 0, y);
   if (detail) { b.use(MAT.CONCRETE, 1, seed); strip(-0.12, y - 0.32, -0.12, y + 0.14); strip(-0.12, y + 0.14, 0.42, y + 0.14); strip(0.42, y + 0.14, 0.42, y); }

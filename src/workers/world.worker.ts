@@ -17,6 +17,7 @@ import { makeLeaves } from '../nature/leaves';
 import { plantCell } from '../nature/place';
 import { buildBridge, buildRoad } from '../city/roadmesh';
 import { baseSlices, cloudMap, detailVolume, equalise } from '../weather/cloudnoise';
+import { hyp } from '../core/math';
 
 let S: WorldShape, blocks: BlockMap, painter: CityPainter; const post = (m: unknown, t: Transferable[] = []) => (self as unknown as Worker).postMessage(m, t);
 let waiting: Job[] | null = [];
@@ -70,7 +71,7 @@ function shade(j: ShadeJob): Float32Array {
       if (x0 + size < r.x0 || z0 + size < r.z0 || x0 > r.x0 + r.size || z0 > r.z0 + r.size) continue;
       r.grid(x0, z0, c, n, n, a); for (let v = 0, k = 0; v < n; v++) for (let u = 0; u < n; u++, k++) { const q = r.inside(x0 + u * c, z0 + v * c); if (q > 300) h[k] = a[k]; }
     }
-    const major = Math.abs(j.dx) >= Math.abs(j.dz), s = major ? Math.sign(j.dx) : Math.sign(j.dz), sl = major ? j.dz / Math.abs(j.dx) : j.dx / Math.abs(j.dz), step = c * Math.hypot(1, sl) * j.tan;
+    const major = Math.abs(j.dx) >= Math.abs(j.dz), s = major ? Math.sign(j.dx) : Math.sign(j.dz), sl = major ? j.dz / Math.abs(j.dx) : j.dx / Math.abs(j.dz), step = c * hyp(1, sl) * j.tan;
     const at = (p: number, q: number) => (major ? q * n + p : p * n + q);
     for (let i = 0; i < n; i++) {
       const p = s > 0 ? n - 1 - i : i, pp = p + s;             // walk away from the light

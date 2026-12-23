@@ -1,5 +1,5 @@
 import { FOLDED } from '../sim/gear';
-import { DEG, FT, KT, RAD, clamp, unrotate, wrap360, wrapPi } from '../core/math';
+import { DEG, FT, KT, RAD, clamp, unrotate, wrap360, wrapPi, hyp, hyp3 } from '../core/math';
 import type { Q4, V3 } from '../core/math';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
@@ -36,10 +36,10 @@ export class FlightData {
     const g = (c: keyof typeof CH) => v[CH[c]], q = this.q; q[0] = g('qx'); q[1] = g('qy'); q[2] = g('qz'); q[3] = g('qw');
     this.pos[0] = g('x'); this.pos[1] = g('y'); this.pos[2] = g('z'); this.time = g('time');
     this.ias = g('cas') / KT; this.tas = g('tas') / KT; this.gs = g('gs') / KT; this.mach = g('mach'); this.alt = g('y') / FT; this.ralt = Math.max(0, g('agl') - 1.81) / FT; this.vs = (g('vs') / FT) * 60; this.g = g('nz'); this.aoa = g('alpha') * RAD; this.beta = g('beta') * RAD;
-    const vx = g('vx'), vy = g('vy'), vz = g('vz'), sp = Math.hypot(vx, vy, vz);
+    const vx = g('vx'), vy = g('vy'), vz = g('vz'), sp = hyp3(vx, vy, vz);
     this.tmp[0] = vx; this.tmp[1] = vy; this.tmp[2] = vz; unrotate(this.vb, q, this.tmp); this.tmp[0] = 0; this.tmp[1] = 1; this.tmp[2] = 0; unrotate(this.ub, q, this.tmp);
     this.pitch = Math.asin(clamp(-this.ub[2], -1, 1)); this.roll = Math.atan2(-this.ub[0], this.ub[1]); this.gamma = sp > 1 ? Math.asin(clamp(vy / sp, -1, 1)) : 0;
-    const fx = 2 * (q[0] * q[2] + q[3] * q[1]), fz = 1 - 2 * (q[0] * q[0] + q[1] * q[1]); this.hdg = wrap360(Math.atan2(-fx, fz) * RAD); this.track = Math.hypot(vx, vz) > 5 ? wrap360(Math.atan2(vx, -vz) * RAD) : this.hdg;
+    const fx = 2 * (q[0] * q[2] + q[3] * q[1]), fz = 1 - 2 * (q[0] * q[0] + q[1] * q[1]); this.hdg = wrap360(Math.atan2(-fx, fz) * RAD); this.track = hyp(vx, vz) > 5 ? wrap360(Math.atan2(vx, -vz) * RAD) : this.hdg;
     this.fuel = g('fuel') * LB; this.ff = (g('ffL') + g('ffR')) * LB * 3600; this.endurance = this.ff > 200 ? (this.fuel / this.ff) * 60 : 0; this.thrL = g('levL'); this.thrR = g('levR');
     const t = Math.max(this.thrL, this.thrR), ab = Math.max(g('abL'), g('abR')); this.power = g('n2L') < 0.3 && g('n2R') < 0.3 ? 'OFF' : t >= THR.AB ? (ab > 0.05 ? 'AB ' + Math.max(1, Math.ceil(((t - THR.AB) / (1 - THR.AB)) * 5)) : 'AB') : t > THR.MIL - 0.02 ? 'MIL' : t < 0.02 ? 'IDLE' : Math.round((t / THR.MIL) * 100) + '%';
     if (g('wow') === 0) { this.gMax = Math.max(this.gMax, this.g); this.gMin = Math.min(this.gMin, this.g); }
@@ -48,7 +48,7 @@ export class FlightData {
   resetPeaks() { this.gMax = this.gMin = 1; }
   private navigate(_dt: number) {
     const w = this.route[this.leg]; if (!w) { this.wpDist = 0; return; }
-    const dx = w.x - this.pos[0], dz = w.z - this.pos[2], d = Math.hypot(dx, dz); this.wpDist = d / 1852; this.wpBrg = wrap360(Math.atan2(dx, -dz) * RAD); this.wpTtg = this.gs > 40 ? (this.wpDist / this.gs) * 3600 : 0;
+    const dx = w.x - this.pos[0], dz = w.z - this.pos[2], d = hyp(dx, dz); this.wpDist = d / 1852; this.wpBrg = wrap360(Math.atan2(dx, -dz) * RAD); this.wpTtg = this.gs > 40 ? (this.wpDist / this.gs) * 3600 : 0;
     if (d < Math.max(900, this.gs * 4) && this.leg < this.route.length - 1) this.leg++;
   }
   step(n: number) { if (this.route.length) this.leg = (this.leg + n + this.route.length) % this.route.length; }
@@ -57,7 +57,7 @@ export class FlightData {
 
   private warn(v: Snapshot, live: boolean) {
     const g = (c: keyof typeof CH) => v[CH[c]], A = this.alerts, wow = g('wow') !== 0, down = g('gearCmd') > 0.5; A.length = 0; this.impact = 99; this.stall = false; const add = (id: string, text: string, sev: Severity) => A.push({ id, text, sev });
-    if (!live || g('ess') < 0.5) { this.master = ''; return; }
+    if (!live || g('ess') < 0.5 || g('crashed') > 0.5) { this.master = ''; return; }
     // predictive ground probe: fly the current velocity with a gentle pull and see when it meets the terrain
     if (!wow && this.groundAt && g('agl') < 4000) {
       const vx = g('vx'), vy = g('vy'), vz = g('vz'), pull = Math.min(5, 1.2 + (this.ias / 150) * 1.6) * 9.81 - 9.81; const land = down && this.ias < 230;

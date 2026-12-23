@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Rng } from '../core/rng';
-import { clamp } from '../core/math';
+import { clamp, hyp } from '../core/math';
 import { Fn, cos, exp, float, floor, ivec2, length, max, mod, saturate, screenCoordinate, sin, smoothstep, sqrt, textureLoad, twoOutputs, uniform, uniformArray, vec2, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { Pass, dataTexture, makeTarget, toHalf } from '../render/gpu';
@@ -8,6 +8,8 @@ import { Pass, dataTexture, makeTarget, toHalf } from '../render/gpu';
 const S = 256, CASCADES = 3, W = S * CASCADES, G = 9.81;
 /** Patch sizes in metres: whole fractions of the 4096 m origin wrap, with no common factor so repeats never line up. */
 export const PATCH = [4096 / 7, 4096 / 43, 4096 / 263];
+/** Mip levels of the results; every user has faded them out before it would need a coarser one. */
+export const SEA_LEVELS = 6;
 /** wavenumber limits handled by each cascade */
 const BAND = [0, (2 * Math.PI / PATCH[1]) * 5.5, (2 * Math.PI / PATCH[2]) * 5.5, 1e9];
 export interface SeaState { wind: number; dir: number; fetchKm: number; swell: number; swellDir: number; swellLen: number; }
@@ -32,7 +34,7 @@ export class Waves {
     this.spec = dataTexture(new Uint16Array(W * S * 4), W, S, THREE.RGBAFormat, THREE.HalfFloatType, { filter: THREE.NearestFilter });
     const o = { count: 2, filter: THREE.NearestFilter as THREE.MagnificationTextureFilter };
     this.ping = [makeTarget(W, S, { ...o, name: 'fftA' }), makeTarget(W, S, { ...o, name: 'fftB' })];
-    this.out = PATCH.map((_, i) => { const t = makeTarget(S, S, { count: 2, mip: true, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, name: 'sea' + i }); t.textures.forEach((x) => (x.anisotropy = 8)); return t; });
+    this.out = PATCH.map((_, i) => { const t = makeTarget(S, S, { count: 2, mip: SEA_LEVELS, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, name: 'sea' + i }); t.textures.forEach((x) => (x.anisotropy = 8)); return t; });
     this.build(); this.setState(this.state);
   }
   private build() {
@@ -88,7 +90,7 @@ export class Waves {
     const ws = Math.sqrt((G * 2 * Math.PI) / s.swellLen);
     /** directional wavenumber spectrum */
     const E = (kx: number, kz: number) => {
-      const k = Math.hypot(kx, kz), w = Math.sqrt(G * k), dw = G / (2 * w), th = Math.atan2(kz, kx);
+      const k = hyp(kx, kz), w = Math.sqrt(G * k), dw = G / (2 * w), th = Math.atan2(kz, kx);
       const sg = w <= wp ? 0.07 : 0.09, r = Math.exp(-((w - wp) ** 2) / (2 * sg * sg * wp * wp)), jon = ((al * G * G) / w ** 5) * Math.exp(-1.25 * (wp / w) ** 4) * 3.3 ** r;
       const sp = w < wp ? 6.97 * (w / wp) ** 4.06 : Math.max(0.9, 9.77 * (w / wp) ** (-2.33 - 1.45 * (U * wp / G - 1.17))), c = Math.cos((th - s.dir) / 2), D = norm(sp) * Math.pow(c * c, sp);
       const sw = (s.swell * s.swell / 16) * Math.exp(-((w - ws) ** 2) / (2 * (0.075 * ws) ** 2)) / (0.075 * ws * Math.sqrt(2 * Math.PI)), cs = Math.cos((th - s.swellDir) / 2), Ds = norm(38) * Math.pow(cs * cs, 38);
@@ -99,7 +101,7 @@ export class Waves {
     for (let c = 0; c < CASCADES; c++) {
       const L = PATCH[c], dk = (2 * Math.PI) / L, A = new Float32Array(S * S * 2);
       for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) {
-        const kx = (i < S / 2 ? i : i - S) * dk, kz = (j < S / 2 ? j : j - S) * dk, k = Math.hypot(kx, kz), [g0, g1] = gs(); if (k < 1e-6 || k < BAND[c] || k >= BAND[c + 1] || i === S / 2 || j === S / 2) continue;
+        const kx = (i < S / 2 ? i : i - S) * dk, kz = (j < S / 2 ? j : j - S) * dk, k = hyp(kx, kz), [g0, g1] = gs(); if (k < 1e-6 || k < BAND[c] || k >= BAND[c + 1] || i === S / 2 || j === S / 2) continue;
         const e = E(kx, kz), a = Math.sqrt(e * dk * dk * 0.5); A[(j * S + i) * 2] = g0 * a * Math.SQRT1_2 * 1.0; A[(j * S + i) * 2 + 1] = g1 * a * Math.SQRT1_2 * 1.0; m0 += e * dk * dk; mss[c] += e * dk * dk * k * k;
       }
       for (let j = 0; j < S; j++) for (let i = 0; i < S; i++) { const q = (j * W + c * S + i) * 4, a = (j * S + i) * 2, b = (((S - j) % S) * S + ((S - i) % S)) * 2; o[q] = A[a]; o[q + 1] = A[a + 1]; o[q + 2] = A[b]; o[q + 3] = A[b + 1]; }

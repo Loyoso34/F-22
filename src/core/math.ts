@@ -19,6 +19,9 @@ export const smooth = (a: number, b: number, x: number) => {
 };
 export const remap = (x: number, a: number, b: number, c: number, d: number) => c + (d - c) * sat((x - a) / (b - a));
 export const sign = (x: number) => (x < 0 ? -1 : 1);
+/** Length of a vector. `Math.hypot` guards against overflow, which costs several times as much and is not needed here. */
+export const hyp = (x: number, y: number) => Math.sqrt(x * x + y * y);
+export const hyp3 = (x: number, y: number, z: number) => Math.sqrt(x * x + y * y + z * z);
 /** Frame-rate independent exponential approach. */
 export const damp = (cur: number, target: number, rate: number, dt: number) => target + (cur - target) * Math.exp(-rate * dt);
 /** Move toward a target with a maximum rate. */

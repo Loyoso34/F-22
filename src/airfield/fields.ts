@@ -11,6 +11,7 @@ import { inSolid } from './solid';
 import type { Solid } from './solid';
 import { Windsocks } from './windsock';
 import { makeWires, wireMaterial } from '../render/wires';
+import { hyp, hyp3 } from '../core/math';
 
 interface Live { group: THREE.Group; surface: AirfieldSurface; items: { o: THREE.Object3D; x: number; z: number; y: number; r: number; detail: boolean }[]; lights: THREE.Mesh; solids: Solid[]; cx: number; cz: number; }
 /** The three airfields. All are built while the game loads, so that none of their materials has to be compiled in flight, and kept in place on the floating origin. */
@@ -31,9 +32,11 @@ export class Airfields {
     l.items.push({ o: l.lights, x: b.lx, z: b.lz, y: 0, r: 80000, detail: false }); g.add(l.surface.mesh, l.lights); this.live.push(l); this.place(l); this.root.add(g);
   }
   private place(l: Live) { const o = this.w.e.origin; l.surface.setOrigin(o); for (const i of l.items) i.o.position.set(i.x - o[0], i.y, i.z - o[2]); }
+  private tick = 0; private readonly seen: V3 = [1e9, 0, 0];
   private update(c: V3) {
+    const s = this.seen; if (this.tick++ % 12 && hyp3(c[0] - s[0], c[1] - s[1], c[2] - s[2]) < 40) return; s[0] = c[0]; s[1] = c[1]; s[2] = c[2];
     const night = this.w.e.frame.night.value as number, on = Math.max(night, this.lowVis);
-    for (const l of this.live) { l.group.visible = Math.hypot(l.cx - c[0], l.cz - c[2]) < 90000; if (!l.group.visible) continue; l.surface.lightsOn = on; l.lights.visible = on > 0.02; for (const i of l.items) if (i.detail) { const d = Math.hypot(i.x - c[0], c[1], i.z - c[2]); i.o.visible = d < i.r; for (const m of i.o.children) if (m.layers.mask !== 1) m.visible = d < 3200; } }
+    for (const l of this.live) { l.group.visible = hyp(l.cx - c[0], l.cz - c[2]) < 90000; if (!l.group.visible) continue; l.surface.lightsOn = on; l.lights.visible = on > 0.02; for (const i of l.items) if (i.detail) { const d = hyp3(i.x - c[0], c[1], i.z - c[2]); i.o.visible = d < i.r; for (const m of i.o.children) if (m.layers.mask !== 1) m.visible = d < 3200; } }
   }
   /** raised by the weather system when lights would be switched on by day */
   lowVis = 0;

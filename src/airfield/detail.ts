@@ -1,4 +1,4 @@
-import { DEG } from '../core/math';
+import { DEG, hyp } from '../core/math';
 import { MAT, MeshBuf } from '../city/mesh';
 import { buildWall, seawalls } from '../city/seawall';
 import type { Airfield } from '../world/design';
@@ -24,7 +24,7 @@ const G: Record<string, S2[]> = {
 /** Lettering made of flat strokes on the plane z = z0, readable from +z, centred on x. */
 export function lettering(b: MeshBuf, s: string, x: number, y: number, h: number, z0: number, turn = false) {
   const k = h / 16, adv = 12.5 * k, w = 1.15 * k, W = s.length * adv - 2.5 * k; let ox = x - W / 2;
-  for (const ch of s) { for (const line of G[ch] ?? []) for (let i = 1; i < line.length; i++) { const a = line[i - 1], c = line[i], dx = c[0] - a[0], dy = c[1] - a[1], l = Math.hypot(dx, dy), ex = (dx / l) * w, ey = (dy / l) * w, nx = -ey, ny = ex, P = (q: [number, number], e: number, n: number) => { const px = ox + q[0] * k + ex * e + nx * n, py = y + q[1] * k + ey * e + ny * n; return turn ? [2 * x - px, py, -z0] : [px, py, z0]; }; b.quad(P(a, -0.9, -1), P(c, 0.9, -1), P(c, 0.9, 1), P(a, -0.9, 1)); } ox += adv; }
+  for (const ch of s) { for (const line of G[ch] ?? []) for (let i = 1; i < line.length; i++) { const a = line[i - 1], c = line[i], dx = c[0] - a[0], dy = c[1] - a[1], l = hyp(dx, dy), ex = (dx / l) * w, ey = (dy / l) * w, nx = -ey, ny = ex, P = (q: [number, number], e: number, n: number) => { const px = ox + q[0] * k + ex * e + nx * n, py = y + q[1] * k + ey * e + ny * n; return turn ? [2 * x - px, py, -z0] : [px, py, z0]; }; b.quad(P(a, -0.9, -1), P(c, 0.9, -1), P(c, 0.9, 1), P(a, -0.9, 1)); } ox += adv; }
 }
 /** Lit guidance sign on short legs. `col`: panel, `txt`: lettering (palette). Faces local +z; `back` puts other text on the rear. */
 export function sign(c: Clutter, x: number, z: number, hdg: number, s: string, panel: number, txt: number, h = 0.62, back?: string) {
@@ -47,7 +47,7 @@ export function signs(a: Airfield, c: Clutter, D: (x: number, z: number) => numb
     for (let i = 1; i < P.length; i++) for (const [p, q] of [[P[i - 1], P[i]], [P[i], P[i - 1]]]) for (const r of a.runways) {
       // travelling from p to q: does the way cross the hold line of this runway?
       const h = r.hdg * DEG, dz = (v: number[]) => (v[0] - r.x * 1000) * Math.cos(h) + (v[1] - r.z * 1000) * Math.sin(h), al = (v: number[]) => (v[0] - r.x * 1000) * Math.sin(h) - (v[1] - r.z * 1000) * Math.cos(h), H = r.wid / 2 + 54, d0 = Math.abs(dz(p)), d1 = Math.abs(dz(q)); if (Math.abs(al(q)) > r.len / 2 + 40 || d0 < H || d1 >= H) continue;
-      const l = Math.hypot(q[0] - p[0], q[1] - p[1]), u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], s = ((d0 - H) / (d0 - d1)) * l, w = t.w / 2 + 7.5, hd = Math.atan2(u[0], -u[1]), near = al(q) < 0 === dz(p) > 0, N = r.names, tx = near ? N[0] + '-' + N[1] : N[1] + '-' + N[0];
+      const l = hyp(q[0] - p[0], q[1] - p[1]), u = [(q[0] - p[0]) / l, (q[1] - p[1]) / l], s = ((d0 - H) / (d0 - d1)) * l, w = t.w / 2 + 7.5, hd = Math.atan2(u[0], -u[1]), near = al(q) < 0 === dz(p) > 0, N = r.names, tx = near ? N[0] + '-' + N[1] : N[1] + '-' + N[0];
       for (const sd of [-1, 1]) { const x = p[0] + u[0] * s - u[1] * w * sd, z = p[1] + u[1] * s + u[0] * w * sd; if (D(x, z) > 1.5) continue; sign(c, x, z, hd + Math.PI + Math.PI, tx, 24, 0, 0.62); const y = 3.4 * sd; sign(c, x - u[1] * y, z + u[0] * y, hd + 2 * Math.PI, name, 30, 10, 0.62); }
     }
   });
@@ -57,16 +57,16 @@ export function signs(a: Airfield, c: Clutter, D: (x: number, z: number) => numb
 /** Road just inside the boundary with the fence beyond it; open where the field meets the water. */
 export function perimeter(a: Airfield, c: Clutter, S: WorldShape, D: (x: number, z: number) => number) {
   const P = a.ground.map((p) => [p[0] * 1000, p[1] * 1000]), n = P.length; let area = 0; for (let i = 0; i < n; i++) { const q = P[(i + 1) % n]; area += P[i][0] * q[1] - q[0] * P[i][1]; } const sg = area > 0 ? 1 : -1;
-  const nor = (i: number) => { const p = P[(i + n) % n], q = P[(i + 1 + n) % n], l = Math.hypot(q[0] - p[0], q[1] - p[1]); return [(-(q[1] - p[1]) / l) * sg, ((q[0] - p[0]) / l) * sg]; }, mit = (i: number, d: number) => { const e = nor(i - 1), f = nor(i), k = 1 + e[0] * f[0] + e[1] * f[1]; return [P[(i + n) % n][0] + ((e[0] + f[0]) / k) * d, P[(i + n) % n][1] + ((e[1] + f[1]) / k) * d]; };
+  const nor = (i: number) => { const p = P[(i + n) % n], q = P[(i + 1 + n) % n], l = hyp(q[0] - p[0], q[1] - p[1]); return [(-(q[1] - p[1]) / l) * sg, ((q[0] - p[0]) / l) * sg]; }, mit = (i: number, d: number) => { const e = nor(i - 1), f = nor(i), k = 1 + e[0] * f[0] + e[1] * f[1]; return [P[(i + n) % n][0] + ((e[0] + f[0]) / k) * d, P[(i + n) % n][1] + ((e[1] + f[1]) / k) * d]; };
   const y = a.elev, W = c.wires;
   for (let i = 0; i < n; i++) {
-    const A = mit(i, 7), B = mit(i + 1, 7), l = Math.hypot(B[0] - A[0], B[1] - A[1]), k = Math.ceil(l / 48), R0 = mit(i, 19), R1 = mit(i + 1, 19);
+    const A = mit(i, 7), B = mit(i + 1, 7), l = hyp(B[0] - A[0], B[1] - A[1]), k = Math.ceil(l / 48), R0 = mit(i, 19), R1 = mit(i + 1, 19);
     for (let s = 0; s < k; s++) {
       const f = (t: number, p: number[], q: number[]) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t], p = f(s / k, A, B), q = f((s + 1) / k, A, B), m = f((s + 0.5) / k, A, B), o = nor(i), out = S.at(m[0] - o[0] * 26, m[1] - o[1] * 26); if (out < 0.8 || Math.abs(S.at(m[0], m[1]) - y) > 0.6) continue;
       // chain link seen edge-on is a veil: one wide translucent ribbon, rails, three strands of wire and a post every 4 m
       W.push(p[0], y + 1.22, p[1], q[0], y + 1.22, q[1], 1.18, 10.62); W.push(p[0], y + 2.42, p[1], q[0], y + 2.42, q[1], 0.024, 0.9); for (const e of [0, 1, 2]) W.push(p[0] - o[0] * e * 0.12, y + 2.55 + e * 0.13, p[1] - o[1] * e * 0.12, q[0] - o[0] * e * 0.12, y + 2.55 + e * 0.13, q[1] - o[1] * e * 0.12, 0.004, 0.7);
       const np = 12; for (let e = 0; e < np; e++) { const t = f(e / np, p, q); W.push(t[0], y - 0.1, t[1], t[0], y + 2.45, t[1], 0.035, 0.85); W.push(t[0], y + 2.45, t[1], t[0] - o[0] * 0.3, y + 2.84, t[1] - o[1] * 0.3, 0.02, 0.85); }
-      const r = f(s / k, R0, R1), v = f((s + 1) / k, R0, R1), rm = f((s + 0.5) / k, R0, R1); if (D(rm[0], rm[1]) > -6) continue; const L = Math.hypot(v[0] - r[0], v[1] - r[1]), b = c.at(r[0], r[1], Math.atan2(v[0] - r[0], -(v[1] - r[1]))); b.use(MAT.ROAD, 41, 5, 64 + 32 + 1); b.flat(-3, -L - 0.4, 3, 0.4, 0.07, 0, (s * L) % 1000);
+      const r = f(s / k, R0, R1), v = f((s + 1) / k, R0, R1), rm = f((s + 0.5) / k, R0, R1); if (D(rm[0], rm[1]) > -6) continue; const L = hyp(v[0] - r[0], v[1] - r[1]), b = c.at(r[0], r[1], Math.atan2(v[0] - r[0], -(v[1] - r[1]))); b.use(MAT.ROAD, 41, 5, 64 + 32 + 1); b.flat(-3, -L - 0.4, 3, 0.4, 0.07, 0, (s * L) % 1000);
     }
   }
 }

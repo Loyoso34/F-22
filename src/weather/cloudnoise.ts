@@ -1,5 +1,5 @@
 /** Tiling noise volumes and the regional cloud map. Generated in workers; the same arrays serve the shader and the simulation. */
-import { clamp, smooth } from '../core/math';
+import { clamp, smooth, hyp } from '../core/math';
 import { Rng } from '../core/rng';
 
 export const BASE_N = 128, DETAIL_N = 64, MAP_N = 1024;
@@ -72,10 +72,10 @@ export function cloudMap(): Uint8Array {
   for (let k = 0; k < 15000; k++) {
     const x = r.next() * n, y = r.next() * n, L = low[(y | 0) * n + (x | 0)]; if (r.next() > smooth(-0.35, 0.5, L) * 0.95 + 0.05) continue;
     const rad = 2.2 + 13 * r.next() ** 5 + 2.5 * Math.max(0, L), amp = 0.45 + 0.55 * r.next(), x0 = Math.floor(x - rad), y0 = Math.floor(y - rad), m = Math.ceil(rad * 2) + 1, asp = 0.75 + 0.5 * r.next();
-    for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) { const X = x0 + i, Y = y0 + j, d = Math.hypot((X - x) * asp, (Y - y) / asp) / rad; if (d >= 1) continue; const e = (1 - d) * amp, q = at(X, Y); if (e > v[q]) v[q] = e; }
+    for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) { const X = x0 + i, Y = y0 + j, d = hyp((X - x) * asp, (Y - y) / asp) / rad; if (d >= 1) continue; const e = (1 - d) * amp, q = at(X, Y); if (e > v[q]) v[q] = e; }
   }
   for (let i = 0; i < v.length; i++) v[i] = clamp(v[i] * 0.66 + (mid[i] * 0.5 + 0.5) * 0.16 + (low[i] * 0.5 + 0.5) * 0.18, 0, 1);
-  let g = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) g[y * n + x] = Math.hypot(v[at(x + 1, y)] - v[at(x - 1, y)], v[at(x, y + 1)] - v[at(x, y - 1)]) / (2 * cell);
+  let g = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) g[y * n + x] = hyp(v[at(x + 1, y)] - v[at(x - 1, y)], v[at(x, y + 1)] - v[at(x, y - 1)]) / (2 * cell);
   // an even slope around each cloud: average over about 600 m, along one axis and then the other
   for (const [dx, dy] of [[1, 0], [0, 1]]) { const b = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let q = 0; for (let k = -2; k <= 2; k++) q += g[at(x + dx * k, y + dy * k)]; b[y * n + x] = q / 5; } g = b; }
   // peaks: every value spreads over its surroundings and fades with distance; the second round closes the edges of the map

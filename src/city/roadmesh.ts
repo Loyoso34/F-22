@@ -8,6 +8,7 @@ import { strip } from './chunk';
 import { CLS, SLOT_LEN, Slots } from './slots';
 import { MAT, MeshBuf } from './mesh';
 import type { MeshData } from './mesh';
+import { hyp } from '../core/math';
 
 export interface RoadOut { m: MeshData | null; lights: Float32Array; wires: Float32Array; solids: Float32Array; cars: Float32Array; }
 /** Wire segments: two end points, radius, brightness. */
@@ -47,7 +48,7 @@ export function laneSlots(o: Slots, p: Path, s0: number, s1: number, cx: number,
   const lane = (off: number, dir: number, cls: number, dens: number, seed: number) => {
     const L = SLOT_LEN[cls]; for (let k = Math.ceil(s0 / L - 1e-6); k * L < s1 && (k + 1) * L <= p.len; k++) { const a = at(k * L, off), b = at((k + 1) * L, off); if (a[5] === 2 || b[5] === 2) continue; const pull = a[5] === 0 ? 0.0024 : 0.0004; if (dir > 0) o.add(a, b, [a[3], a[4]], [b[3], b[4]], cls, dens, k, p.id * 16 + seed, -1, pull); else o.add(b, a, [-b[3], -b[4]], [-a[3], -a[4]], cls, dens, 4096 - k, p.id * 16 + seed + 8, -1, pull); }
   };
-  const mid = p.n >> 1, core = Math.exp(-((Math.hypot(p.x[mid], p.z[mid]) / 14000) ** 2)), dens = (p.kind === 'freeway' ? 0.34 : p.kind === 'causeway' ? 0.32 : p.kind === 'ramp' ? 0.32 : 0.36) + 0.38 * core;
+  const mid = p.n >> 1, core = Math.exp(-((hyp(p.x[mid], p.z[mid]) / 14000) ** 2)), dens = (p.kind === 'freeway' ? 0.34 : p.kind === 'causeway' ? 0.32 : p.kind === 'ramp' ? 0.32 : 0.36) + 0.38 * core;
   if (p.kind === 'ramp') { lane(0, 1, CLS.RAMP, dens, 0); return; }
   if (p.lanes < 4) { for (const d of [1, -1]) lane(d * 1.75, d, far ? CLS.FAR : p.kind === 'rural' ? CLS.RURAL : CLS.CAUSEWAY, dens, 0); return; }
   const n = p.lanes / 2; for (let l = 0; l < n; l += far ? 2 : 1) for (const d of [1, -1]) lane(d * (1.35 + 3.5 * (l + 0.5)), d, far ? CLS.FAR : p.kind === 'freeway' ? Math.min(3, l) : l ? 3 : CLS.CAUSEWAY, far ? Math.min(0.95, dens * 1.4) : dens, l);

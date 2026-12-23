@@ -1,5 +1,5 @@
 import type { Solid } from './solid';
-import { DEG } from '../core/math';
+import { DEG, hyp } from '../core/math';
 import { MAT, MeshBuf } from '../city/mesh';
 import type { MeshData } from '../city/mesh';
 import { airliner, disc, ellipse, lattice, parapet, powerCart, rectPts, vehicle as machine, wheel } from '../city/parts';
@@ -95,7 +95,7 @@ function lighting(a: Airfield, L: LightList, D: (x: number, z: number) => number
     }
   }
   const seen = new Set<number>();
-  for (const t of a.taxiways) for (let i = 1; i < t.pts.length; i++) { const p = t.pts[i - 1], q = t.pts[i], dx = (q[0] - p[0]) * 1000, dz = (q[1] - p[1]) * 1000, l = Math.hypot(dx, dz), ux = dx / l, uz = dz / l; for (let s = 10; s < l; s += 36) for (const sd of [-1, 1]) { const w = t.w / 2 + 4.2, x = p[0] * 1000 + ux * s - uz * w * sd, z = p[1] * 1000 + uz * s + ux * w * sd, d = D(x, z), k = Math.round(x / 12) * 100003 + Math.round(z / 12); if (Math.abs(d) < 4 && !seen.has(k)) { seen.add(k); fixture(c, x, z, 0.34, 'blue'); L.add(x, y, z, LC.blue, 26); } } }
+  for (const t of a.taxiways) for (let i = 1; i < t.pts.length; i++) { const p = t.pts[i - 1], q = t.pts[i], dx = (q[0] - p[0]) * 1000, dz = (q[1] - p[1]) * 1000, l = hyp(dx, dz), ux = dx / l, uz = dz / l; for (let s = 10; s < l; s += 36) for (const sd of [-1, 1]) { const w = t.w / 2 + 4.2, x = p[0] * 1000 + ux * s - uz * w * sd, z = p[1] * 1000 + uz * s + ux * w * sd, d = D(x, z), k = Math.round(x / 12) * 100003 + Math.round(z / 12); if (Math.abs(d) < 4 && !seen.has(k)) { seen.add(k); fixture(c, x, z, 0.34, 'blue'); L.add(x, y, z, LC.blue, 26); } } }
 }
 /** Yellow taxi lines, hold-short bars and service-road edges as line decals. */
 function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: number) => number) {
@@ -104,9 +104,9 @@ function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: number)
   for (const t of a.taxiways) {
     const P = t.pts.map((p) => [p[0] * 1000, p[1] * 1000]); for (let i = 1; i < P.length; i++) line(P[i - 1], P[i], 0.22, 28);
     // curved leads where a stub meets a crossing line
-    for (const [e, o] of [[P[0], P[1]], [P[P.length - 1], P[P.length - 2]]]) { const l = Math.hypot(o[0] - e[0], o[1] - e[1]), u = [(o[0] - e[0]) / l, (o[1] - e[1]) / l], R = Math.min(34, l * 0.45); for (const s of [-1, 1]) { let last: number[] | null = null; for (let k = 0; k <= 8; k++) { const th = (k / 8) * Math.PI * 0.5, x = e[0] + u[0] * R * (1 - Math.sin(th)) - u[1] * s * R * (1 - Math.cos(th)), z = e[1] + u[1] * R * (1 - Math.sin(th)) + u[0] * s * R * (1 - Math.cos(th)); if (last && D(x, z) > 2) line(last, [x, z], 0.22, 28); last = [x, z]; } } }
+    for (const [e, o] of [[P[0], P[1]], [P[P.length - 1], P[P.length - 2]]]) { const l = hyp(o[0] - e[0], o[1] - e[1]), u = [(o[0] - e[0]) / l, (o[1] - e[1]) / l], R = Math.min(34, l * 0.45); for (const s of [-1, 1]) { let last: number[] | null = null; for (let k = 0; k <= 8; k++) { const th = (k / 8) * Math.PI * 0.5, x = e[0] + u[0] * R * (1 - Math.sin(th)) - u[1] * s * R * (1 - Math.cos(th)), z = e[1] + u[1] * R * (1 - Math.sin(th)) + u[0] * s * R * (1 - Math.cos(th)); if (last && D(x, z) > 2) line(last, [x, z], 0.22, 28); last = [x, z]; } } }
     // hold-short markings 75 m from the runway centre line
-    for (let i = 1; i < P.length; i++) { const l = Math.hypot(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]), u = [(P[i][0] - P[i - 1][0]) / l, (P[i][1] - P[i - 1][1]) / l]; let was = onRunway(P[i - 1][0], P[i - 1][1], 52); for (let s = 0; s <= l; s += 1) { const x = P[i - 1][0] + u[0] * s, z = P[i - 1][1] + u[1] * s, now = onRunway(x, z, 52); if (now !== was) { const sg = now ? -1 : 1, hw = t.w / 2; for (let k = 0; k < 4; k++) { const o = sg * (k * 0.62); line([x + u[0] * o - u[1] * hw, z + u[1] * o + u[0] * hw], [x + u[0] * o + u[1] * hw, z + u[1] * o - u[0] * hw], 0.32, 28, k < 2 ? 18 : 0); } was = now; } } }
+    for (let i = 1; i < P.length; i++) { const l = hyp(P[i][0] - P[i - 1][0], P[i][1] - P[i - 1][1]), u = [(P[i][0] - P[i - 1][0]) / l, (P[i][1] - P[i - 1][1]) / l]; let was = onRunway(P[i - 1][0], P[i - 1][1], 52); for (let s = 0; s <= l; s += 1) { const x = P[i - 1][0] + u[0] * s, z = P[i - 1][1] + u[1] * s, now = onRunway(x, z, 52); if (now !== was) { const sg = now ? -1 : 1, hw = t.w / 2; for (let k = 0; k < 4; k++) { const o = sg * (k * 0.62); line([x + u[0] * o - u[1] * hw, z + u[1] * o + u[0] * hw], [x + u[0] * o + u[1] * hw, z + u[1] * o - u[0] * hw], 0.32, 28, k < 2 ? 18 : 0); } was = now; } } }
   }
   if (a.id === 'halcyon') { // parking place on the bay ramp: black-edged lead-in line from the hangar door and a stop bar at the nose wheel
     const s = SPOTS.stage, x = s.x * 1000, z = s.z * 1000; for (const [w, c] of [[0.34, 30], [0.17, 28]]) { line([x - 62, z], [x + 52, z], w, c); line([x + 4.78, z - 1], [x + 4.78, z + 1], w, c); }
@@ -129,7 +129,7 @@ function fireBottle(b: MeshBuf) {
 }
 /** A painted line of constant width; the material widens it to at least a pixel. Coordinates relative to the buffer origin. */
 export function decalLine(b: MeshBuf, p: number[], q: number[], w: number, col: number, dash = 0, y = 0) {
-  const l = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / l, nz = (q[0] - p[0]) / l; b.frame(0, 0, 0, 0); b.use(0, col, 0, dash); const k = b.nv;
+  const l = hyp(q[0] - p[0], q[1] - p[1]) || 1, nx = -(q[1] - p[1]) / l, nz = (q[0] - p[0]) / l; b.frame(0, 0, 0, 0); b.use(0, col, 0, dash); const k = b.nv;
   b.v(p[0], y, p[1], nx, 0, nz, w * 10, 0); b.v(q[0], y, q[1], nx, 0, nz, w * 10, l); b.v(q[0], y, q[1], -nx, 0, -nz, w * 10, l); b.v(p[0], y, p[1], -nx, 0, -nz, w * 10, 0); b.tri(k, k + 1, k + 2); b.tri(k, k + 2, k + 3);
 }
 

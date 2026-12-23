@@ -13,6 +13,7 @@ import { ELEV, TreeAtlas, leafColour } from './atlas';
 import { foliage } from './foliage';
 import { SIZE, SPECIES } from './species';
 import type { TreeCell } from './place';
+import { hyp, hyp3 } from '../core/math';
 
 const S = 512, CAP = 1400;
 interface Cell { key: number; x: number; z: number; state: 0 | 1 | 2; used: number; t: TreeCell | null; o: THREE.Mesh | null; cast: THREE.Mesh | null; lo: number; hi: number; }
@@ -94,7 +95,7 @@ export class Forest {
   private cell(i: number, j: number): Cell { const key = (i + 2048) * 4096 + j + 2048; let c = this.cells.get(key); if (!c) { c = { key, x: (i + 0.5) * S, z: (j + 0.5) * S, state: 0, used: 0, t: null, o: null, cast: null, lo: 0, hi: 0 }; this.cells.set(key, c); } c.used = this.tick; return c; }
   private build(c: Cell, t: TreeCell) {
     c.state = 2; c.t = t; const n = t.pos.length / 4; if (!n) return; let lo = 1e9, hi = -1e9; for (let k = 1; k < t.pos.length; k += 4) { lo = Math.min(lo, t.pos[k]); hi = Math.max(hi, t.pos[k]); } c.lo = lo; c.hi = hi + 24;
-    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', this.quad.getAttribute('position')); g.setIndex(this.quad.getIndex()); g.setAttribute('tPos', new THREE.InstancedBufferAttribute(t.pos, 4)); g.setAttribute('tAux', new THREE.InstancedBufferAttribute(t.aux, 4, true)); g.instanceCount = n; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (c.lo + c.hi) / 2, 0), Math.hypot(S * 0.72, (c.hi - c.lo) / 2) + 12);
+    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', this.quad.getAttribute('position')); g.setIndex(this.quad.getIndex()); g.setAttribute('tPos', new THREE.InstancedBufferAttribute(t.pos, 4)); g.setAttribute('tAux', new THREE.InstancedBufferAttribute(t.aux, 4, true)); g.instanceCount = n; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (c.lo + c.hi) / 2, 0), hyp(S * 0.72, (c.hi - c.lo) / 2) + 12);
     c.o = new THREE.Mesh(g, this.card); c.o.layers.set(LAYER.MAIN); c.o.layers.enable(LAYER.MIRROR); c.o.renderOrder = 4; c.o.visible = false; c.cast = new THREE.Mesh(g, this.cardCast); c.cast.layers.set(LAYER.SHADOW_MID); c.cast.layers.enable(LAYER.SHADOW_FAR); c.cast.visible = false; this.root.add(c.o, c.cast); this.place(c); this.dirty = true;
   }
   private update(cam: V3) {
@@ -102,11 +103,11 @@ export class Forest {
     const i0 = Math.floor((cam[0] - R) / S), i1 = Math.floor((cam[0] + R) / S), j0 = Math.floor((cam[2] - R) / S), j1 = Math.floor((cam[2] + R) / S), high = cam[1] > R + 3200;
     for (const c of this.cells.values()) if (c.o) { c.o.visible = false; c.cast!.visible = false; }
     if (!high) for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const x = (i + 0.5) * S, z = (j + 0.5) * S, h = Math.hypot(Math.max(0, Math.abs(x - cam[0]) - S / 2), Math.max(0, Math.abs(z - cam[2]) - S / 2)); if (h > R) continue; const c = this.cell(i, j);
-      if (c.state === 0) { c.state = 1; this.loading++; this.w.pool.run<TreeCell>({ kind: 'trees', cx: c.x, cz: c.z } as never, () => (this.tick - c.used > 40 ? -1 : 2.5e5 - Math.hypot(c.x - this.w.e.camAbs[0], c.z - this.w.e.camAbs[2]) * 10), (r) => { this.loading--; this.build(c, r); }, () => { this.loading--; c.state = 0; }); }
-      if (!c.o || !c.t) continue; const d = Math.hypot(h, Math.max(0, cam[1] - c.hi)); if (d > R || (d > 1300 * k && this.w.horizon.hides(x - S / 2, z - S / 2, S, c.hi))) continue; const n = c.t.pos.length / 4, keep = Math.min(1, Math.max(0.14, Math.pow((700 * k) / Math.max(d, 1), 1.35)) * 1.1 + 0.02), g = c.o.geometry as THREE.InstancedBufferGeometry; g.instanceCount = Math.ceil(n * keep); c.o.visible = true; c.cast!.visible = d < 1300 * k; this.count += g.instanceCount;
+      const x = (i + 0.5) * S, z = (j + 0.5) * S, h = hyp(Math.max(0, Math.abs(x - cam[0]) - S / 2), Math.max(0, Math.abs(z - cam[2]) - S / 2)); if (h > R) continue; const c = this.cell(i, j);
+      if (c.state === 0) { c.state = 1; this.loading++; this.w.pool.run<TreeCell>({ kind: 'trees', cx: c.x, cz: c.z } as never, () => (this.tick - c.used > 40 ? -1 : 2.5e5 - hyp(c.x - this.w.e.camAbs[0], c.z - this.w.e.camAbs[2]) * 10), (r) => { this.loading--; this.build(c, r); }, () => { this.loading--; c.state = 0; }); }
+      if (!c.o || !c.t) continue; const d = hyp(h, Math.max(0, cam[1] - c.hi)); if (d > R || (d > 1300 * k && this.w.horizon.hides(x - S / 2, z - S / 2, S, c.hi))) continue; const n = c.t.pos.length / 4, keep = Math.min(1, Math.max(0.14, Math.pow((700 * k) / Math.max(d, 1), 1.35)) * 1.1 + 0.02), g = c.o.geometry as THREE.InstancedBufferGeometry; g.instanceCount = Math.ceil(n * keep); c.o.visible = true; c.cast!.visible = d < 1300 * k; this.count += g.instanceCount;
     }
-    if (this.dirty || Math.hypot(cam[0] - this.last[0], cam[1] - this.last[1], cam[2] - this.last[2]) > 4) this.gather(cam);
+    if (this.dirty || hyp3(cam[0] - this.last[0], cam[1] - this.last[1], cam[2] - this.last[2]) > 4) this.gather(cam);
     if (this.tick % 40 === 0) for (const c of this.cells.values()) if (this.tick - c.used > 240 && c.state !== 1) this.drop(c);
   }
   /** Collect modelled trees around the camera. */

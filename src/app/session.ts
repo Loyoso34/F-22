@@ -13,7 +13,7 @@ import type { Traffic } from '../city/traffic';
 import type { Boats } from '../city/boats';
 import { NIT, StructureKit } from '../city/material';
 import type { AssetLoader } from '../core/assets';
-import { DEG, clamp, damp } from '../core/math';
+import { DEG, clamp, damp, hyp } from '../core/math';
 import type { V3 } from '../core/math';
 import { FlightData } from '../hud/data';
 import { Hud } from '../hud/hud';
@@ -57,7 +57,16 @@ export class Session {
     this.view = sim.view; const S = w.shape; const cw: CamWorld = { ground: (x, z) => Math.max(S.at(x, z), S.inland ? S.water : 0), blocked: (x, y, z) => w.sim.solid(x, y, z), observer: (x, z, o) => this.observer(x, z, o) }; this.rig = new CameraRig(cw); this.data.groundAt = cw.ground;
     e.overlay.add(this.hud.mesh); e.scene.add(ac.root); sim.onEvent = (x) => { this.replay.event(x); this.emit(x); }; e.extras.push({ scene: displays.scene, target: displays.target, camera: displays.cam }, { scene: e.overlay, target: null, camera: e.camera });
   }
-  private emit(x: SimEvent) { for (const f of this.followers) f.event?.(x, this); this.onEvent?.(x); }
+  private emit(x: SimEvent) {
+    // there is nothing left to sit in or to hold on to
+    if (x.type === 'crash') { const { rig } = this; if (rig.inside || rig.mode === 'wing' || rig.mode === 'tail') { rig.set('far', true); this.e.cut(); } if (x.speed > 20) rig.jolt = 1; }
+    for (const f of this.followers) f.event?.(x, this); this.onEvent?.(x);
+  }
+  /** Jump within the recording. Effects start afresh; an impact that has already happened is shown again. */
+  seek(f: number) { this.replay.seek(f); this.renew(); this.sought = true; }
+  /** Forget trails, smoke and everything else that belongs to another moment. */
+  renew() { for (const f of this.followers) f.reset?.(this); this.e.cut(); }
+  private sought = false;
 
   /** Build everything. Progress is reported by the asset loader and by `step` for the rest. */
   static async create(canvas: HTMLCanvasElement, a: AssetLoader, o: EngineOptions & { layers?: number }, step: (id: string) => void): Promise<Session> {
@@ -95,7 +104,7 @@ export class Session {
     const { sim, w, env } = this; this.preset = p; env.hours = o.time ?? p.time; env.set(o.weather ?? p.weather, 0); const x = p.x * 1000, z = p.z * 1000, S = w.shape, gh = Math.max(S.at(x, z), S.inland ? S.water : 0), flying = p.speed > 0, y = p.agl ? gh + (flying ? p.alt : 1.81) : p.alt, air = isa(y), v = !flying ? 0 : p.speed < 5 ? p.speed * air.a : machFromCas((p.speed * 0.514444), air.p) * air.a;
     sim.ac.tempOffset = env.now.dT; sim.ap.off(sim.ac); sim.ac.init({ pos: [x, y, z], heading: p.hdg * DEG, speed: v, gamma: (p.gamma ?? 0) * DEG, fuel: o.fuel ?? p.fuel, running: !p.cold, gearDown: p.gear ?? !flying, throttle: p.throttle }); sim.wind.reset();
     const u = sim.input; u.pitch = u.roll = u.yaw = u.brakeL = u.brakeR = u.airbrake = 0; u.gearDown = p.gear ?? !flying; u.thrL = u.thrR = sim.ac.thr[0]; if (!flying && !p.cold) sim.ac.sys.sw.pbrake = true;
-    sim.sync(); this.replay.clear(); this.view = sim.view; this.data.route = p.route; this.data.leg = 0; this.data.resetPeaks(); this.paused = false; this.rig.set(p.camera, true); this.rig.orbitYaw = this.rig.orbitPitch = 0; this.rig.zoom = 1; for (const f of this.followers) f.reset?.(this); this.e.cut(); if (this.clouds) { this.clouds.set(env.sky, this.quality.clouds); if (p.sunlit) { const h = p.hdg * DEG, d = Math.max(v * 14, 1500); this.clouds.part([x, y, z], [Math.sin(h) * d, -Math.cos(h) * d]); } else this.clouds.cut(); }
+    sim.sync(); this.replay.clear(); this.view = sim.view; this.data.route = p.route; this.data.leg = 0; this.data.resetPeaks(); this.paused = false; this.rig.set(p.camera, true); this.rig.orbitYaw = this.rig.orbitPitch = 0; this.rig.zoom = 1; this.rig.jolt = 0; this.renew(); if (this.clouds) { this.clouds.set(env.sky, this.quality.clouds); if (p.sunlit) { const h = p.hdg * DEG, d = Math.max(v * 14, 1500); this.clouds.part([x, y, z], [Math.sin(h) * d, -Math.cos(h) * d]); } else this.clouds.cut(); }
   }
   /** Streaming state around the camera, 0..1. */
   get ready() { return this.w.tree.loading === 0 ? 1 : this.w.tree.progress; }
@@ -104,14 +113,14 @@ export class Session {
   frame(dt: number, draw = true) {
     const { sim, e, w, rig, ac, env, data } = this, live = !this.replay.playing, run = this.paused && live ? 0 : dt; this.time += run;
     if (live) { if (run) { sim.ac.cloudiness = this.cloudAt?.(sim.ac.pos) ?? 0; sim.advance(run); this.replay.record(sim.view, run); } this.view = sim.view; }
-    else { const ev = this.replay.play(dt, this.shown); this.view = this.shown; for (const x of ev) this.emit(x); }
+    else { const ev = this.replay.play(dt, this.shown); this.view = this.shown; for (const x of ev) this.emit(x); if (this.sought) { this.sought = false; const c = this.replay.events.find((x) => x.e.type === 'crash' && x.t <= this.replay.t); if (c) this.fx?.event(c.e, this); } }
     const v = this.view, fdt = live ? run : this.replay.paused ? 0 : dt * this.replay.rate; env.update(run); this.fields.socks.set(env.now.wind, env.now.from); if (this.clouds) { this.clouds.set(env.sky, this.quality.clouds); this.clouds.move(run, env.now.wind, env.now.from); } w.waves.state; rig.update(v, Math.min(dt, 0.05)); e.setCamera(rig.pos, rig.q, rig.fov);
     // --- aircraft pose and its light environment
-    e.rel([v[CH.x], v[CH.y], v[CH.z]], this.acPos); this.acQ.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]); this.cockpit(v, dt); ac.update(v, this.pose, fdt); ac.place(this.acPos, this.acQ, e.camera.position); e.shadowTarget = this.acPos;
+    e.rel([v[CH.x], v[CH.y], v[CH.z]], this.acPos); this.acQ.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]); this.cockpit(v, dt); ac.update(v, this.pose, fdt); ac.place(this.acPos, this.acQ, e.camera.position); ac.root.visible = v[CH.crashed] < 1.5; e.shadowTarget = this.acPos;
     const dist = this.acPos.distanceTo(e.camera.position); ac.showPilotHead = !rig.inside; ac.selectLod(rig.inside ? 1000 : e.height / (2 * Math.tan((rig.fov * DEG) / 2) * Math.max(1, dist)), rig.inside); const pool = this.puddles(rig.pos); e.mirror.plane = pool; ac.reflect((v[CH.agl] < 110 && v[CH.surf] === 0) || (pool > 0 && v[CH.agl] < 60)); this.lights(v, dt); this.lamps.update(v, this.acPos, this.acQ, fdt);
     // --- instruments
-    const m = sim.wind.mean; data.windKt = Math.hypot(m[0], m[2]) / 0.514444; data.windDir = ((Math.atan2(-m[0], m[2]) * 180) / Math.PI + 360) % 360; const ap = sim.ap; data.ap.on = ap.on; data.ap.alt = !Number.isNaN(ap.alt); data.ap.hdg = !Number.isNaN(ap.hdg); data.update(v, fdt, live);
-    this.eyeM.copy(ac.root.matrix).invert(); _eye.copy(e.camera.position).applyMatrix4(this.eyeM); const sw = sim.ac.sys.sw; this.hud.conformal = rig.inside; this.hud.brightness = 0.35 + sw.kn_hud * 0.8; this.hud.update(v, data, e.camera, e.outH, _eye, dt, e.frame.night.value as number); this.hud.mesh.visible &&= this.showHud && !this.hudOff && (rig.inside || (this.outsideHud && live));
+    const m = sim.wind.mean; data.windKt = hyp(m[0], m[2]) / 0.514444; data.windDir = ((Math.atan2(-m[0], m[2]) * 180) / Math.PI + 360) % 360; const ap = sim.ap; data.ap.on = ap.on; data.ap.alt = !Number.isNaN(ap.alt); data.ap.hdg = !Number.isNaN(ap.hdg); data.update(v, fdt, live);
+    this.eyeM.copy(ac.root.matrix).invert(); _eye.copy(e.camera.position).applyMatrix4(this.eyeM); const sw = sim.ac.sys.sw; this.hud.conformal = rig.inside; this.hud.brightness = 0.35 + sw.kn_hud * 0.8; this.hud.update(v, data, e.camera, e.outH, _eye, dt, e.frame.night.value as number); this.hud.mesh.visible &&= this.showHud && !this.hudOff && v[CH.crashed] < 0.5 && (rig.inside || (this.outsideHud && live));
     if (rig.inside || dist < 14) this.displays.update(e.renderer, v, data, dt, { battery: sim.ac.sys.battery, auto: sim.ac.sys.auto, tvc: sw.tvc });
     for (const f of this.followers) f.update(v, this, fdt, live); w.update(dt, this.time); if (draw) e.render(dt, this.time);
   }
@@ -139,7 +148,7 @@ export class Session {
   city?: City; forest?: Forest; roads?: Highways; traffic?: Traffic; boats?: Boats; clouds?: Clouds; fx?: Effects; vision?: Vision;
   /** A good place to watch from: beside the nearest runway, otherwise the closest open ground ahead of the aircraft. */
   private observer(x: number, z: number, o: V3) {
-    let b = 1e12; for (const a of AIRFIELDS) for (const r of a.runways) { const t = r.hdg * DEG, ux = Math.sin(t), uz = -Math.cos(t), dx = x - r.x * 1000, dz = z - r.z * 1000, al = clamp(dx * ux + dz * uz, -r.len * 0.32, r.len * 0.32), side = Math.sign(-dx * uz + dz * ux) || 1, px = r.x * 1000 + ux * al - uz * (r.wid / 2 + 34) * side, pz = r.z * 1000 + uz * al + ux * (r.wid / 2 + 34) * side, d = Math.hypot(px - x, pz - z); if (d < b) { b = d; o[0] = px; o[1] = a.elev + 1.8; o[2] = pz; } }
+    let b = 1e12; for (const a of AIRFIELDS) for (const r of a.runways) { const t = r.hdg * DEG, ux = Math.sin(t), uz = -Math.cos(t), dx = x - r.x * 1000, dz = z - r.z * 1000, al = clamp(dx * ux + dz * uz, -r.len * 0.32, r.len * 0.32), side = Math.sign(-dx * uz + dz * ux) || 1, px = r.x * 1000 + ux * al - uz * (r.wid / 2 + 34) * side, pz = r.z * 1000 + uz * al + ux * (r.wid / 2 + 34) * side, d = hyp(px - x, pz - z); if (d < b) { b = d; o[0] = px; o[1] = a.elev + 1.8; o[2] = pz; } }
     if (b > 24000) { const v = this.view, V = Math.max(60, v[CH.gs]); o[0] = x + (v[CH.vx] / V) * 2600; o[2] = z + (v[CH.vz] / V) * 2600; o[1] = 0; }
   }
 }

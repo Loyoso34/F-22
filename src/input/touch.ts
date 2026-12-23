@@ -1,3 +1,4 @@
+import { hyp } from '../core/math';
 /** One finger, owned by a single control from touch-down to lift-off. */
 export interface Finger { readonly id: number; x: number; y: number; readonly x0: number; readonly y0: number; readonly t0: number; travel: number; owner: TouchControl; }
 export interface TouchControl {
@@ -31,7 +32,7 @@ export class TouchRouter {
   private down(id: number, x: number, y: number, target: Element, t0: number) {
     this.up(id, true); for (let el: Element | null = target; el && el !== this.root.parentElement; el = el.parentElement) { const owner = this.controls.find((c) => c.el === el); if (owner) { const f: Finger = { id, x, y, x0: x, y0: y, t0, travel: 0, owner }; this.fingers.set(id, f); owner.begin(f); return; } }
   }
-  private moved(id: number, x: number, y: number) { const f = this.fingers.get(id); if (!f) return; const dx = x - f.x, dy = y - f.y; f.x = x; f.y = y; f.travel = Math.max(f.travel, Math.hypot(x - f.x0, y - f.y0)); f.owner.move(f, dx, dy); }
+  private moved(id: number, x: number, y: number) { const f = this.fingers.get(id); if (!f) return; const dx = x - f.x, dy = y - f.y; f.x = x; f.y = y; f.travel = Math.max(f.travel, hyp(x - f.x0, y - f.y0)); f.owner.move(f, dx, dy); }
   private up(id: number, lost: boolean) { const f = this.fingers.get(id); if (!f) return; this.fingers.delete(id); f.owner.end(f, lost); }
   private reconcile(list: TouchList) { if (!this.fingers.size) return; const live = new Set<number>(); for (const t of list) live.add(t.identifier); for (const id of [...this.fingers.keys()]) if (id >= 0 && !live.has(id)) this.up(id, true); }
 }

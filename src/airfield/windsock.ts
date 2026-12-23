@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { smooth } from '../core/math';
+import { smooth, hyp } from '../core/math';
 import { StructureKit } from '../city/material';
 import { MAT, MeshBuf } from '../city/mesh';
 import { LAYER } from '../render/shadows';
@@ -24,6 +24,6 @@ export class Windsocks {
     }, () => vec3(1));
   }
   /** wind speed in m/s and the direction it comes from in degrees */
-  set(speed: number, from: number) { const a = ((from + 180) * Math.PI) / 180, w = this.wind.value as THREE.Vector4; w.x += (Math.sin(a) - w.x) * 0.02; w.y += (-Math.cos(a) - w.y) * 0.02; const l = Math.hypot(w.x, w.y) || 1; w.x /= l; w.y /= l; w.z = smooth(0.2, 8, speed); }
+  set(speed: number, from: number) { const a = ((from + 180) * Math.PI) / 180, w = this.wind.value as THREE.Vector4; w.x += (Math.sin(a) - w.x) * 0.02; w.y += (-Math.cos(a) - w.y) * 0.02; const l = hyp(w.x, w.y) || 1; w.x /= l; w.y /= l; w.z = smooth(0.2, 8, speed); }
   make(): THREE.Object3D { const g = new THREE.Group(), s = new THREE.Mesh(StructureKit.geometry(this.sock), this.mat); s.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 6, 0), 5); s.layers.set(LAYER.MAIN); g.add(this.kit.make(this.mast, 1, 'sock mast', 10), s); return g; }
 }

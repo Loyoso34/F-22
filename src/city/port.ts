@@ -1,10 +1,11 @@
+import { hyp } from '../core/math';
 /** Layout of the port of Solana: two quays on the south side of its island, with every zone behind them measured from the quay line. */
 export interface Quay { x: number; z: number; ux: number; uz: number; l: number; a: number; }
-export const QUAYS: readonly Quay[] = [[1950, 2520, 3400, 2740], [3400, 2740, 4520, 2700]].map(([x, z, x1, z1]) => { const l = Math.hypot(x1 - x, z1 - z); return { x, z, ux: (x1 - x) / l, uz: (z1 - z) / l, l, a: Math.atan2(z1 - z, x1 - x) }; });
+export const QUAYS: readonly Quay[] = [[1950, 2520, 3400, 2740], [3400, 2740, 4520, 2700]].map(([x, z, x1, z1]) => { const l = hyp(x1 - x, z1 - z); return { x, z, ux: (x1 - x) / l, uz: (z1 - z) / l, l, a: Math.atan2(z1 - z, x1 - x) }; });
 /** Position `s` along a quay, `o` towards the land. */
 export const on = (q: Quay, s: number, o: number) => ({ x: q.x + q.ux * s + q.uz * o, z: q.z + q.uz * s - q.ux * o });
 /** Straight shores that carry a belt of trees and the perimeter road: start, unit vector pointing inland, length. */
-export const SHORES = [[1950, 1700, 4350, 1900], [4350, 1900, 4720, 2280], [1950, 2520, 1950, 1700]].map(([x, z, x1, z1]) => { const l = Math.hypot(x1 - x, z1 - z); return { x, z, tx: (x1 - x) / l, tz: (z1 - z) / l, nx: -(z1 - z) / l, nz: (x1 - x) / l, l }; });
+export const SHORES = [[1950, 1700, 4350, 1900], [4350, 1900, 4720, 2280], [1950, 2520, 1950, 1700]].map(([x, z, x1, z1]) => { const l = hyp(x1 - x, z1 - z); return { x, z, tx: (x1 - x) / l, tz: (z1 - z) / l, nx: -(z1 - z) / l, nz: (x1 - x) / l, l }; });
 /** The quay for car carriers in the east: midpoint, and the heading of a ship berthed there. */
 export const EAST = { x: 4720, z: 2280, nx: -0.9028, nz: -0.4299, berth: [4639, 2499, Math.atan2(-0.4299, -0.9028)] as const };
 /** Offsets from the quay [m]. */

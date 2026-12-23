@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { clamp, damp, lerp, sat, smooth } from '../core/math';
+import { clamp, damp, hyp3, lerp, sat, smooth } from '../core/math';
 import type { V3 } from '../core/math';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
@@ -7,26 +7,28 @@ import type { SimEvent } from '../sim/aircraft';
 import type { Follower, Session } from '../app/session';
 import { hash01 } from '../world/noise';
 import { SURF } from '../sim/gear';
+import { NIT } from '../render/units';
 import { moisture, newMoisture } from './moist';
 import { Plumes } from './plume';
 import { Puffs } from './puffs';
 import { Rain } from './rain';
 import { Sparks } from './sparks';
 import type { PuffKind } from './puffs';
+import { Debris } from './debris';
 import { Trails } from './trails';
 import { Vapour } from './vapour';
 
 /** Everything the aircraft does to the air and ground around it. Reads only the snapshot, so it also plays in replays. */
 export class Effects implements Follower {
-  readonly plumes: Plumes; readonly vapour: Vapour; readonly tips: Trails; readonly contrails: Trails; readonly puffs: Puffs; readonly sparks: Sparks; readonly rain: Rain; readonly wet = newMoisture(); private patch = 0.5; private run = 0; private seed = 7; private acc = [0, 0, 0, 0]; private readonly q = new THREE.Quaternion(); private readonly v = new THREE.Vector3(); private readonly at: V3[] = Array.from({ length: 4 }, () => [0, 0, 0] as V3); private burn = 0; private readonly wreck: V3 = [0, 0, 0];
+  readonly plumes: Plumes; readonly vapour: Vapour; readonly tips: Trails; readonly contrails: Trails; readonly puffs: Puffs; readonly sparks: Sparks; readonly debris: Debris; readonly rain: Rain; readonly wet = newMoisture(); private patch = 0.5; private run = 0; private seed = 7; private acc = [0, 0, 0, 0]; private readonly q = new THREE.Quaternion(); private readonly v = new THREE.Vector3(); private readonly at: V3[] = Array.from({ length: 4 }, () => [0, 0, 0] as V3); /** seconds the wreck keeps burning, and since the impact */ private burn = 0; private blaze = 0; private readonly wreck: V3 = [0, 0, 0];
   constructor(s: Session) {
-    const { e, ac } = s; this.plumes = new Plumes(e, ac, s.sprites); this.vapour = new Vapour(e, ac); this.puffs = new Puffs(e); this.sparks = new Sparks(e); this.rain = new Rain(e);
+    const { e, ac } = s; this.plumes = new Plumes(e, ac, s.sprites); this.vapour = new Vapour(e, ac); this.puffs = new Puffs(e); this.sparks = new Sparks(e); this.debris = new Debris(e, ac); this.rain = new Rain(e);
     this.tips = new Trails(e, 2, { n: 84, gap: 3.2, w0: 0.10, grow: 0.26, depth: 1.5, twist: 0.10, onset: 0.012 }, 'tip vortices'); this.contrails = new Trails(e, 2, { n: 200, gap: 60, w0: 2.6, grow: 1.7, depth: 2.6, twist: 0, onset: 0.32 }, 'contrails');
     e.beforeMain.push((r) => this.plumes.distort(r));
   }
   private rnd() { return ((this.seed = (this.seed * 48271) % 2147483647) & 0xfffff) / 0x100000; }
   private world(v: Snapshot, p: readonly number[], o: V3) { this.v.set(p[0], p[1], p[2]).applyQuaternion(this.q); o[0] = v[CH.x] + this.v.x; o[1] = v[CH.y] + this.v.y; o[2] = v[CH.z] + this.v.z; return o; }
-  reset() { this.tips.reset(); this.contrails.reset(); this.puffs.reset(); this.sparks.reset(); this.burn = 0; this.wet.wing = this.wet.core = this.wet.shock = 0; }
+  reset() { this.tips.reset(); this.contrails.reset(); this.puffs.reset(); this.sparks.reset(); this.debris.reset(); this.burn = 0; this.wet.wing = this.wet.core = this.wet.shock = 0; }
 
   event(ev: SimEvent, s: Session) {
     const v = s.view; this.q.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]);
@@ -36,7 +38,16 @@ export class Effects implements Follower {
       for (let i = 0; i < n; i++) { this.world(v, [(this.rnd() - 0.5) * 1.6, -0.9, 1 + this.rnd() * 5], p); p[1] = v[CH.groundH] + 0.05; const f = 0.55 + this.rnd() * 0.35; this.sparks.add([...p] as V3, [v[CH.vx] * f + (this.rnd() - 0.5) * 7, 1 + this.rnd() * 6, v[CH.vz] * f + (this.rnd() - 0.5) * 7], 0.35 + this.rnd() * 0.7); }
       if (this.rnd() < 0.5) this.tyre(v, p, 0.7, v[CH.surf], 1);
     }
-    if (ev.type === 'crash' && ev.speed > 20) { this.burn = 9; this.wreck[0] = v[CH.x]; this.wreck[1] = v[CH.y]; this.wreck[2] = v[CH.z]; for (let i = 0; i < 34; i++) { const a = this.rnd() * 6.283, u = 5 + this.rnd() * 26, f = i % 3 === 0; this.puffs.add({ p: [...this.wreck] as V3, v: [Math.cos(a) * u + v[CH.vx] * 0.12, 6 + this.rnd() * 24, Math.sin(a) * u + v[CH.vz] * 0.12], life: f ? 2.2 : 7 + this.rnd() * 5, r0: 2, r1: f ? 11 : 20, a: 0.95, kind: f || i % 3 === 1 ? 'fire' : 'soot', floor: v[CH.groundH], drag: 1.3, rise: 2.4 }); } }
+    if (ev.type === 'crash' && ev.speed > 20) this.impact(v, ev.vel, ev.speed);
+  }
+  /** Hard impact: fireball, smoke and whatever the ground or the sea throws up, while the airframe goes to pieces. */
+  private impact(v: Snapshot, vel: V3, speed: number) {
+    const W = this.wreck, sea = v[CH.surf] === SURF.WATER, low = v[CH.agl] < 14, floor = v[CH.groundH], E = clamp(speed / 170, 0.45, 1.15), r = (a: number, b: number) => a + (b - a) * this.rnd(); W[0] = v[CH.x]; W[1] = v[CH.y]; W[2] = v[CH.z]; this.burn = sea ? 5 : 16; this.blaze = 0; this.debris.burst(W, this.q, vel, sea);
+    const put = (kind: PuffKind, n: number, out: [number, number], up: [number, number], life: [number, number], r0: number, r1: [number, number], a: number, drag: number, rise: number, carry: number) => { for (let i = 0; i < n; i++) { const w = this.rnd() * 6.283, u = r(...out) * E, k = carry * r(0.4, 1); this.puffs.add({ p: [W[0] + Math.cos(w) * u * 0.12, W[1], W[2] + Math.sin(w) * u * 0.12], v: [Math.cos(w) * u + vel[0] * k, r(...up) * E, Math.sin(w) * u + vel[2] * k], life: r(...life), r0, r1: r(...r1), a, kind, floor, drag, rise }); } };
+    // drawn in this order: smoke behind, flames in front
+    if (sea) { put('soot', 10, [2, 8], [10, 22], [6, 10], 2.5, [12, 17], 0.72, 1.1, 3.2, 0.08); put('spray', 40, [12, 30], [4, 13], [1.3, 2.7], 1, [3, 5.5], 0.62, 1.5, -3, 0.08); put('spray', 22, [2, 8], [6, 20], [1.8, 3.2], 1.2, [4, 7], 0.66, 0.9, -4, 0.38); put('spray', 40, [1, 8], [16, 64], [2.2, 4.2], 1.2, [4, 8], 0.70, 0.9, -7, 0.05); put('fire', 14, [3, 12], [8, 24], [1.2, 2.2], 2.2, [7, 11], 0.9, 1.3, 3, 0.12); }
+    else { if (low) put(this.kind(v[CH.surf], this.wetness), 26, [14, 34], [3, 14], [3, 5.5], 1.6, [9, 14], 0.7, 1.3, 0.4, 0.18); put('soot', 20, [2, 18], [8, 28], [8, 13], 2.5, [13, 20], 0.82, 1.1, 3, 0.12); put('fire', 30, [4, 24], [6, 28], [1.6, 3], 2, [7, 11], 0.95, 1.3, 3, 0.16); }
+    for (let i = sea ? 24 : 70; i > 0; i--) { const w = this.rnd() * 6.283, u = r(8, 55) * E, k = r(0, 0.35); this.sparks.add([W[0], W[1] + 0.5, W[2]], [Math.cos(w) * u + vel[0] * k, r(5, 45) * E, Math.sin(w) * u + vel[2] * k], r(0.5, 2.4)); }
   }
   private kind(surf: number, wet: number): PuffKind { const loose = surf >= SURF.GRASS && surf <= SURF.DIRT; return surf === SURF.WATER ? 'spray' : loose ? (wet > 0.6 ? 'spray' : 'dust') : wet > 0.35 ? 'spray' : 'smoke'; }
   private wetness = 0;
@@ -55,6 +66,9 @@ export class Effects implements Follower {
     const m = s.sim.wind.mean, wind: V3 = [m[0], -0.3, m[2]]; const L = ac.man.lights, N0 = ac.man.nozzle; this.tips.sun.value = this.contrails.sun.value = 1;
     this.world(v, [L.nav_L[0] + 0.05, L.nav_L[1], L.nav_L[2] + 1.1], this.at[0]); this.world(v, [L.nav_R[0] - 0.05, L.nav_R[1], L.nav_R[2] + 1.1], this.at[1]); this.world(v, [-N0.exit[0], N0.exit[1], N0.exit[2]], this.at[2]); this.world(v, N0.exit, this.at[3]);
     if (dt > 0) { this.tips.update(this.at, [o.tip, o.tip], 0.5 + 1.3 * smooth(0.6, 0.95, o.rh), wind, dt); this.contrails.update([this.at[2], this.at[3]], [o.trail, o.trail], o.life, wind, dt); this.ground(v, s, dt, pos); }
+    // the fireball lights up its surroundings, then the flames flicker on
+    if (this.burn > 0) { this.blaze += dt; const t = this.blaze, c = (9e5 * Math.exp(-t * 1.9) + 4e4 * sat(this.burn / 3) * (0.8 + 0.2 * Math.sin(t * 23) * Math.sin(t * 37))) * NIT * Math.min(s.e.frame.pre.value as number, 20), L = s.e.light; const g = L.glowPos.value as THREE.Vector3; s.e.rel(this.wreck, g); g.y += 5; (L.glowE.value as THREE.Color).setRGB(c, c * 0.48, c * 0.15); }
+    this.debris.update(dt, v[CH.crashed] > 1.5, s.w.sim, (d) => { const u = hyp3(...d.v); if (u > 6) this.puffs.add({ p: [d.p[0], 0.2, d.p[2]], v: [d.v[0] * 0.12, 3 + u * 0.09, d.v[2] * 0.12], life: 1 + this.rnd() * 0.7, r0: 0.4, r1: 1.4 + d.r * 1.1, a: 0.62, kind: 'spray', floor: 0, drag: 1.2, rise: -1.5 }); }, (d) => { if (this.rnd() < dt * 13) this.puffs.add({ p: [...d.p], v: [d.v[0] * 0.1, 1, d.v[2] * 0.1], life: 1.4 + this.rnd(), r0: 0.35, r1: 1.8 + this.rnd() * 1.4, a: 0.5, kind: this.rnd() < 0.4 ? 'fire' : 'soot', floor: v[CH.groundH], drag: 1.4, rise: 1.4 }); });
     this.puffs.update(wind, dt); this.sparks.update(dt);
     // rain falls from the cloud base; on the canopy it beads when slow and streams aft with the airflow
     const cam = s.e.camAbs, fall = (y: number) => w.rain * smooth(w.base + 250, w.base - 350, y); this.rain.update(fall(cam[1]), wind, s.rig.inside, dt); const D = ac.drops.value as THREE.Vector4, flow = smooth(18, 60, v[CH.tas]); D.x = damp(D.x, Math.max(fall(pos[1]), cl > 0.05 && w.rain > 0 ? 0.5 : 0) * (1 - 0.35 * smooth(150, 320, v[CH.tas])), D.x < 0.05 ? 0.5 : 0.25, dt); D.y = (D.y + flow * 0.42 * dt) % 64; D.z = flow; D.w = (D.w + dt) % 4096;
@@ -68,7 +82,7 @@ export class Effects implements Follower {
     // jet blast lifts spray and dust when low, slow and at high power, or when passing just above the sea at speed
     const h = v[CH.agl], thr = (v[CH.thrustL] + v[CH.thrustR]) / 300000, ground = v[CH.surf], loose = ground === SURF.WATER || (ground >= SURF.GRASS && ground <= SURF.DIRT) || this.wetness > 0.5, fast = smooth(150, 330, v[CH.tas]) * smooth(26, 7, h), blast = smooth(14, 2, h) * sat(thr * 1.3), k = loose ? Math.max(fast * (ground === SURF.WATER ? 1 : 0.7), blast) : 0, n = k > 0.03 && !v[CH.crashed] ? every(3, 60 * k) : 0;
     for (let i = 0; i < n; i++) { const back = 7 + this.rnd() * 9, side = (this.rnd() - 0.5) * 5, V = Math.max(1, v[CH.tas]), ux = v[CH.vx] / V, uz = v[CH.vz] / V, p: V3 = [pos[0] - ux * back - uz * side, v[CH.groundH] + 0.2, pos[2] - uz * back + ux * side]; this.puffs.add({ p, v: [ux * V * 0.18 - ux * 26 * blast + (this.rnd() - 0.5) * 9, 2 + this.rnd() * 6, uz * V * 0.18 - uz * 26 * blast + (this.rnd() - 0.5) * 9], life: 1.2 + this.rnd() * 1.5, r0: 0.7, r1: 4 + this.rnd() * 4, a: 0.32 * k, kind: this.kind(v[CH.surf], this.wetness), floor: v[CH.groundH], drag: 1.5 }); }
-    if (this.burn > 0) { this.burn -= dt; if (every(3, 9)) this.puffs.add({ p: [this.wreck[0] + (this.rnd() - 0.5) * 5, this.wreck[1], this.wreck[2] + (this.rnd() - 0.5) * 5], v: [0, 5, 0], life: 6, r0: 2.5, r1: 15, a: 0.8, kind: this.rnd() < 0.35 ? 'fire' : 'soot', floor: v[CH.groundH], drag: 0.6, rise: 3 }); }
+    if (this.burn > 0) { this.burn -= dt; for (let n = every(3, 13); n > 0; n--) { const f = this.rnd() < 0.45; this.puffs.add({ p: [this.wreck[0] + (this.rnd() - 0.5) * 8, v[CH.groundH] + 0.5, this.wreck[2] + (this.rnd() - 0.5) * 8], v: [(this.rnd() - 0.5) * 3, 4 + this.rnd() * 3, (this.rnd() - 0.5) * 3], life: f ? 1.3 + this.rnd() * 0.8 : 5 + this.rnd() * 2, r0: f ? 1.2 : 2, r1: f ? 3.5 + this.rnd() * 2 : 9 + this.rnd() * 5, a: 0.8, kind: f ? 'fire' : 'soot', floor: v[CH.groundH], drag: 0.6, rise: 3 }); } }
   }
 }
 const _m = newMoisture();

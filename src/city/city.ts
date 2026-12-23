@@ -8,6 +8,7 @@ import type { UrbanGround } from './ground';
 import { TOWNS } from '../world/design';
 import type { StructureKit } from './material';
 import type { Traffic } from './traffic';
+import { hyp, hyp3 } from '../core/math';
 
 interface Node { lv: number; x: number; z: number; key: number; o: THREE.Group | null; lamps: THREE.Mesh | null; solids: Float32Array | null; state: 0 | 1 | 2; used: number; tris: number; cars: Float32Array | null; top?: number; }
 const EMPTY = new Float32Array(0);
@@ -22,14 +23,15 @@ export class City {
   /** Could anything be built in this square? */
   private built(x: number, z: number, s: number) { const h = s / 2; if (x + h > -23800 && x - h < 9200 && z + h > -26300 && z - h < 23400) return true; for (const t of this.towns) if (Math.abs(x - t.x) < t.r + h && Math.abs(z - t.z) < t.r + h) return true; return false; }
   private node(lv: number, i: number, j: number): Node { const s = CELL[lv], key = ((i + 2048) * 4096 + (j + 2048)) * 4 + lv; let n = this.nodes.get(key); if (!n) { n = { lv, x: (i + 0.5) * s, z: (j + 0.5) * s, key, o: null, lamps: null, solids: null, state: 0, used: 0, tris: 0, cars: null }; if (!this.built(n.x, n.z, s)) { n.state = 2; n.solids = EMPTY; } this.nodes.set(key, n); } n.used = this.tick; return n; }
-  private want(n: Node) {
-    if (n.state !== 0) return n.state === 2; n.state = 1; this.loading++; const near = [4000, 3000, 2000, 6000][n.lv];
-    this.w.pool.run<ChunkOut>({ kind: 'chunk', level: n.lv, cx: n.x, cz: n.z } as never, () => (this.tick - n.used > 40 ? -1 : 3e5 + near - Math.hypot(n.x - this.cam[0], n.z - this.cam[2]) * 0.2), (r) => { this.loading--; n.state = 2; n.solids = r.solids; n.cars = r.cars; if (r.m) { n.o = this.kit.make(r.m, MESH_K[n.lv], 'city' + n.lv, CELL[n.lv] * 0.78 + 60, n.lv < 3); n.tris = r.m.tris; n.o.visible = false; this.root.add(n.o); } if (r.lights.length) { n.lamps = this.sprites.make(r.lights, CELL[n.lv] * 0.8 + 60); n.lamps.visible = false; this.root.add(n.lamps); } this.place(n); }, () => { this.loading--; n.state = 0; }); return false;
+  private want(n: Node) { if (n.state === 0) this.load(n); return n.state === 2; }
+  private load(n: Node) {
+    n.state = 1; this.loading++; const near = [4000, 3000, 2000, 6000][n.lv];
+    this.w.pool.run<ChunkOut>({ kind: 'chunk', level: n.lv, cx: n.x, cz: n.z } as never, () => (this.tick - n.used > 40 ? -1 : 3e5 + near - hyp(n.x - this.cam[0], n.z - this.cam[2]) * 0.2), (r) => { this.loading--; n.state = 2; n.solids = r.solids; n.cars = r.cars; if (r.m) { n.o = this.kit.make(r.m, MESH_K[n.lv], 'city' + n.lv, CELL[n.lv] * 0.78 + 60, n.lv < 3); n.tris = r.m.tris; n.o.visible = false; this.root.add(n.o); } if (r.lights.length) { n.lamps = this.sprites.make(r.lights, CELL[n.lv] * 0.8 + 60); n.lamps.visible = false; this.root.add(n.lamps); } this.place(n); }, () => { this.loading--; n.state = 0; });
   }
   private readonly cam: V3 = [0, 0, 0];
   private place(n: Node) { const o = this.w.e.origin; n.o?.position.set(n.x - o[0], 0, n.z - o[2]); n.lamps?.position.set(n.x - o[0], 0, n.z - o[2]); }
   private show(n: Node) { this.shown.push(n); this.tris += n.tris; }
-  private dist(x: number, z: number, s: number) { const c = this.cam, dx = Math.max(0, Math.abs(x - c[0]) - s / 2), dz = Math.max(0, Math.abs(z - c[2]) - s / 2); return Math.hypot(dx, dz, c[1] * 0.9); }
+  private dist(x: number, z: number, s: number) { const c = this.cam, dx = Math.max(0, Math.abs(x - c[0]) - s / 2), dz = Math.max(0, Math.abs(z - c[2]) - s / 2); return hyp3(dx, dz, c[1] * 0.9); }
   /** Finest cells first try the detail that suits their distance and fall back to whichever is loaded. */
   private leaf(i: number, j: number): boolean {
     const d = this.dist((i + 0.5) * 512, (j + 0.5) * 512, 512), a = this.node(d < 720 * this.detail ? 0 : 1, i, j), ok = this.want(a); if (ok) { this.show(a); return true; }

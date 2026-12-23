@@ -1,4 +1,5 @@
 import type { Rng } from '../core/rng';
+import { hyp } from '../core/math';
 
 /** In-place radix-2 FFT of one line inside interleaved arrays. */
 function fft(re: Float64Array, im: Float64Array, o: number, st: number, n: number) {
@@ -19,7 +20,7 @@ function fft(re: Float64Array, im: Float64Array, o: number, st: number, n: numbe
 export function spectral(n: number, slope: number, kMin: number, kMax: number, rng: Rng): Float64Array {
   const re = new Float64Array(n * n), im = new Float64Array(n * n);
   for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-    const kx = x < n / 2 ? x : x - n, ky = y < n / 2 ? y : y - n, k = Math.hypot(kx, ky), ph = rng.next() * Math.PI * 2, g = Math.sqrt(-2 * Math.log(1 - rng.next() * 0.9999));
+    const kx = x < n / 2 ? x : x - n, ky = y < n / 2 ? y : y - n, k = hyp(kx, ky), ph = rng.next() * Math.PI * 2, g = Math.sqrt(-2 * Math.log(1 - rng.next() * 0.9999));
     if (k < kMin || k > kMax) continue;
     const a = g * Math.pow(k, -slope); re[y * n + x] = a * Math.cos(ph); im[y * n + x] = a * Math.sin(ph);
   }

@@ -1,5 +1,5 @@
 /** Decides where trees stand: woodland by biome, avenues, gardens, parks, car parks and beaches. Runs in workers. */
-import { smooth } from '../core/math';
+import { smooth, hyp } from '../core/math';
 import { Rng } from '../core/rng';
 import { corridor } from '../city/corridor';
 import { hoods } from '../city/hoods';
@@ -29,7 +29,7 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
   const airfields = S.fields.filter((f) => f.ground.overlaps(x0, z0, x0 + 512, z0 + 512, 80)), inside = (x: number, z: number) => x >= x0 && x < x0 + 512 && z >= z0 && z < z0 + 512;
   const add = (x: number, z: number, sp: number, s: number, h?: number) => { if (!inside(x, z) || T.length > 5200) return; const y = h ?? S.at(x, z); if (y < 0.75 || S.inland) return; T.push([r.next(), x - cx, y - 0.1, z - cz, s, sp, r.int(256), r.int(256)]); };
   const lots: VLot[] = [], lanes: number[][] = []; for (const h of hoods(S)) { for (const l of h.lots) if (Math.abs(l.x - cx) < 460 && Math.abs(l.z - cz) < 460) lots.push(l); for (const l of h.lanes) for (let i = 1; i < l.p.length; i++) if (Math.min(l.p[i][0], l.p[i - 1][0]) < cx + 300 && Math.max(l.p[i][0], l.p[i - 1][0]) > cx - 300 && Math.min(l.p[i][1], l.p[i - 1][1]) < cz + 300 && Math.max(l.p[i][1], l.p[i - 1][1]) > cz - 300) lanes.push([...l.p[i - 1], ...l.p[i]]); }
-  const taken = (x: number, z: number) => { for (const l of lots) { const c = Math.cos(l.hdg), s = Math.sin(l.hdg), a = (x - l.x) * c + (z - l.z) * s, b = -(x - l.x) * s + (z - l.z) * c; if (Math.abs(a) < l.w / 2 + 1 && b > -8 && b < l.d + 2) return true; } for (const l of lanes) { const ex = l[2] - l[0], ez = l[3] - l[1], t = Math.min(1, Math.max(0, ((x - l[0]) * ex + (z - l[1]) * ez) / (ex * ex + ez * ez))); if (Math.hypot(x - l[0] - ex * t, z - l[1] - ez * t) < 8) return true; } return false; };
+  const taken = (x: number, z: number) => { for (const l of lots) { const c = Math.cos(l.hdg), s = Math.sin(l.hdg), a = (x - l.x) * c + (z - l.z) * s, b = -(x - l.x) * s + (z - l.z) * c; if (Math.abs(a) < l.w / 2 + 1 && b > -8 && b < l.d + 2) return true; } for (const l of lanes) { const ex = l[2] - l[0], ez = l[3] - l[1], t = Math.min(1, Math.max(0, ((x - l[0]) * ex + (z - l[1]) * ez) / (ex * ex + ez * ez))); if (hyp(x - l[0] - ex * t, z - l[1] - ez * t) < 8) return true; } return false; };
   // ---- open country, parks and golf courses: jittered grid thinned by cover
   const n = 60, urban = gridAt(cx, cz) || gridAt(x0, z0) || gridAt(x0 + 512, z0 + 512);
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
@@ -38,7 +38,7 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
     if (airfields.some((f) => f.ground.sd(x, z) > -45)) continue; if (PORT.some((p) => p.near(x, z, 20) && p.sd(x, z) > -10)) continue;
     const bi = S.biome.sample(x, z), moist = bi[0], tree = bi[1], red = bi[2], wet = bi[3], big = fbm2(x / 1900, z / 1900, 3, 51), mid = fbm2(x / 260, z / 260, 4, 54), fine = noise2(x / 13, z / 13, 58);
     let p: number; if (park === K.PARK) p = 0.10 + 0.75 * smooth(-0.02, 0.12, fbm2(x / 190, z / 190, 3, 162)); else if (park === K.GOLF) p = 0.03 + 0.7 * smooth(0.05, 0.2, fbm2(x / 190, z / 190, 3, 162)); else if (park) p = 0.42; else if (lots.length || lanes.length) p = taken(x, z) ? 0 : 0.4; else p = Math.max(woodland(tree, 0, 0, 0, big, mid, fine) * 0.92, 0.012 + 0.07 * moist * smooth(-0.1, 0.3, mid) + (moist < 0.35 ? 0.10 * smooth(0.0, 0.42, -mid + fine * 0.35 + big * 0.2) + 0.02 : 0));
-    if (u > p) continue; const h = S.at(x, z), bank = S.bank; if (h < 0.9 || S.inland) continue; const sl = Math.hypot(S.at(x + 5, z) - h, S.at(x, z + 5) - h) / 5; if (sl > 0.95 || (h > 2300 + 200 * mid)) continue; if (urban && corridor(x, z) < 7) continue;
+    if (u > p) continue; const h = S.at(x, z), bank = S.bank; if (h < 0.9 || S.inland) continue; const sl = hyp(S.at(x + 5, z) - h, S.at(x, z + 5) - h) / 5; if (sl > 0.95 || (h > 2300 + 200 * mid)) continue; if (urban && corridor(x, z) < 7) continue;
     if (!park && !lots.length && u > Math.max(woodland(tree, smooth(170, 15, bank) * (1 - 0.6 * wet), h, sl, big, mid, fine) * 0.92, p * 0.5 * smooth(1950, 1500, h))) continue;
     const v = r.next(), alp = smooth(260, 900, h + 160 * mid) * smooth(0.25, 0.42, moist), s = 0.72 + 0.5 * r.next();
     if (moist < 0.32) add(x, z, v < 0.07 + 0.05 * red ? SP.SAGUARO : v < 0.42 ? SP.MESQUITE : SP.SHRUB, v < 0.42 ? s : s * 0.62, h); else if (v < alp) add(x, z, SP.CONIFER, s * (1 - 0.45 * smooth(1500, 2300, h)), h); else if (wet > 0.45 && r.next() < 0.75) add(x, z, SP.SHRUB, s * 2.1, h); else { const w = r.next(), low = smooth(60, 8, h); add(x, z, w < 0.22 * low ? SP.COCONUT : w < 0.30 * low ? SP.ROYAL : w < 0.62 ? SP.TALL : w < 0.86 ? SP.OAK : SP.SHRUB, w > 0.86 ? s * 1.4 : s, h); }
@@ -58,7 +58,7 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
 
 type Add = (x: number, z: number, sp: number, s: number, h?: number) => void;
 function garden(b: Block, r: Rng, add: Add) {
-  const at = (p: number, q: number, sp: number, s: number) => { place(b, p, q, W); if (corridor(W[0], W[1], 60) < 5 || LANDMARKS.some((l) => Math.hypot(l.x - W[0], l.z - W[1]) < l.r)) return; add(W[0], W[1], sp, s); }, k = b.k, spec = LOTS[k], L = b.P - b.p0 - b.p1, Q = b.Q - b.q0 - b.q1, artQ = [b.q0 > 10, b.q1 > 10], artP = [b.p0 > 10, b.p1 > 10];
+  const at = (p: number, q: number, sp: number, s: number) => { place(b, p, q, W); if (corridor(W[0], W[1], 60) < 5 || LANDMARKS.some((l) => hyp(l.x - W[0], l.z - W[1]) < l.r)) return; add(W[0], W[1], sp, s); }, k = b.k, spec = LOTS[k], L = b.P - b.p0 - b.p1, Q = b.Q - b.q0 - b.q1, artQ = [b.q0 > 10, b.q1 > 10], artP = [b.p0 > 10, b.p1 > 10];
   if (!spec) return; const [n, rows] = spec, LW = L / n, D = Q / rows, dense = k === K.BEACH || k === K.DECO || k === K.BAYSIDE || k === K.CORE || k === K.FINANCE || k === K.MIDTOWN, dry = k === K.DESERT;
   // avenues: one kind of tree per street, standing at lot borders so drives stay clear
   for (const [side, len, off] of [[0, b.P, artQ[0] ? 10.5 : 5.7], [1, b.P, artQ[1] ? 10.5 : 5.7], [2, b.Q, artP[0] ? 10.5 : 5.7], [3, b.Q, artP[1] ? 10.5 : 5.7]] as const) {

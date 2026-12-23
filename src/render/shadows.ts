@@ -49,7 +49,7 @@ export class Shadows {
   private readonly radii = [55, 330, 2400]; private frame = 0; /** the two wider maps are redrawn every n-th and 2n-th frame */ every = 2;
   readonly strength = uniform(1);
   /** silhouette of the aircraft seen from the light, with mips */
-  private readonly mask = makeTarget(MASK, MASK, { mip: true, type: THREE.UnsignedByteType, name: 'silhouette' });
+  private readonly mask = makeTarget(MASK, MASK, { mip: 9, type: THREE.UnsignedByteType, name: 'silhouette' });
   private readonly maskPass: Pass;
   constructor(reversed: boolean, q: { air: number; world: number }) {
     this.air = new ShadowMap(q.air, LAYER.SHADOW_AIR, reversed, 'shAir');

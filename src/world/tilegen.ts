@@ -1,4 +1,4 @@
-import { clamp, lerp, sat, smooth } from '../core/math';
+import { clamp, lerp, sat, smooth, hyp, hyp3 } from '../core/math';
 import { fbm2, noise2 } from './noise';
 import type { WorldShape } from './shape';
 
@@ -62,7 +62,7 @@ class Shoreline {
     for (let j = 0; j < n; j++) { for (let i = 0; i < n; i++) { const k = j * n + i; from(k, i, j, -1, 0); from(k, i, j, 0, -1); from(k, i, j, -1, -1); from(k, i, j, 1, -1); } for (let i = n - 2; i >= 0; i--) from(j * n + i, i, j, 1, 0); }
     for (let j = n - 1; j >= 0; j--) { for (let i = n - 1; i >= 0; i--) { const k = j * n + i; from(k, i, j, 1, 0); from(k, i, j, 0, 1); from(k, i, j, 1, 1); from(k, i, j, -1, 1); } for (let i = 1; i < n; i++) from(j * n + i, i, j, -1, 0); }
   }
-  private node(i: number, j: number) { const k = j * this.n + i, d = Math.hypot(spx[k] - this.x0 - i * this.c, spz[k] - this.z0 - j * this.c); return sh0[k] < 0 ? d : -d; }
+  private node(i: number, j: number) { const k = j * this.n + i, d = hyp(spx[k] - this.x0 - i * this.c, spz[k] - this.z0 - j * this.c); return sh0[k] < 0 ? d : -d; }
   at(x: number, z: number) { const u = (x - this.x0) / this.c, v = (z - this.z0) / this.c, i = u | 0, j = v | 0, f = u - i, g = v - j; return lerp(lerp(this.node(i, j), this.node(i + 1, j), f), lerp(this.node(i, j + 1), this.node(i + 1, j + 1), f), g); }
 }
 const shore = new Shoreline();
@@ -104,7 +104,7 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
   const maps = new Uint8Array(TN * TN * 8), n = TN, far = cell > 60;
   for (let j = 0, t = 0; j < n; j++) for (let i = 0; i < n; i++, t++) {
     const k = j * CN + i, a = H[k], b = H[k + 1], c = H[k + CN], d = H[k + CN + 1], h = (a + b + c + d) / 4, x = x0 + (i - BORDER + 0.5) * cell, z = z0 + (j - BORDER + 0.5) * cell;
-    const sx = (b + d - a - c) / (2 * cell), sz = (c + d - a - b) / (2 * cell), slope = Math.hypot(sx, sz), il = 1 / Math.hypot(sx, 1, sz);
+    const sx = (b + d - a - c) / (2 * cell), sz = (c + d - a - b) / (2 * cell), slope = hyp(sx, sz), il = 1 / hyp3(sx, 1, sz);
     const inl = IN[k] | IN[k + 1] | IN[k + CN] | IN[k + CN + 1], wl = inl ? Math.max(W[k], W[k + 1], W[k + CN], W[k + CN + 1]) : 0, dep = h - wl; hc[t] = dep;
     const q = (j + M) * B + i + M, r0 = 5, r1 = M - 1, bh = base[q];
     const around = (r: number) => (base[q + r] + base[q - r] + base[q + r * B] + base[q - r * B]) / 4 - bh;

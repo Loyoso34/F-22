@@ -5,6 +5,7 @@ import { rawMaterial } from './gpu';
 import { LAYER } from './shadows';
 import { makeCurve, toClip } from './space';
 import type { SurfaceDeps } from '../world/terrain';
+import { hyp3 } from '../core/math';
 
 export function wireMaterial(d: SurfaceDeps): THREE.NodeMaterial {
   const { light, atm } = d, F = light.frame, curve = makeCurve(F), vP = varyingProperty('vec3', 'wP'), vS = varyingProperty('vec4', 'wS'), vK = varyingProperty('vec2', 'wK');
@@ -21,7 +22,7 @@ export function wireMaterial(d: SurfaceDeps): THREE.NodeMaterial {
 /** `w`: segments of two end points, radius and brightness; 10 + brightness makes a translucent veil such as chain link. */
 export function makeWires(w: Float32Array, m: THREE.NodeMaterial, radius: number): THREE.Mesh {
   const n = w.length / 8, P = new Float32Array(n * 12), T = new Float32Array(n * 12), A = new Float32Array(n * 12), I = new Uint32Array(n * 6);
-  for (let i = 0; i < n; i++) { const o = i * 8, dx = w[o + 3] - w[o], dy = w[o + 4] - w[o + 1], dz = w[o + 5] - w[o + 2], l = Math.hypot(dx, dy, dz) || 1; for (let k = 0; k < 4; k++) { const e = k >> 1, q = i * 12 + k * 3; for (let j = 0; j < 3; j++) P[q + j] = w[o + e * 3 + j]; T[q] = dx / l; T[q + 1] = dy / l; T[q + 2] = dz / l; A[q] = k & 1 ? 1 : -1; A[q + 1] = w[o + 6]; A[q + 2] = w[o + 7]; } I.set([0, 1, 2, 1, 3, 2].map((v) => v + i * 4), i * 6); }
+  for (let i = 0; i < n; i++) { const o = i * 8, dx = w[o + 3] - w[o], dy = w[o + 4] - w[o + 1], dz = w[o + 5] - w[o + 2], l = hyp3(dx, dy, dz) || 1; for (let k = 0; k < 4; k++) { const e = k >> 1, q = i * 12 + k * 3; for (let j = 0; j < 3; j++) P[q + j] = w[o + e * 3 + j]; T[q] = dx / l; T[q + 1] = dy / l; T[q + 2] = dz / l; A[q] = k & 1 ? 1 : -1; A[q + 1] = w[o + 6]; A[q + 2] = w[o + 7]; } I.set([0, 1, 2, 1, 3, 2].map((v) => v + i * 4), i * 6); }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setAttribute('normal', new THREE.BufferAttribute(T, 3)); g.setAttribute('wire', new THREE.BufferAttribute(A, 3)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius);
   const o = new THREE.Mesh(g, m); o.layers.set(LAYER.MAIN); o.renderOrder = 14; o.name = 'wires'; return o;
 }

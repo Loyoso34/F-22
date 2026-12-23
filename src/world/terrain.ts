@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, dFdx, dFdy, dot, float, length, max, min, mix, normalize, pow, reflect, saturate, sign, smoothstep, sqrt, step, texture, varyingProperty, vec2, vec3, vec4, screenUV } from '../render/tsl';
+import { Fn, If, abs, dFdx, dFdy, dot, float, floor, fract, length, max, min, mix, normalize, pow, reflect, saturate, sign, smoothstep, sqrt, step, texture, varyingProperty, vec2, vec3, vec4, screenUV } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { dataTexture, rawMaterial } from '../render/gpu';
 import type { Mirror } from '../render/mirror';
@@ -36,7 +36,7 @@ export class Terrain {
     const vertex = Fn(() => {
       const v = patchVertex(F), h = morphed(tileHeight(store, v.own), v);
       // just below the waterline the ground dips a little, so the shoreline is decided per pixel by the depth map
-      const y = h.sub(smoothstep(1.0, -0.4, h).mul(v.spacing.mul(0.03).add(0.15))).sub(v.skirt.mul(v.size.mul(0.018)));
+      const y = h.sub(smoothstep(1.0, -0.4, h).mul(v.spacing.mul(0.03).add(0.15))).sub(v.skirt);
       const p = vec3(v.p.x, y, v.p.z).toVar(); vP.assign(p); vA.assign(vec3(tileUv(v.own.xy), v.own.z)); vB.assign(vec4(tileUv(v.par.xy), v.par.z, v.k)); return toClip(curve(p));
     })();
     const fragment = Fn(() => {
@@ -52,9 +52,28 @@ export class Terrain {
       const rot = (v: N) => vec2(v.x.mul(55).add(v.y.mul(26)), v.y.mul(55).sub(v.x.mul(26))).div(T);
       const d1 = texture(this.detailA, q.mul(s1)).grad(gx.mul(s1), gy.mul(s1)), d2 = texture(this.detailA, rot(q)).grad(rot(gx), rot(gy)), b1 = texture(this.detailB, q.mul(s1)).grad(gx.mul(s1), gy.mul(s1)), b2 = texture(this.detailB, rot(q)).grad(rot(gx), rot(gy));
       const rock = smoothstep(0.16, 0.34, steep.add(d2.g.sub(0.5).mul(0.12))).mul(smoothstep(0.98, 0.9, m)).toVar(), wood = smoothstep(0.62, 0.78, m).mul(smoothstep(0.95, 0.85, m)).toVar(), sand = smoothstep(0.30, 0.10, m).toVar();
-      const pick = (t: N) => mix(mix(mix(t.r, t.b, sand), t.a, wood), t.g, rock);
+      // desert: bright mineral ground between beach sand and grassland
+      const dry = smoothstep(0.11, 0.17, m).mul(smoothstep(0.44, 0.30, m)).mul(smoothstep(0.13, 0.22, alb.r)).mul(rock.oneMinus()).mul(step(0.3, dep)).toVar();
+      const pick = (t: N) => mix(mix(mix(t.r, t.b, max(sand, dry)), t.a, wood), t.g, rock);
       const L = pick(d1).sub(0.5).mul(near).mul(1.15).add(pick(d2).sub(0.5).mul(mid).mul(vary).mul(mix(float(0.8), float(1.7), rock))).mul(sand.mul(-0.55).add(1)).toVar();
       const tile = vec3(alb).toVar(), cityE = vec3(0).toVar(), cityR = float(0.9).toVar(), town = float(0).toVar(), dPx = dFdx(P.xz).toVar(), dPy = dFdy(P.xz).toVar(); alb.mulAssign(max(L.mul(1.35).add(1), 0.2));
+      // woods seen from afar: groups of crowns with a lit and a shaded side, older and younger stands
+      If(wood.greaterThan(0.01), () => {
+        const at = (p: N, k: number) => texture(noise, p.mul(k / T)).grad(dPx.mul(k / T), dPy.mul(k / T)), h = at(W.xz, 43).r.toVar(), stand = at(W.xz, 11).g.sub(0.5).toVar(), slope = h.sub(at(W.xz.add(light.dir.xz.mul(11)), 43).r);
+        alb.mulAssign(mix(vec3(1), vec3(1.35, 1, 0.8), stand.mul(1.6)).mul(max(h.sub(0.5).mul(0.7).add(slope.mul(2.6)).add(stand.mul(0.8)).add(1), 0.3)).sub(1).mul(wood).add(1));
+      });
+      // desert floor: creosote bushes with their shadows, stones, and washes of paler sand
+      If(dry.greaterThan(0.01), () => {
+        const fp = max(length(dPx), length(dPy)).toVar(), big = texture(noise, W.xz.mul(9 / T)).grad(dPx.mul(9 / T), dPy.mul(9 / T)).rg.toVar(), wash = smoothstep(0.055, 0.012, abs(big.r.sub(0.5))).mul(0.8).toVar(), lean = light.dir.xz.div(max(light.dir.y, 0.35)).mul(-0.75).toVar(), grit = pick(d1).mul(0.6).add(pick(d2).mul(0.4)).sub(0.5);
+        alb.mulAssign(vec3(1.16, 1.15, 1.12).sub(1).mul(wash.mul(dry)).add(1)); alb.mulAssign(grit.mul(near).mul(1.1).mul(dry).add(1));
+        for (const [size, r0, r1, share] of [[6.4, 0.38, 1.05, 0.62], [2.56, 0.12, 0.42, 0.50]]) {
+          const p = W.xz.div(size), id = floor(p), h = texture(noise, id.add(0.5).div(256)).level(0).a.toVar(), h2 = fract(h.mul(91.7)).toVar(), h3 = fract(h.mul(57.3)), h4 = fract(h.mul(23.9)), r = mix(float(r0), float(r1), h2.mul(h2)).toVar(), q = fract(p).sub(0.5).sub(vec2(h3, h4).sub(0.5).mul(0.42)).mul(size).toVar();
+          const on = step(h, big.g.sub(0.5).mul(1.5).add(share).mul(wash.mul(-0.7).add(1))), rag = d1.r.sub(0.5).mul(near).mul(r).mul(1.6), edge = max(fp.mul(0.7), r.mul(0.16)), disc = (v: N) => saturate(r.sub(length(v).add(rag)).div(edge).add(0.5)), tiny = smoothstep(0.7, 2.2, fp.div(r)).oneMinus();
+          const bush = disc(q).mul(on).mul(tiny).toVar(), shade = disc(q.sub(lean.mul(r).mul(0.9))).mul(on).mul(tiny).mul(bush.oneMinus()), stone = step(0.62, h4).mul(size < 3 ? 1 : 0), side2 = dot(q, light.dir.xz).div(r).mul(0.42).add(0.95).max(0.3);
+          alb.mulAssign(shade.mul(dry).mul(-0.62).add(1)); alb.assign(mix(alb, mix(mix(vec3(0.060, 0.062, 0.034), vec3(0.118, 0.106, 0.062), h3), alb.mul(0.72).add(0.03), stone).mul(side2).mul(d1.r.sub(0.5).mul(near).mul(1.4).add(1)), bush.mul(dry).mul(0.92)));
+          alb.mulAssign(tiny.oneMinus().mul(share * Math.PI * ((r0 + (r1 - r0) / 3) / size) ** 2 * 0.9).mul(dry).oneMinus());        // too small to see one by one: their share of the colour
+        }
+      });
       if (this.urban) { const tm = smoothstep(0.88, 0.97, m).mul(step(0.6, dep)).toVar(); If(tm.greaterThan(0.004), () => { const g = this.urban!.surface(P, dPx, dPy, dist, tile, tm); alb.assign(mix(alb, g.alb, g.mask)); cityE.assign(g.emit.mul(tm)); cityR.assign(g.rough); town.assign(g.mask); }); }
       // strata: fine horizontal bands on bare steep rock
       const band = texture(noise, vec2(W.y.mul(1 / 37), q.x.mul(3 / T))).r.sub(0.5).mul(0.55).add(texture(noise, vec2(W.y.mul(1 / 7.3), q.x.mul(5 / T))).g.sub(0.5).mul(0.35));

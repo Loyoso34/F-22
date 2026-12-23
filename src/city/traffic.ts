@@ -15,6 +15,7 @@ import { MAT, MeshBuf } from './mesh';
 import { vehicle } from './parts';
 import { CLS, CYCLE, RATE, SLOT, Slots, TYPES, carHash, typeOf } from './slots';
 import { laneSlots } from './roadmesh';
+import { hyp } from '../core/math';
 
 export interface SlotPart { x: number; z: number; cars: Float32Array | null; }
 /** Length, width, height of the simple shape used far away. */
@@ -104,7 +105,7 @@ export class Traffic {
   }
   private age = 0; private readonly o = [0, 0];
   private gather(c: V3) {
-    const o = this.w.e.origin, a = this.buf.array as Float32Array, R = FAR * this.detail; let n = 0; const l = this.prev.map((p) => [Math.hypot(p.x - c[0], p.z - c[2]), p] as const).sort((x, y) => x[0] - y[0]); this.o[0] = o[0]; this.o[1] = o[2];
+    const o = this.w.e.origin, a = this.buf.array as Float32Array, R = FAR * this.detail; let n = 0; const l = this.prev.map((p) => [hyp(p.x - c[0], p.z - c[2]), p] as const).sort((x, y) => x[0] - y[0]); this.o[0] = o[0]; this.o[1] = o[2];
     for (const [d, p] of l) { if (d > R + 400) break; const s = p.cars!, k = s.length / SLOT; if (n + k > MAX) break; a.set(s, n * SLOT); const dx = p.x - o[0], dz = p.z - o[2]; for (let i = n * SLOT, e = i + s.length; i < e; i += SLOT) { a[i] += dx; a[i + 2] += dz; } n += k; }
     this.count = n; this.buf.clearUpdateRanges(); if (n) this.buf.addUpdateRange(0, n * SLOT); this.buf.needsUpdate = true; for (const m of [this.far, this.lamps]) { (m.geometry as THREE.InstancedBufferGeometry).instanceCount = n; m.visible = n > 0; }
   }

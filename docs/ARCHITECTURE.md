@@ -23,6 +23,18 @@ TypeScript, Vite and Three.js (`WebGPURenderer` with TSL node materials). The on
 2. `Session.frame` updates environment, camera, followers (sound, cockpit, effects) and world streaming.
 3. `RenderEngine.render`: sky tables, environment light, mirror for calm water and wet ramps, ocean FFT, clouds, shadows, opaque scene in HDR with 4x MSAA, transparents, exposure, bloom, tone curve, scaling to native resolution, HUD at native resolution.
 
+### Keeping the CPU side cheap
+
+A phone at 60 frames per second has 16.7 ms for everything, so the drawing code avoids work that three.js repeats per draw or per pass:
+
+- **One walk, many views** (`src/render/graph.ts`). The scene is walked once per frame into a flat list with world matrices and bounding spheres. The main view, the mirror and the four shadow maps only test that list. Solid things are drawn front to back.
+- **Shared parameters** (`uniform` in `src/render/tsl.ts`). Shader parameters belong to the render pass, not to the object, and are uploaded once per pass.
+- **Still objects** (`rawMaterial(..., { still: true })`). Buildings, roads, runways, tree cards and lamps are not examined again until their matrix or a texture changes. Never set it on anything whose vertex data changes.
+- **One submission** (`Submission` in `src/render/gpu.ts`). The command buffers of a frame are collected and sent together. *Rule:* code that draws again in the same frame with the same buffers but other contents, or that resizes or disposes a texture used by waiting passes, has to call `engine.send()` first.
+- **Memoryless multisampling.** The 4x MSAA picture is cleared, drawn and resolved in a single pass, so it never leaves tile memory. Targets are cleared with `draw(...)`, never with a separate `renderer.clear()`.
+
+The multisampled picture is resolved with weights by brightness: every opaque material returns `toned(colour)`, which stores colour and weight, and the post pass divides by the weight again. Without this, edges against the sun or a lamp would alias however many samples there are.
+
 The snapshot (`src/sim/snapshot.ts`) is a flat list of numbers. Everything outside `src/sim` reads only that, and the replay is a recording of it. Input goes the other way through one `PilotInput` object. Nothing moves the aircraft except forces and moments.
 
 ## Flight model
@@ -34,6 +46,7 @@ The snapshot (`src/sim/snapshot.ts`) is a flat list of numbers. Everything outsi
 
 - One deterministic function, `WorldShape.at(x, z)`, gives the height of the ground anywhere. Workers use it to build terrain tiles, physics uses it for contact, cameras for clearance. Ground that can be seen is ground that can be hit.
 - Terrain and sea are a quadtree of patches (512 m to 524 km) with geomorphing. Tiles hold heights, normals and material data and are generated on demand; nothing is downloaded while flying.
+- **Joints between levels.** Which level a patch gets and how far its vertices have moved towards the next one follow from the same distance measure, so both sides of a joint always agree. `tests/patches.test.ts` looks for gaps along every joint in the steepest parts of the world; skirts cover what is left between smooth and rugged neighbours.
 - Buildings, trees and roads are generated per cell in workers at several levels of detail. Traffic and boats follow the same road and sea-lane geometry.
 - **Culling**: view frustum, earth curvature and terrain occlusion. For the last one a worker sweeps 160 sight lines around the camera; what lies behind the skyline is not drawn (`src/world/horizon.ts`).
 - **Floating origin**: the scene origin snaps to 1024 m near the camera; shaders get positions modulo 4096 m, so detail stays sharp anywhere on the map.

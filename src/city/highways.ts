@@ -9,6 +9,7 @@ import type { World } from '../world/world';
 import type { StructureKit } from './material';
 import type { RoadOut } from './roadmesh';
 import type { Traffic } from './traffic';
+import { hyp3 } from '../core/math';
 
 interface Part { state: 0 | 1 | 2; o: THREE.Object3D | null; lamps: THREE.Mesh | null; solids: Float32Array | null; used: number; x: number; z: number; cars: Float32Array | null; }
 interface Item { path: Path; sec: number; bridge: number; x: number; y: number; z: number; r: number; up: boolean; lods: Part[]; }
@@ -25,16 +26,19 @@ export class Highways {
   }
   private place(i: Item, p: Part) { const o = this.w.e.origin; for (const m of [p.o, p.lamps]) m?.position.set(i.x - o[0], 0, i.z - o[2]); }
   private want(i: Item, lod: number, d: number): boolean {
-    const p = i.lods[lod]; p.used = this.tick; if (p.state) return p.state === 2; p.state = 1; this.loading++; const big = i.bridge >= 0;
+    const p = i.lods[lod]; p.used = this.tick; if (!p.state) this.load(i, p, lod, d); return p.state === 2;
+  }
+  private load(i: Item, p: Part, lod: number, d: number) {
+    p.state = 1; this.loading++; const big = i.bridge >= 0;
     this.w.pool.run<RoadOut>({ kind: big ? 'bridge' : 'road', path: i.path.id, n: big ? i.bridge : i.sec, lod } as never, () => (this.tick - p.used > 40 ? -1 : 3.02e5 - d * 0.3), (r) => {
       this.loading--; p.state = 2; p.solids = r.solids; p.cars = r.cars; p.x = i.x; p.z = i.z; const g = new THREE.Group(); if (r.m) g.add(this.kit.make(r.m, big ? 8 : 1, 'road' + lod, i.r + 40, big || lod < 2)); if (r.wires.length) g.add(makeWires(r.wires, this.wire, i.r + 300)); if (g.children.length) { p.o = g; g.visible = false; this.root.add(g); }
       if (r.lights.length) { p.lamps = this.sprites.make(r.lights, i.r + 60); p.lamps.visible = false; this.root.add(p.lamps); } this.place(i, p);
-    }, () => { this.loading--; p.state = 0; }); return false;
+    }, () => { this.loading--; p.state = 0; });
   }
   private update(c: V3) {
     this.tick++; this.cam[0] = c[0]; this.cam[1] = c[1]; this.cam[2] = c[2]; for (const p of this.shown) { if (p.o) p.o.visible = false; if (p.lamps) p.lamps.visible = false; } this.shown.length = 0; const k = this.detail, night = (this.w.e.frame.night.value as number) > 0.02;
     for (const i of this.items) {
-      const d = Math.max(0, Math.hypot(i.x - c[0], i.y - c[1], i.z - c[2]) - i.r), big = i.bridge >= 0, far = big ? 60000 : i.up ? 16000 * k : 5200 * k; if (d > far) continue;
+      const d = Math.max(0, hyp3(i.x - c[0], i.y - c[1], i.z - c[2]) - i.r), big = i.bridge >= 0, far = big ? 60000 : i.up ? 16000 * k : 5200 * k; if (d > far) continue;
       const lod = big ? (d < 4500 * k ? 0 : 1) : d < 700 * k ? 0 : d < 4200 * k || !i.up ? 1 : 2; let p: Part | null = this.want(i, lod, d) ? i.lods[lod] : null; if (!p) p = i.lods.find((q) => q.state === 2) ?? null; if (!p) continue; p.used = this.tick; if (p.o) p.o.visible = true; if (p.lamps) p.lamps.visible = night; this.shown.push(p); if (!big && d < 2400) this.traffic.show(p);
     }
     if (this.tick % 45 === 0) for (const i of this.items) for (const p of i.lods) if (p.state === 2 && this.tick - p.used > 900) { for (const m of [p.o, p.lamps]) if (m) { this.root.remove(m); m.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); } p.o = p.lamps = null; p.solids = p.cars = null; p.state = 0; }

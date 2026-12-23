@@ -3,6 +3,7 @@ import type { V3 } from '../core/math';
 import { dataTexture } from '../render/gpu';
 import { abs, float, fn, max, min, mix, saturate, smoothstep, step, texture, uniform, vec2 } from '../render/tsl';
 import type { WorkerPool } from './pool';
+import { hyp, hyp3 } from '../core/math';
 
 const N = 512, SIZES: [number, number] = [24000, 260000];
 /**
@@ -29,8 +30,8 @@ export class TerrainShade {
   setOrigin(o: V3) { this.center.value.set(this.abs[0] - o[0], this.abs[1] - o[2]); }
   update(cam: V3, dir: THREE.Vector3, origin: V3) {
     if (dir.y > 0.55 || dir.y < 0.002) { this.on.value = dir.y > 0.55 ? 0 : this.on.value; if (dir.y > 0.55) this.last.x = 1e12; return; }
-    const l = this.last, moved = Math.hypot(cam[0] - l.x, cam[2] - l.z), turn = Math.hypot(dir.x - l.dx, dir.y - l.dy, dir.z - l.dz); if (this.busy || (moved < 3500 && turn < 0.0045)) return;
-    this.busy = true; const c = SIZES[1] / N, cx = Math.round(cam[0] / c) * c, cz = Math.round(cam[2] / c) * c, hl = Math.hypot(dir.x, dir.z) || 1e-6; this.last = { x: cam[0], z: cam[2], dx: dir.x, dy: dir.y, dz: dir.z };
+    const l = this.last, moved = hyp(cam[0] - l.x, cam[2] - l.z), turn = hyp3(dir.x - l.dx, dir.y - l.dy, dir.z - l.dz); if (this.busy || (moved < 3500 && turn < 0.0045)) return;
+    this.busy = true; const c = SIZES[1] / N, cx = Math.round(cam[0] / c) * c, cz = Math.round(cam[2] / c) * c, hl = hyp(dir.x, dir.z) || 1e-6; this.last = { x: cam[0], z: cam[2], dx: dir.x, dy: dir.y, dz: dir.z };
     this.pool.run<{ data: Float32Array }>({ kind: 'shade', cx, cz, dx: dir.x / hl, dz: dir.z / hl, tan: dir.y / hl, sizes: SIZES } as never, () => 5e5, (r) => {
       for (let i = 0; i < r.data.length; i++) this.data[i] = THREE.DataUtils.toHalfFloat(Math.max(-2000, Math.min(9000, r.data[i])));
       this.cpu = r.data; this.tex.needsUpdate = true; this.abs = [cx, cz]; this.setOrigin(origin); this.soft.value = 2 + 30 * (dir.y / hl); this.on.value = 1; this.busy = false;

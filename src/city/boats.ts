@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
 import { hash01 } from '../world/noise';
-import { Fn, abs, attribute, cos, exp, float, length, max, mix, saturate, screenUV, select, sin, smoothstep, sqrt, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, abs, attribute, cos, exp, exp2, float, length, max, min, mix, saturate, screenUV, select, sin, smoothstep, sqrt, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { rawMaterial } from '../render/gpu';
 import { LC, LIGHT_STRIDE, LightList } from '../render/lights';
@@ -11,13 +11,14 @@ import { LAYER } from '../render/shadows';
 import { makeCurve, toClipNear } from '../render/space';
 import { ANCHORED, COURSES } from '../world/searoutes';
 import { groundLight } from '../world/terrain';
-import { PATCH } from '../world/waves';
+import { PATCH, SEA_LEVELS } from '../world/waves';
 import type { World } from '../world/world';
 import { course } from './course';
 import type { Course } from './course';
 import { StructureKit } from './material';
 import { MeshBuf } from './mesh';
 import { boat, bulker, containerShip, cruiseShip, sailboat } from './ships';
+import { hyp, hyp3 } from '../core/math';
 
 /** length, beam, speed m/s, wake strength, heel or trim, mesh scale */
 const KINDS = {
@@ -55,7 +56,7 @@ export class Boats {
   /** Sea surface height and slope below a point, averaged over a length. */
   private sea(p: N, L: N, ex: N): { h: N; s: N } {
     const o = this.w.waves.out, F = this.w.deps.light.frame, W = p.add(F.originMod), g = [mix(float(0.05), float(1), ex.mul(ex)), mix(float(0.22), float(1), ex)], k = this.w.ocean.strength, l = [0, 1].map((i) => max(L.mul(256 / PATCH[i]).mul(0.5), 1).log2()), h = float(0).toVar(), s = vec2(0).toVar();
-    for (const i of [0, 1]) { const uv = W.div(PATCH[i]), m = g[i].mul(k); h.addAssign(texture(o[i].textures[0], uv).level(l[i]).y.mul(m)); s.addAssign(texture(o[i].textures[1], uv).level(l[i]).xy.mul(m)); } return { h, s };
+    for (const i of [0, 1]) { const uv = W.div(PATCH[i]), m = g[i].mul(k).mul(exp2(min(float(SEA_LEVELS - 1).sub(l[i]), 0))); h.addAssign(texture(o[i].textures[0], uv).level(l[i]).y.mul(m)); s.addAssign(texture(o[i].textures[1], uv).level(l[i]).xy.mul(m)); } return { h, s };
   }
   private pose() {
     const F = this.w.deps.light.frame, a = attribute('b0', 'vec4'), b = attribute('b1', 'vec4'), c = attribute('b2', 'vec4'), sea = this.sea(a.xy, b.x, c.x), fast = smoothstep(4, 14, b.z).mul(c.y).toVar(), dir = a.zw, sail = c.w, t = F.time, ph = c.z.mul(6.283), rock = sin(t.mul(1.1).add(ph)).mul(0.03).mul(smoothstep(60, 12, b.x)), side = dir.x.mul(this.windH.y).sub(dir.y.mul(this.windH.x)), roll = sail.mul(side).mul(0.24).add(rock).add(b.w.mul(b.z.mul(b.z)).mul(0.05)).toVar(), cr = cos(roll).toVar(), sr = sin(roll).toVar(), trim = fast.mul(0.055).add(sin(t.mul(1.7).add(ph.mul(3))).mul(0.012).mul(fast));
@@ -78,13 +79,15 @@ export class Boats {
     })();
     return rawMaterial('wake', vertex, fragment, { transparent: true, side: THREE.DoubleSide, depthWrite: false });
   }
+  private setOf(k: Unit['k'], lod: number) { let i = 0; while (this.sets[i].k !== k || this.sets[i].lod !== lod) i++; return this.sets[i]; }
+  private record(a: Float32Array, n: number, u: Unit, o: V3) { const e = n * STRIDE, K = KINDS[u.k]; a[e] = u.x - o[0]; a[e + 1] = u.z - o[2]; a[e + 2] = u.hx; a[e + 3] = u.hz; a[e + 4] = K.L; a[e + 5] = K.B; a[e + 6] = u.c ? u.v : 0; a[e + 7] = u.q; a[e + 8] = u.ex; a[e + 9] = K.plane; a[e + 10] = u.tint; a[e + 11] = u.k === 'sail' ? 1 : 0; }
   private update(c: V3, dt: number) {
     const o = this.w.e.origin, night = (this.w.e.frame.night.value as number) > 0.02, wk = this.wakes.buf.array as Float32Array, wd = this.w.waves.state.dir; this.windH.value.set(Math.cos(wd), Math.sin(wd)); let nw = 0, nl = 0; for (const s of this.sets) s.n = 0; this.count = 0;
     for (const u of this.units) {
-      const K = KINDS[u.k]; if (u.c) { const C = u.c; u.s = (u.s + u.v * dt) % C.len; const f = (u.s / C.len) * C.n, i = Math.floor(f) % C.n, j = (i + 1) % C.n, t = f - Math.floor(f); u.x = C.x[i] + (C.x[j] - C.x[i]) * t; u.z = C.z[i] + (C.z[j] - C.z[i]) * t; const hx = C.hx[i] + (C.hx[j] - C.hx[i]) * t, hz = C.hz[i] + (C.hz[j] - C.hz[i]) * t, l = Math.hypot(hx, hz) || 1; u.hx = hx / l; u.hz = hz / l; u.q = C.k[i] + (C.k[j] - C.k[i]) * t; } else { const a = wd + Math.PI + (u.tint - 0.5) * 0.5; u.hx = Math.cos(a); u.hz = Math.sin(a); }
-      const dx = u.x - c[0], dz = u.z - c[2], d = Math.hypot(dx, c[1], dz); if (d > K.far * (K.L > 100 ? 1 : this.detail)) continue; this.count++;
-      const S = this.sets.find((q) => q.k === u.k && q.lod === (d < K.near ? 0 : 1))!; const rec = (a: Float32Array, n: number) => { const e = n * STRIDE; a[e] = u.x - o[0]; a[e + 1] = u.z - o[2]; a[e + 2] = u.hx; a[e + 3] = u.hz; a[e + 4] = K.L; a[e + 5] = K.B; a[e + 6] = u.c ? u.v : 0; a[e + 7] = u.q; a[e + 8] = u.ex; a[e + 9] = K.plane; a[e + 10] = u.tint; a[e + 11] = u.k === 'sail' ? 1 : 0; };
-      if (S.n < MAX) rec(S.buf.array as Float32Array, S.n++); if (u.c && d < 14000 && nw < MAX) rec(wk, nw++);
+      const K = KINDS[u.k]; if (u.c) { const C = u.c; u.s = (u.s + u.v * dt) % C.len; const f = (u.s / C.len) * C.n, i = Math.floor(f) % C.n, j = (i + 1) % C.n, t = f - Math.floor(f); u.x = C.x[i] + (C.x[j] - C.x[i]) * t; u.z = C.z[i] + (C.z[j] - C.z[i]) * t; const hx = C.hx[i] + (C.hx[j] - C.hx[i]) * t, hz = C.hz[i] + (C.hz[j] - C.hz[i]) * t, l = hyp(hx, hz) || 1; u.hx = hx / l; u.hz = hz / l; u.q = C.k[i] + (C.k[j] - C.k[i]) * t; } else { const a = wd + Math.PI + (u.tint - 0.5) * 0.5; u.hx = Math.cos(a); u.hz = Math.sin(a); }
+      const dx = u.x - c[0], dz = u.z - c[2], d = hyp3(dx, c[1], dz); if (d > K.far * (K.L > 100 ? 1 : this.detail)) continue; this.count++;
+      const S = this.setOf(u.k, d < K.near ? 0 : 1);
+      if (S.n < MAX) this.record(S.buf.array as Float32Array, S.n++, u, o); if (u.c && d < 14000 && nw < MAX) this.record(wk, nw++, u, o);
       if (night && nl < MAX * 2 - 2) { const H = K.L > 100 ? 44 : 1.5 + K.L * 0.22, port = -dx * u.hz + dz * u.hx > 0; for (const [y, col, cd] of [[H, LC.white, K.L > 100 ? 1500 : 160], [H * 0.6, port ? LC.red : LC.green, 60]] as const) { const e = nl++ * LIGHT_STRIDE, a = this.lampBuf; a[e] = u.x - o[0]; a[e + 1] = y; a[e + 2] = u.z - o[2]; a[e + 3] = col[0]; a[e + 4] = col[1]; a[e + 5] = col[2]; a[e + 6] = cd; a[e + 7] = 0; a[e + 11] = 0; } }
     }
     const send = (b: THREE.InstancedInterleavedBuffer, n: number, st: number) => { b.clearUpdateRanges(); b.addUpdateRange(0, n * st); b.needsUpdate = true; }; for (const s of this.sets) { s.geo.instanceCount = s.n; s.mesh.visible = s.n > 0; if (s.cast) s.cast.visible = s.n > 0; if (s.n) send(s.buf, s.n, STRIDE); }

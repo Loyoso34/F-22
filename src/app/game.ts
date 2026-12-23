@@ -72,7 +72,7 @@ export class Game {
   private begin() { this.state = 'flight'; this.s.paused = false; show(this.panels.travel, false); this.deck.mode('flight'); this.lookT = 9; void this.wake(); }
   pause() { if (this.state !== 'flight') return; this.state = 'paused'; this.s.paused = true; this.deck.mode('off'); this.panels.toggleSide(false); this.panels.hint(''); show(this.panels.pause, true); }
   resume() { if (this.state !== 'paused') return; show(this.panels.pause, false); this.state = 'flight'; this.s.paused = false; this.deck.mode('flight'); this.last = 0; }
-  startReplay() { const { s } = this; if (s.replay.length < 1) return; this.closeAll(); this.state = 'replay'; s.paused = false; s.replay.begin(Math.max(0, s.replay.length - 45)); if (s.rig.inside) s.rig.set('flyby', true); show(this.panels.rep, true); this.deck.mode('look'); s.e.cut(); }
+  startReplay() { const { s } = this; if (s.replay.length < 1) return; this.closeAll(); this.state = 'replay'; s.paused = false; s.replay.begin(Math.max(0, s.replay.length - 45)); if (s.rig.inside) s.rig.set('flyby', true); show(this.panels.rep, true); this.deck.mode('look'); s.renew(); }
   endReplay() { const { s } = this; s.replay.playing = false; show(this.panels.rep, false); s.rig.set(this.preset.camera, true); s.e.cut(); s.paused = true; if (s.sim.ac.crashed) { this.state = 'lost'; this.deck.mode('off'); show(this.panels.lost, true); } else { this.state = 'paused'; this.deck.mode('off'); show(this.panels.pause, true); } }
   private openSettings(from: 'menu' | 'paused') { this.settingsFrom = from; this.menu.open('none'); show(this.panels.pause, false); this.settings.draw(); show(this.settings.root, true); }
 
@@ -81,7 +81,7 @@ export class Game {
   private cycleHud() { const { s } = this; if (!s.showHud) { s.showHud = true; s.hud.declutter = 0; } else if (s.hud.declutter < 2) s.hud.declutter++; else s.showHud = false; }
   toggleGear() { const { s } = this, ac = s.sim.ac; if (ac.wow && s.sim.input.gearDown) { this.panels.toast(t('h.gearweight')); return; } s.sim.input.gearDown = !s.sim.input.gearDown; }
   private toggleAutopilot() { const { ap, ac } = this.s.sim; if (ap.on) ap.off(ac); else if (!ap.engage(ac)) this.panels.toast(t('h.noap')); else { ap.toggleAlt(ac); if (Math.abs(ac.phi) < 0.12) ap.toggleHdg(ac); } }
-  private event(e: SimEvent) { if (e.type === 'crash' && this.state === 'flight') { this.lostT = 0; this.reason = e.reason; this.deck.mode('off'); this.panels.toggleSide(false); if (this.s.rig.inside) { this.s.rig.set('far', true); this.s.e.cut(); } } }
+  private event(e: SimEvent) { if (e.type === 'crash' && this.state === 'flight') { this.lostT = 0; this.reason = e.reason; this.deck.mode('off'); this.panels.toggleSide(false); } }
   private reason: CrashReason = 'terrain';
   private async wake() { try { if (!this.lock && this.state === 'flight' && !document.hidden) { this.lock = await navigator.wakeLock.request('screen'); this.lock.addEventListener('release', () => (this.lock = null)); } } catch { /* the screen may dim; nothing else depends on it */ } }
 

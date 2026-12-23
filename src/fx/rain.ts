@@ -4,6 +4,7 @@ import type { V3 } from '../core/math';
 import { rawMaterial } from '../render/gpu';
 import type { RenderEngine } from '../render/engine';
 import { LAYER } from '../render/shadows';
+import { hyp3 } from '../core/math';
 
 const MAX = 1500, BOX: V3 = [34, 24, 34], FALL = 8.6;
 /** Falling rain around the camera. Drops keep their place in the world: the box wraps, the drops do not follow. */
@@ -16,7 +17,7 @@ export class Rain {
   }
   /** amount 0..1, camera position in world metres; `inside` keeps drops out of the cockpit. */
   update(amount: number, wind: V3, inside: boolean, dt: number) {
-    const c = this.e.camAbs, jump = Math.hypot(c[0] - this.last[0], c[1] - this.last[1], c[2] - this.last[2]) > 60; this.mesh.visible = amount > 0.02; this.geo.instanceCount = Math.round(MAX * Math.min(1, amount));
+    const c = this.e.camAbs, jump = hyp3(c[0] - this.last[0], c[1] - this.last[1], c[2] - this.last[2]) > 60; this.mesh.visible = amount > 0.02; this.geo.instanceCount = Math.round(MAX * Math.min(1, amount));
     if (dt > 0) for (let i = 0; i < 3; i++) { const v = jump ? this.vel[i] : (c[i] - this.last[i]) / dt; this.vel[i] += (v - this.vel[i]) * Math.min(1, dt * 14); const fall = i === 1 ? -FALL : wind[i]; this.off[i] = (((this.off[i] + fall * dt - (jump ? 0 : c[i] - this.last[i])) % BOX[i]) + BOX[i]) % BOX[i]; }
     this.last[0] = c[0]; this.last[1] = c[1]; this.last[2] = c[2]; (this.flow.value as THREE.Vector3).set(this.off[0], this.off[1], this.off[2]); (this.rel.value as THREE.Vector3).set(wind[0] - this.vel[0], -FALL - this.vel[1], wind[2] - this.vel[2]); this.near.value = inside ? 3.4 : 0.6;
   }

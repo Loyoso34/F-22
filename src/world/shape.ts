@@ -1,5 +1,5 @@
 import type { Rdt } from '../core/rdt';
-import { clamp, sat, smooth } from '../core/math';
+import { clamp, sat, smooth, hyp } from '../core/math';
 import { SURF } from '../sim/gear';
 import { AIRFIELDS, LAKES, SHAPES } from './design';
 import type { Pt } from './design';
@@ -52,11 +52,11 @@ export class WorldShape {
     this.biome = new BiomeRaster(d.biome, d.meta.biome);
     this.fills = SHAPES.map((s) => ({ p: new Poly(s.pts), kind: s.kind, h: s.h, edge: s.edge, name: s.name }));
     this.fields = AIRFIELDS.map((a) => {
-      const strip = (p: Pt, q: Pt, w: number, surf: number, ext = 0): Strip => { const dx = q[0] - p[0], dz = q[1] - p[1], l = Math.hypot(dx, dz); return { x: (p[0] + q[0]) * 500, z: (p[1] + q[1]) * 500, ux: dx / l, uz: dz / l, hl: l * 500 + ext, hw: w / 2, surf }; };
+      const strip = (p: Pt, q: Pt, w: number, surf: number, ext = 0): Strip => { const dx = q[0] - p[0], dz = q[1] - p[1], l = hyp(dx, dz); return { x: (p[0] + q[0]) * 500, z: (p[1] + q[1]) * 500, ux: dx / l, uz: dz / l, hl: l * 500 + ext, hw: w / 2, surf }; };
       const S = (k: 'concrete' | 'asphalt') => (k === 'concrete' ? SURF.CONCRETE : SURF.ASPHALT);
       const runways = a.runways.map((r) => { const t = (r.hdg * Math.PI) / 180; return { x: r.x * 1000, z: r.z * 1000, ux: Math.sin(t), uz: -Math.cos(t), hl: r.len / 2, hw: r.wid / 2, surf: S(r.surface) }; });
       const ground = new Poly(a.ground), cx = (ground.x0 + ground.x1) / 2, cz = (ground.z0 + ground.z1) / 2;
-      return { id: a.id, elev: a.elev, ground, runways, taxi: a.taxiways.flatMap((t) => t.pts.slice(1).map((q, i) => strip(t.pts[i], q, t.w, SURF.ASPHALT, t.w / 2 - 1))), aprons: a.aprons.map((p) => ({ p: new Poly(p.pts), surf: S(p.kind) })), cx, cz, r: Math.hypot(ground.x1 - cx, ground.z1 - cz) + 400 };
+      return { id: a.id, elev: a.elev, ground, runways, taxi: a.taxiways.flatMap((t) => t.pts.slice(1).map((q, i) => strip(t.pts[i], q, t.w, SURF.ASPHALT, t.w / 2 - 1))), aprons: a.aprons.map((p) => ({ p: new Poly(p.pts), surf: S(p.kind) })), cx, cz, r: hyp(ground.x1 - cx, ground.z1 - cz) + 400 };
     });
     // --- rivers
     const v = new DataView(d.rivers.buffer, d.rivers.byteOffset), n = v.getUint32(0, true), off = Array.from({ length: n + 1 }, (_, i) => v.getUint32(8 + i * 4, true)), b = 8 + (n + 1) * 4;
@@ -104,7 +104,7 @@ export class WorldShape {
   private nearRiver(x: number, z: number, riv: number[]) {
     const R = this.river; let b = 1e9;
     for (let q = 0; q < riv.length; q++) {
-      const i = riv[q], px = x - R[i], pz = z - R[i + 1], ex = R[i + 2], ez = R[i + 3], t = sat((px * ex + pz * ez) / (ex * ex + ez * ez)), d = Math.hypot(px - ex * t, pz - ez * t) - R[i + 4] - (R[i + 5] - R[i + 4]) * t;
+      const i = riv[q], px = x - R[i], pz = z - R[i + 1], ex = R[i + 2], ez = R[i + 3], t = sat((px * ex + pz * ez) / (ex * ex + ez * ez)), d = hyp(px - ex * t, pz - ez * t) - R[i + 4] - (R[i + 5] - R[i + 4]) * t;
       if (d < b) { b = d; this.rh = R[i + 4] + (R[i + 5] - R[i + 4]) * t; this.rl = R[i + 6] + (R[i + 7] - R[i + 6]) * t; }
     }
     this.rb = b;
@@ -134,7 +134,7 @@ export class WorldShape {
     const met = this.metro.inside(x, z), wild = met > 0 ? smooth(3000, 0, met) : 1, can = this.canyon.inside(x, z) > 800;
     if (h > 0.6 && wild > 0) {
       // --- gullies and ridges aligned with the fall line, amplitude follows steepness
-      const s = Math.hypot(sx, sz), k = smooth(0.035, 0.36, s) * wild * smooth(2, 30, h);
+      const s = hyp(sx, sz), k = smooth(0.035, 0.36, s) * wild * smooth(2, 30, h);
       if (k > 0.004) {
         const wx = noise2(x / 330, z / 330, 21) * 90 + noise2(x / 90, z / 90, 23) * 26, wz = noise2(x / 330, z / 330, 22) * 90 + noise2(x / 90, z / 90, 24) * 26, gx = x + (can ? 0.25 : 1) * wx, gz = z + (can ? 0.25 : 1) * wz;
         const dx = -sz * 2.4, dz = sx * 2.4, m = 0.75 + 0.6 * noise2(x / 1700, z / 1700, 25); let l = can ? 58 : 430, a = (can ? 2.6 : 30) * k * m, bx = 0, bz = 0;
@@ -155,7 +155,7 @@ export class WorldShape {
     // --- lakes
     for (const l of this.lakes) {
       const dx = x - l.x, dz = z - l.z; if (Math.abs(dx) > l.a * 1.8 || Math.abs(dz) > l.a * 1.8) continue;
-      const r = Math.hypot((dx * l.c + dz * l.s) / l.a, (-dx * l.s + dz * l.c) / l.b) + fbm2(x / 2100, z / 2100, 5, 81) * 0.2;
+      const r = hyp((dx * l.c + dz * l.s) / l.a, (-dx * l.s + dz * l.c) / l.b) + fbm2(x / 2100, z / 2100, 5, 81) * 0.2;
       if (r < 1.6) { const t = smooth(0.985, 1.6, r); h = l.level + (h - l.level) * t + (r < 1 ? -26 * smooth(1, 0.55, r) - 0.4 * smooth(1, 0.98, r) : 2.0 * smooth(1, 1.02, r) * (1 - t)); if (r < 1.12) { this.water = l.level; this.inland = true; } }
     }
     // --- rivers

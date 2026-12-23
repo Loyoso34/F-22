@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { clamp, damp, sat, smooth } from '../core/math';
+import { clamp, damp, sat, smooth, hyp, hyp3 } from '../core/math';
 import type { V3 } from '../core/math';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
@@ -39,7 +39,7 @@ export class Director implements Follower {
     // --- engines
     for (const k of ['L', 'R'] as const) { const n1 = g(('n1' + k) as never), n2 = g(('n2' + k) as never), lit = smooth(0.32, 0.6, n2); this.set(('n1' + k) as Param, n1); this.set(('n2' + k) as Param, n2); this.set(('ab' + k) as Param, g(('ab' + k) as never)); this.set(('jet' + k) as Param, lit * (0.05 + 0.95 * Math.pow(sat((n1 - 0.3) / 0.7), 1.6))); }
     // --- path to a listener outside
-    const p: V3 = [g('x'), g('y'), g('z')]; if (run) this.path.move(p, dt); let r = Math.max(4, Math.hypot(p[0] - L[0], p[1] - L[1], p[2] - L[2])), x = p[0], y = p[1], z = p[2], delay = r / SOUND_SPEED, heard = 1;
+    const p: V3 = [g('x'), g('y'), g('z')]; if (run) this.path.move(p, dt); let r = Math.max(4, hyp3(p[0] - L[0], p[1] - L[1], p[2] - L[2])), x = p[0], y = p[1], z = p[2], delay = r / SOUND_SPEED, heard = 1;
     if (still && !menu && run) { const a = this.path.hear(L, cut); if (a.heard) { ({ x, y, z, r, delay } = a); } else heard = 0; if (a.boom) this.shot('boom', clamp(0.25 + 0.75 * Math.sqrt(500 / a.r), 0.2, 1), sat(a.r / 9000)); }
     const gain = Math.min(1.1, Math.pow(30 / r, 0.82)); this.out.r = r; this.out.gain = gain; this.f.set(0, 0, 1).applyQuaternion(this.q.set(g('qx'), g('qy'), g('qz'), g('qw'))); this.d.set(L[0] - x, L[1] - y, L[2] - z).divideScalar(r); const th = Math.acos(clamp(this.f.dot(this.d), -1, 1)); this.d.negate().applyQuaternion(this.q.copy(rig.q).invert());
     this.set('dirRoar', jetBeam(th)); this.set('dirWhine', bladeBeam(th)); this.set('delay', delay); this.set('gain', gain * heard * (menu ? 0 : 1)); this.set('cut', 16000 / (1 + r / 220)); this.set('pan', this.d.x); this.set('behind', sat(this.d.z)); this.set('wet', 0.10 + 0.38 * sat(r / 2400)); this.set('inside', inside ? 1 : 0);
@@ -54,9 +54,9 @@ export class Director implements Follower {
     if ((this.placeT -= dt || 0.016) < 0) { this.placeT = 0.6; this.look(s, L); } const slow = menu || still ? 1 : 1 - smooth(15, 70, g('tas')), quiet = slow * (menu ? 1 : 1 - 0.75 * sat(g('n2L') + g('n2R'))) * (inside ? 0.25 + 0.75 * g('canopy') : 1), h = Math.max(0, L[1] - Math.max(0, s.w.shape.at(L[0], L[2]))), low = Math.exp(-h / 70), sun = (s.e.sun as THREE.Vector3).y, dry = 1 - sat(w.rain * 2);
     this.set('sea', this.place.sea * low * slow * (menu ? 0.42 : 0.55)); this.set('town', this.place.town * Math.exp(-h / 400) * slow * 0.5); this.set('birds', smooth(-0.03, 0.12, sun) * dry * low * quiet * this.place.land * 0.6); this.set('crickets', smooth(0.0, -0.12, sun) * dry * low * quiet * this.place.land * 0.7); this.set('breeze', sat(w.wind / 14) * slow * 0.45); this.set('music', menu ? 0.9 : 0);
     // --- warnings
-    let m = 0; if (run && !menu && !s.replay.playing) { for (const a of s.data.alerts) { if (s.data.silenced(a.id)) continue; m |= a.id === 'pullup' ? WARN.pullup : a.id === 'aoa' ? WARN.aoa : a.id === 'overg' ? WARN.overg : a.id === 'vne' ? WARN.speed : a.id === 'gear' ? WARN.gear : 0; } const M = s.data.master; if (M !== this.master) { if (M === 'W' && !m) this.shot('alarm', 0.9); else if (M === 'C' && this.master !== 'W') this.shot('caution', 0.8); this.master = M; } } this.set('warn', crashed ? 0 : m);
+    let m = 0; if (run && !menu && !crashed && !s.replay.playing) { for (const a of s.data.alerts) { if (s.data.silenced(a.id)) continue; m |= a.id === 'pullup' ? WARN.pullup : a.id === 'aoa' ? WARN.aoa : a.id === 'overg' ? WARN.overg : a.id === 'vne' ? WARN.speed : a.id === 'gear' ? WARN.gear : 0; } const M = s.data.master; if (M !== this.master) { if (M === 'W' && !m) this.shot('alarm', 0.9); else if (M === 'C' && this.master !== 'W') this.shot('caution', 0.8); this.master = M; } } this.set('warn', crashed ? 0 : m);
     this.send({ p: this.c }); if (cut) this.send({ flush: true });
   }
   /** What surrounds the listener: share of shore, town and land within earshot. */
-  private look(s: Session, L: V3) { let wet = 0, n = 0; for (const r of [40, 130, 320]) for (let a = 0; a < 6; a++) { const t = a * 1.047 + r; wet += s.w.shape.at(L[0] + Math.cos(t) * r, L[2] + Math.sin(t) * r) < 0 ? 1 : 0; n++; } const f = wet / n; this.place.sea = f < 0.01 ? 0 : 0.35 + 0.65 * Math.min(1, 4 * f * (1 - f) + (f > 0.5 ? 0.2 : 0)); this.place.land = 1 - smooth(0.5, 1, f); this.place.town = smooth(9500, 2500, Math.hypot(L[0], L[2])); }
+  private look(s: Session, L: V3) { let wet = 0, n = 0; for (const r of [40, 130, 320]) for (let a = 0; a < 6; a++) { const t = a * 1.047 + r; wet += s.w.shape.at(L[0] + Math.cos(t) * r, L[2] + Math.sin(t) * r) < 0 ? 1 : 0; n++; } const f = wet / n; this.place.sea = f < 0.01 ? 0 : 0.35 + 0.65 * Math.min(1, 4 * f * (1 - f) + (f > 0.5 ? 0.2 : 0)); this.place.land = 1 - smooth(0.5, 1, f); this.place.town = smooth(9500, 2500, hyp(L[0], L[2])); }
 }

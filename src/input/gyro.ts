@@ -1,4 +1,4 @@
-import { DEG, clamp } from '../core/math';
+import { DEG, clamp, hyp } from '../core/math';
 
 type Askable = { requestPermission?: () => Promise<'granted' | 'denied'> };
 /** Optional tilt steering. The phone's attitude when enabled, or when re-centred, is the neutral position. */
@@ -15,7 +15,7 @@ export class Tilt {
     if (e.beta === null || e.gamma === null) return; const b = e.beta * DEG, g = e.gamma * DEG;
     // gravity in the phone's portrait axes, then turned into the current screen orientation
     const px = Math.sin(g) * Math.cos(b), py = -Math.sin(b), pz = -Math.cos(b) * Math.cos(g), a = (screen.orientation?.angle ?? 90) * DEG, c = Math.cos(a), s = Math.sin(a), k = 0.35; this.gx += (px * c - py * s - this.gx) * k; this.gy += (px * s + py * c - this.gy) * k; this.gz += (pz - this.gz) * k;
-    if (!this.n0) this.n0 = [this.gx, this.gy, this.gz]; const n = this.n0, roll = Math.atan2(this.gx, Math.hypot(this.gy, this.gz)) - Math.atan2(n[0], Math.hypot(n[1], n[2])), pitch = Math.atan2(this.gz, -this.gy) - Math.atan2(n[2], -n[1]);
+    if (!this.n0) this.n0 = [this.gx, this.gy, this.gz]; const n = this.n0, roll = Math.atan2(this.gx, hyp(this.gy, this.gz)) - Math.atan2(n[0], hyp(n[1], n[2])), pitch = Math.atan2(this.gz, -this.gy) - Math.atan2(n[2], -n[1]);
     this.x = clamp(roll / (28 * DEG), -1, 1); this.y = clamp(Math.atan2(Math.sin(pitch), Math.cos(pitch)) / (24 * DEG), -1, 1);
   };
 }

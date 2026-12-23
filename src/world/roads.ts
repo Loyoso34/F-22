@@ -2,7 +2,7 @@
  * The road network as geometry: smooth alignments with vertical profiles, interchange ramps, and queries for terrain
  * grading, painting, planting, traffic and landing on decks. Deterministic, built once per thread.
  */
-import { clamp, lerp, sat, smooth } from '../core/math';
+import { clamp, lerp, sat, smooth, hyp } from '../core/math';
 import { ROADS } from './design';
 
 export type PathKind = 'freeway' | 'causeway' | 'rural' | 'ramp';
@@ -25,9 +25,9 @@ const HC = 256, key = (i: number, j: number) => (j + 4096) * 8192 + i + 4096;
 
 /** Tangents joined by circular arcs, sampled at even spacing. */
 function align(pts: readonly (readonly number[])[], R0: number): [number, number][] {
-  const P = pts.map((p) => [p[0] * 1000, p[1] * 1000]), out: [number, number][] = [[P[0][0], P[0][1]]], line = (a: number[], b: number[]) => { const l = Math.hypot(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 5)); for (let i = 1; i <= n; i++) out.push([lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n)]); }; let at = P[0];
+  const P = pts.map((p) => [p[0] * 1000, p[1] * 1000]), out: [number, number][] = [[P[0][0], P[0][1]]], line = (a: number[], b: number[]) => { const l = hyp(b[0] - a[0], b[1] - a[1]), n = Math.max(1, Math.round(l / 5)); for (let i = 1; i <= n; i++) out.push([lerp(a[0], b[0], i / n), lerp(a[1], b[1], i / n)]); }; let at = P[0];
   for (let i = 1; i < P.length - 1; i++) {
-    const [a, b, c] = [P[i - 1], P[i], P[i + 1]], u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]], lu = Math.hypot(u[0], u[1]), lv = Math.hypot(v[0], v[1]); u[0] /= lu; u[1] /= lu; v[0] /= lv; v[1] /= lv; const cr = u[0] * v[1] - u[1] * v[0], th = Math.acos(clamp(u[0] * v[0] + u[1] * v[1], -1, 1)); if (th < 0.004) { line(at, b); at = b; continue; }
+    const [a, b, c] = [P[i - 1], P[i], P[i + 1]], u = [b[0] - a[0], b[1] - a[1]], v = [c[0] - b[0], c[1] - b[1]], lu = hyp(u[0], u[1]), lv = hyp(v[0], v[1]); u[0] /= lu; u[1] /= lu; v[0] /= lv; v[1] /= lv; const cr = u[0] * v[1] - u[1] * v[0], th = Math.acos(clamp(u[0] * v[0] + u[1] * v[1], -1, 1)); if (th < 0.004) { line(at, b); at = b; continue; }
     const t = Math.min(R0 * Math.tan(th / 2), 0.46 * Math.min(lu, lv)), R = t / Math.tan(th / 2), p0 = [b[0] - u[0] * t, b[1] - u[1] * t]; line(at, p0); const s = Math.sign(cr), cx = p0[0] - u[1] * R * s, cz = p0[1] + u[0] * R * s, n = Math.max(2, Math.ceil((R * th) / 5)); for (let k = 1; k <= n; k++) { const f = (k / n) * th * s, dx = p0[0] - cx, dz = p0[1] - cz; out.push([cx + dx * Math.cos(f) - dz * Math.sin(f), cz + dx * Math.sin(f) + dz * Math.cos(f)]); } at = [b[0] + v[0] * t, b[1] + v[1] * t];
   }
   line(at, P[P.length - 1]); return out;
@@ -46,15 +46,15 @@ export class RoadNet {
     this.paths.forEach((p) => { for (let i = 0; i < p.n - 1; i++) { const m = p.w / 2 + 70, x0 = Math.min(p.x[i], p.x[i + 1]) - m, x1 = Math.max(p.x[i], p.x[i + 1]) + m, z0 = Math.min(p.z[i], p.z[i + 1]) - m, z1 = Math.max(p.z[i], p.z[i + 1]) + m; for (let c = Math.floor(z0 / HC); c <= Math.floor(z1 / HC); c++) for (let a = Math.floor(x0 / HC); a <= Math.floor(x1 / HC); a++) { const k = key(a, c), l = this.hash.get(k); if (l) l.push(p.id, i); else this.hash.set(k, [p.id, i]); } } });
   }
   private add(name: string, kind: PathKind, w: number, lanes: number, line: [number, number][], ys?: (f: number) => number): Path {
-    let L = 0; const acc = [0]; for (let i = 1; i < line.length; i++) { L += Math.hypot(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]); acc.push(L); }
+    let L = 0; const acc = [0]; for (let i = 1; i < line.length; i++) { L += hyp(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]); acc.push(L); }
     const n = Math.max(3, Math.round(L / STEP) + 1), F = () => new Float64Array(n), p: Path = { id: this.paths.length, name, kind, w, lanes, n, len: L, x: F(), y: F(), z: F(), s: F(), rx: F(), rz: F(), g: F(), wet: new Uint8Array(n), mode: new Uint8Array(n), bridges: [] };
     for (let i = 0, k = 1; i < n; i++) { const s = (L * i) / (n - 1); while (k < acc.length - 1 && acc[k] < s) k++; const t = (s - acc[k - 1]) / Math.max(1e-6, acc[k] - acc[k - 1]); p.s[i] = s; p.x[i] = lerp(line[k - 1][0], line[k][0], t); p.z[i] = lerp(line[k - 1][1], line[k][1], t); if (ys) p.y[i] = ys(s / L); }
-    for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = p.x[b] - p.x[a], dz = p.z[b] - p.z[a], l = Math.hypot(dx, dz) || 1; p.rx[i] = -dz / l; p.rz[i] = dx / l; } this.paths.push(p); return p;
+    for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = p.x[b] - p.x[a], dz = p.z[b] - p.z[a], l = hyp(dx, dz) || 1; p.rx[i] = -dz / l; p.rz[i] = dx / l; } this.paths.push(p); return p;
   }
   /** Find ends that meet another freeway from the side; the last stretch is replaced by ramps. */
   private trim() {
     const out: { b: Path; end: 0 | 1; a: Path; ia: number }[] = [];
-    for (const b of this.paths) { if (b.kind === 'rural') continue; for (const end of [0, 1] as const) { const i = end ? b.n - 1 : 0; for (const a of this.paths) { if (a === b || a.kind !== 'freeway') continue; let m = 1e9, k = 0; for (let q = 0; q < a.n; q++) { const d = Math.hypot(a.x[q] - b.x[i], a.z[q] - b.z[i]); if (d < m) { m = d; k = q; } } if (m < 200 && a.s[k] > 500 && a.len - a.s[k] > 500) out.push({ b, end, a, ia: k }); } } } return out;
+    for (const b of this.paths) { if (b.kind === 'rural') continue; for (const end of [0, 1] as const) { const i = end ? b.n - 1 : 0; for (const a of this.paths) { if (a === b || a.kind !== 'freeway') continue; let m = 1e9, k = 0; for (let q = 0; q < a.n; q++) { const d = hyp(a.x[q] - b.x[i], a.z[q] - b.z[i]); if (d < m) { m = d; k = q; } } if (m < 200 && a.s[k] > 500 && a.len - a.s[k] > 500) out.push({ b, end, a, ia: k }); } } } return out;
   }
   private survey(p: Path, ground: Ground) { for (let i = 0; i < p.n; i++) { const g = ground(p.x[i], p.z[i]); p.g[i] = g.h; p.wet[i] = g.water ? 1 : 0; if (p.kind === 'freeway' && g.town) p.mode[i] = 1; } }
   private readonly cross: { a: Path; b: Path; ia: number; ib: number }[] = [];
@@ -64,7 +64,7 @@ export class RoadNet {
       for (let i = 0; i < n; i++) { const el = p.mode[i] === 1 ? 8.4 : 0; base[i] = p.wet[i] ? g[i] + 5 : Math.max(g[i], 0.8) + 0.4; need[i] = p.wet[i] ? g[i] + (rural ? 6 : 5) : el ? g[i] + el : -1e9; }
       for (const e of ends) if (e.b === p) for (let k = 0; k < 30; k++) { const i = e.end ? n - 1 - k : k; if (i >= 0 && i < n) need[i] = Math.max(need[i], g[i] + 8.4); }
       // a road that continues another elevated one starts at its height
-      if (p.kind === 'causeway') for (const e of [0, n - 1]) for (const o of this.paths) if (o.kind === 'freeway' && [0, o.n - 1].some((k) => Math.hypot(o.x[k] - p.x[e], o.z[k] - p.z[e]) < 90 && o.mode[k] === 1)) for (let k = 0; k < 4; k++) need[e ? n - 1 - k : k] = g[e] + 8.4;
+      if (p.kind === 'causeway') for (const e of [0, n - 1]) for (const o of this.paths) if (o.kind === 'freeway' && [0, o.n - 1].some((k) => hyp(o.x[k] - p.x[e], o.z[k] - p.z[e]) < 90 && o.mode[k] === 1)) for (let k = 0; k < 4; k++) need[e ? n - 1 - k : k] = g[e] + 8.4;
       for (const b of p.bridges) for (let i = b.i0; i <= b.i1; i++) { const t = (i - b.i0) / (b.i1 - b.i0), k = b.type === 'suspension' ? smooth(0, 0.30, t) * smooth(1, 0.70, t) * (0.90 + 0.10 * Math.sin(Math.PI * t)) : Math.pow(Math.sin(Math.PI * t), 0.6); need[i] = Math.max(need[i], lerp(p.wet[i] ? 5 : 1.5, b.h, k)); }
       // follow the ground, then rise where something must be cleared, within the permitted gradient
       const blur = (a: Float64Array, r: number) => { const o = a.slice(); for (let i = 0; i < n; i++) { let s = 0, c = 0; for (let k = -r; k <= r; k++) { const q = i + k; if (q < 0 || q >= n) continue; s += o[q]; c++; } a[i] = s / c; } };
@@ -76,7 +76,7 @@ export class RoadNet {
   }
   /** Ramps: right turns stay low, left turns fly over everything. Directions are +1 along the path or -1 against it. */
   private ramp(name: string, a: Path, ia: number, da: number, b: Path, ib: number, db: number, D: number, top: number) {
-    const lead = top > 0 ? 15 : 0, at = (i: number, k: number, n: number) => clamp(i + k, 0, n - 1), W = 4.6, ka = at(ia, -Math.round((da * D) / STEP), a.n), kb = at(ib, Math.round((db * D) / STEP), b.n), P = (p: Path, k: number, d: number): [number, number] => [p.x[k] + p.rx[k] * d * (p.w / 2 + W * 0.55), p.z[k] + p.rz[k] * d * (p.w / 2 + W * 0.55)], T = (p: Path, k: number, d: number): number[] => [p.rz[k] * d, -p.rx[k] * d], p0 = P(a, ka, da), p1 = P(b, kb, db), t0 = T(a, ka, da), t1 = T(b, kb, db), L = Math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 1.18, line: [number, number][] = [];
+    const lead = top > 0 ? 15 : 0, at = (i: number, k: number, n: number) => clamp(i + k, 0, n - 1), W = 4.6, ka = at(ia, -Math.round((da * D) / STEP), a.n), kb = at(ib, Math.round((db * D) / STEP), b.n), P = (p: Path, k: number, d: number): [number, number] => [p.x[k] + p.rx[k] * d * (p.w / 2 + W * 0.55), p.z[k] + p.rz[k] * d * (p.w / 2 + W * 0.55)], T = (p: Path, k: number, d: number): number[] => [p.rz[k] * d, -p.rx[k] * d], p0 = P(a, ka, da), p1 = P(b, kb, db), t0 = T(a, ka, da), t1 = T(b, kb, db), L = hyp(p1[0] - p0[0], p1[1] - p0[1]) * 1.18, line: [number, number][] = [];
     for (let k = lead; k > 0; k--) line.push(P(a, at(ka, -da * k, a.n), da));
     for (let k = 0; k <= 60; k++) { const t = k / 60, h0 = (1 + 2 * t) * (1 - t) ** 2, h1 = t * (1 - t) ** 2, h2 = t * t * (3 - 2 * t), h3 = t * t * (t - 1); line.push([h0 * p0[0] + h1 * L * t0[0] + h2 * p1[0] + h3 * L * t1[0], h0 * p0[1] + h1 * L * t0[1] + h2 * p1[1] + h3 * L * t1[1]]); }
     for (let k = 1; k <= lead; k++) line.push(P(b, at(kb, db * k, b.n), db));
@@ -96,20 +96,20 @@ export class RoadNet {
   /** Nearest centreline within reach; fills d, path, i, t and y. */
   near(x: number, z: number): boolean {
     this.d = 1e9; this.path = null; const l = this.hash.get(key(Math.floor(x / HC), Math.floor(z / HC))); if (!l) return false;
-    for (let k = 0; k < l.length; k += 2) { const p = this.paths[l[k]], i = l[k + 1], ex = p.x[i + 1] - p.x[i], ez = p.z[i + 1] - p.z[i], t = sat(((x - p.x[i]) * ex + (z - p.z[i]) * ez) / (ex * ex + ez * ez)), d = Math.hypot(x - p.x[i] - ex * t, z - p.z[i] - ez * t) - p.w / 2; if (d < this.d) { this.d = d; this.path = p; this.i = i; this.t = t; } }
+    for (let k = 0; k < l.length; k += 2) { const p = this.paths[l[k]], i = l[k + 1], ex = p.x[i + 1] - p.x[i], ez = p.z[i + 1] - p.z[i], t = sat(((x - p.x[i]) * ex + (z - p.z[i]) * ez) / (ex * ex + ez * ez)), d = hyp(x - p.x[i] - ex * t, z - p.z[i] - ez * t) - p.w / 2; if (d < this.d) { this.d = d; this.path = p; this.i = i; this.t = t; } }
     if (this.path) this.y = lerp(this.path.y[this.i], this.path.y[this.i + 1], this.t); return this.path !== null;
   }
   /** Height of the highest road surface at a point that is not above `y`, or -1e9. */
   deck(x: number, z: number, y: number): number {
     const l = this.hash.get(key(Math.floor(x / HC), Math.floor(z / HC))); let best = -1e9; if (!l) return best;
-    for (let k = 0; k < l.length; k += 2) { const p = this.paths[l[k]], i = l[k + 1]; if (p.mode[i] === 2) continue; const ex = p.x[i + 1] - p.x[i], ez = p.z[i + 1] - p.z[i], t = ((x - p.x[i]) * ex + (z - p.z[i]) * ez) / (ex * ex + ez * ez); if (t < -0.02 || t > 1.02 || Math.hypot(x - p.x[i] - ex * t, z - p.z[i] - ez * t) > p.w / 2) continue; const h = lerp(p.y[i], p.y[i + 1], t); if (h <= y && h > best) best = h; } return best;
+    for (let k = 0; k < l.length; k += 2) { const p = this.paths[l[k]], i = l[k + 1]; if (p.mode[i] === 2) continue; const ex = p.x[i + 1] - p.x[i], ez = p.z[i + 1] - p.z[i], t = ((x - p.x[i]) * ex + (z - p.z[i]) * ez) / (ex * ex + ez * ez); if (t < -0.02 || t > 1.02 || hyp(x - p.x[i] - ex * t, z - p.z[i] - ez * t) > p.w / 2) continue; const h = lerp(p.y[i], p.y[i + 1], t); if (h <= y && h > best) best = h; } return best;
   }
   /** Is a point inside a deck or one of the columns below it? */
   hit(x: number, y: number, z: number): boolean {
     const l = this.hash.get(key(Math.floor(x / HC), Math.floor(z / HC))); if (!l) return false;
     for (let k = 0; k < l.length; k += 2) {
       const p = this.paths[l[k]], i = l[k + 1]; if (p.mode[i] !== 1 || y > p.y[i] + 4 || y < p.g[i] - 2) continue;
-      const ex = p.x[i + 1] - p.x[i], ez = p.z[i + 1] - p.z[i], t = ((x - p.x[i]) * ex + (z - p.z[i]) * ez) / (ex * ex + ez * ez); if (t < 0 || t > 1 || Math.hypot(x - p.x[i] - ex * t, z - p.z[i] - ez * t) > p.w / 2) continue;
+      const ex = p.x[i + 1] - p.x[i], ez = p.z[i + 1] - p.z[i], t = ((x - p.x[i]) * ex + (z - p.z[i]) * ez) / (ex * ex + ez * ez); if (t < 0 || t > 1 || hyp(x - p.x[i] - ex * t, z - p.z[i] - ez * t) > p.w / 2) continue;
       const h = lerp(p.y[i], p.y[i + 1], t); if (y < h - 0.4 && y > h - 2) return true; if (y >= h) continue;
       const c = t > 0.5 ? i + 1 : i; if (c & 1 || p.mode[c] !== 1 || hung(p, c)) continue; const dx = x - p.x[c], dz = z - p.z[c], side = Math.abs(dx * p.rx[c] + dz * p.rz[c]), along = Math.abs(dx * p.rz[c] - dz * p.rx[c]); if (along < 1.2 && (p.w > 20 ? Math.abs(side - p.w * 0.27) < 1.2 : side < 1.4)) return true;
     }

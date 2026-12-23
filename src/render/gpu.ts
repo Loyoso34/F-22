@@ -20,12 +20,13 @@ export async function createRenderer(canvas: HTMLCanvasElement, force?: 'webgl2'
   try {
     const a = b.device?.adapterInfo; info.adapter = a ? [a.vendor, a.architecture, a.description].filter(Boolean).join(' ') : b.gl?.getParameter(b.gl.RENDERER) ?? '';
   } catch { /* adapter details are optional */ }
-  r.autoClear = false; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.shadowMap.enabled = false; r.sortObjects = true;
+  r.autoClear = false; r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.LinearSRGBColorSpace; r.shadowMap.enabled = false; r.lighting.enabled = false; r.sortObjects = true;
   r.info.autoReset = false;
   return { renderer: r, info };
 }
 
-export interface RtOptions { type?: THREE.TextureDataType; format?: THREE.PixelFormat; filter?: THREE.MagnificationTextureFilter; count?: number; samples?: number; depth?: THREE.DepthTexture | boolean; mip?: boolean; wrapS?: THREE.Wrapping; wrapT?: THREE.Wrapping; name?: string; }
+/** `mip`: true for all levels or how many to keep; every level is a render pass of its own. */
+export interface RtOptions { type?: THREE.TextureDataType; format?: THREE.PixelFormat; filter?: THREE.MagnificationTextureFilter; count?: number; samples?: number; depth?: THREE.DepthTexture | boolean; mip?: boolean | number; wrapS?: THREE.Wrapping; wrapT?: THREE.Wrapping; name?: string; }
 export function makeTarget(w: number, h: number, o: RtOptions = {}): THREE.RenderTarget {
   const f = o.filter ?? THREE.LinearFilter;
   const rt = new THREE.RenderTarget(w, h, {
@@ -33,7 +34,7 @@ export function makeTarget(w: number, h: number, o: RtOptions = {}): THREE.Rende
     count: o.count ?? 1, samples: o.samples ?? 0, depthBuffer: !!o.depth, stencilBuffer: false, generateMipmaps: !!o.mip, colorSpace: THREE.NoColorSpace,
   });
   if (o.depth && o.depth !== true) rt.depthTexture = o.depth;
-  rt.textures.forEach((t, i) => { t.wrapS = o.wrapS ?? THREE.ClampToEdgeWrapping; t.wrapT = o.wrapT ?? THREE.ClampToEdgeWrapping; t.name = (o.name ?? 'rt') + i; });
+  rt.textures.forEach((t, i) => { t.wrapS = o.wrapS ?? THREE.ClampToEdgeWrapping; t.wrapT = o.wrapT ?? THREE.ClampToEdgeWrapping; t.name = (o.name ?? 'rt') + i; if (typeof o.mip === 'number') t.mipmaps = Array.from({ length: o.mip }, () => ({ data: null, width: 0, height: 0 })) as never; });
   return rt;
 }
 export function dataTexture(data: ArrayBufferView, w: number, h: number, format: THREE.PixelFormat, type: THREE.TextureDataType, o: { filter?: THREE.MagnificationTextureFilter; repeat?: boolean; mip?: boolean; aniso?: number } = {}) {

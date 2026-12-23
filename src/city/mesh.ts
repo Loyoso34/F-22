@@ -1,3 +1,4 @@
+import { hyp, hyp3 } from '../core/math';
 /** Compact geometry builder shared by every man-made object. Runs in workers and on the main thread. */
 
 /** Surface types understood by the structure material. */
@@ -51,8 +52,8 @@ export class MeshBuf {
   /** Planar quad, counter-clockwise seen from its front, with texture coordinates in metres measured from the first corner. */
   quad(a: number[], b: number[], c: number[], d: number[], u0 = 0, v0 = 0) {
     const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
-    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
-    const lu = Math.hypot(ux, uy, uz), lv = Math.hypot(vx, vy, vz), k = this.v(a[0], a[1], a[2], nx, ny, nz, u0, v0);
+    let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx; const l = hyp3(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l;
+    const lu = hyp3(ux, uy, uz), lv = hyp3(vx, vy, vz), k = this.v(a[0], a[1], a[2], nx, ny, nz, u0, v0);
     this.v(b[0], b[1], b[2], nx, ny, nz, u0 + lu, v0); this.v(c[0], c[1], c[2], nx, ny, nz, u0 + lu, v0 + lv); this.v(d[0], d[1], d[2], nx, ny, nz, u0, v0 + lv); this.tri(k, k + 1, k + 2); this.tri(k, k + 2, k + 3);
   }
   /** Horizontal rectangle facing up; texture axes follow the local x and z axes, offset by (u0, v0). */
@@ -68,9 +69,9 @@ export class MeshBuf {
   /** Vertical walls around a polygon given in map order (clockwise seen from above, x right, z down). Smooth shading optional. */
   prism(pts: number[][], y0: number, y1: number, v0 = 0, smooth = false, top?: number[][]) {
     const n = pts.length, T = top ?? pts; let u = 0;
-    const nor = (i: number) => { const a = pts[(i + n) % n], b = pts[(i + 1 + n) % n], ex = b[0] - a[0], ez = b[1] - a[1], l = Math.hypot(ex, ez) || 1; return [ez / l, -ex / l]; };
+    const nor = (i: number) => { const a = pts[(i + n) % n], b = pts[(i + 1 + n) % n], ex = b[0] - a[0], ez = b[1] - a[1], l = hyp(ex, ez) || 1; return [ez / l, -ex / l]; };
     for (let i = 0; i < n; i++) {
-      const a = pts[i], b = pts[(i + 1) % n], a1 = T[i], b1 = T[(i + 1) % n], l = Math.hypot(b[0] - a[0], b[1] - a[1]); if (l < 0.01) continue;
+      const a = pts[i], b = pts[(i + 1) % n], a1 = T[i], b1 = T[(i + 1) % n], l = hyp(b[0] - a[0], b[1] - a[1]); if (l < 0.01) continue;
       const m = nor(i), na = smooth ? add(m, nor(i - 1)) : m, nb = smooth ? add(m, nor(i + 1)) : m;
       const k = this.v(b[0], y0, b[1], nb[0], 0, nb[1], u + l, v0); this.v(a[0], y0, a[1], na[0], 0, na[1], u, v0); this.v(a1[0], y1, a1[1], na[0], 0, na[1], u, v0 + y1 - y0); this.v(b1[0], y1, b1[1], nb[0], 0, nb[1], u + l, v0 + y1 - y0);
       this.tri(k, k + 1, k + 2); this.tri(k, k + 2, k + 3); u += l;
@@ -86,9 +87,9 @@ export class MeshBuf {
   hip(cx: number, cz: number, w: number, d: number, y: number, pitch: number, over = 0.5, gable = false) {
     w += 2 * over; d += 2 * over; const along = w >= d, L = Math.max(w, d) / 2, S = Math.min(w, d) / 2, r = gable ? L : L - S, h = S * pitch, P = (a: number, b: number, yy: number) => (along ? [cx + a, yy, cz + b] : [cx - b, yy, cz + a]);
     this.quad(P(-L, S, y), P(L, S, y), P(r, 0, y + h), P(-r, 0, y + h)); this.quad(P(L, -S, y), P(-L, -S, y), P(-r, 0, y + h), P(r, 0, y + h));
-    for (const s of [1, -1]) { const a = P(s * L, s * S, y), b = P(s * L, -s * S, y), c = P(s * r, 0, y + h), n = this.normal(a, b, c), k = this.v(a[0], a[1], a[2], n[0], n[1], n[2], 0, 0); this.v(b[0], b[1], b[2], n[0], n[1], n[2], 2 * S, 0); this.v(c[0], c[1], c[2], n[0], n[1], n[2], S, Math.hypot(h, L - r)); this.tri(k, k + 1, k + 2); }
+    for (const s of [1, -1]) { const a = P(s * L, s * S, y), b = P(s * L, -s * S, y), c = P(s * r, 0, y + h), n = this.normal(a, b, c), k = this.v(a[0], a[1], a[2], n[0], n[1], n[2], 0, 0); this.v(b[0], b[1], b[2], n[0], n[1], n[2], 2 * S, 0); this.v(c[0], c[1], c[2], n[0], n[1], n[2], S, hyp(h, L - r)); this.tri(k, k + 1, k + 2); }
   }
-  private normal(a: number[], b: number[], c: number[]) { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.hypot(x, y, z) || 1; return [x / l, y / l, z / l]; }
+  private normal(a: number[], b: number[], c: number[]) { const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2], vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = hyp3(x, y, z) || 1; return [x / l, y / l, z / l]; }
   /** Tapered cylinder or cone standing on y0. */
   cyl(cx: number, cz: number, r0: number, r1: number, y0: number, y1: number, seg = 12, cap = true) {
     const a: number[][] = [], b: number[][] = []; for (let i = 0; i < seg; i++) { const t = (i / seg) * 2 * Math.PI, c = Math.cos(t), s = Math.sin(t); a.push([cx + r0 * c, cz + r0 * s]); b.push([cx + r1 * c, cz + r1 * s]); }
@@ -96,8 +97,8 @@ export class MeshBuf {
   }
   /** Straight square member between two points in local coordinates. */
   beam(a: number[], b: number[], t: number, t2 = t) {
-    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = Math.hypot(d[0], d[1], d[2]) || 1; d[0] /= l; d[1] /= l; d[2] /= l;
-    let r = Math.abs(d[1]) > 0.95 ? [1, 0, 0] : [-d[2], 0, d[0]]; const rl = Math.hypot(r[0], r[1], r[2]); r = r.map((v) => (v / rl) * t * 0.5);
+    const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], l = hyp3(d[0], d[1], d[2]) || 1; d[0] /= l; d[1] /= l; d[2] /= l;
+    let r = Math.abs(d[1]) > 0.95 ? [1, 0, 0] : [-d[2], 0, d[0]]; const rl = hyp3(r[0], r[1], r[2]); r = r.map((v) => (v / rl) * t * 0.5);
     const u = [(d[1] * r[2] - d[2] * r[1]) * (t2 / t), (d[2] * r[0] - d[0] * r[2]) * (t2 / t), (d[0] * r[1] - d[1] * r[0]) * (t2 / t)];
     const P = (q: number[], s: number, w: number) => [q[0] + r[0] * s + u[0] * w, q[1] + r[1] * s + u[1] * w, q[2] + r[2] * s + u[2] * w];
     this.quad(P(a, -1, -1), P(a, 1, -1), P(b, 1, -1), P(b, -1, -1)); this.quad(P(a, 1, -1), P(a, 1, 1), P(b, 1, 1), P(b, 1, -1)); this.quad(P(a, 1, 1), P(a, -1, 1), P(b, -1, 1), P(b, 1, 1)); this.quad(P(a, -1, 1), P(a, -1, -1), P(b, -1, -1), P(b, -1, 1));
@@ -110,5 +111,5 @@ export class MeshBuf {
     return { pos: this.p.slice(0, this.nv * 4), nrm: this.n.slice(0, this.nv * 4), uv: this.t.slice(0, this.nv * 2), ids: this.d.slice(0, this.nv * 4), idx, count: this.nv, tris: this.ni / 3 };
   }
 }
-const add = (a: number[], b: number[]) => { const x = a[0] + b[0], z = a[1] + b[1], l = Math.hypot(x, z) || 1; return [x / l, z / l]; };
+const add = (a: number[], b: number[]) => { const x = a[0] + b[0], z = a[1] + b[1], l = hyp(x, z) || 1; return [x / l, z / l]; };
 export const transfer = (m: MeshData): Transferable[] => [m.pos.buffer, m.nrm.buffer, m.uv.buffer, m.ids.buffer, m.idx.buffer];

@@ -1,4 +1,4 @@
-import { DEG, G0, clamp, cross, damp, eulerOf, lerp, qfromEuler, qintegrate, rotate, sat, slew, unrotate } from '../core/math';
+import { DEG, G0, clamp, cross, damp, eulerOf, lerp, qfromEuler, qintegrate, rotate, sat, slew, unrotate, hyp, hyp3 } from '../core/math';
 import type { Q4, V3 } from '../core/math';
 import { ACT, F22, GEAR } from './config';
 import { aeroTotal, alphaForCL, newCoeffs, newSurfaces } from './aero';
@@ -27,7 +27,7 @@ export type SimEvent =
   | { type: 'ablight'; engine: number }
   | { type: 'gear'; what: 'unlock' | 'downlock' | 'uplock' }
   | { type: 'collapse'; wheel: number }
-  | { type: 'crash'; reason: CrashReason; speed: number }
+  | { type: 'crash'; reason: CrashReason; speed: number; vel: V3 }
   | { type: 'scrape'; force: number };
 export type CrashReason = 'terrain' | 'water' | 'structure' | 'hardlanding';
 
@@ -48,6 +48,8 @@ export class Aircraft {
   fuel: number = F22.fuelMax;
   time = 0;
   crashed: CrashReason | null = null;
+  /** the impact was hard enough to break up the airframe */
+  destroyed = false;
   // ---- subsystems
   readonly eng = [new Engine(), new Engine()];
   readonly fcs = new Fcs();
@@ -83,7 +85,7 @@ export class Aircraft {
   /** Place the aircraft at rest on its wheels or in stabilised flight. */
   init(o: { pos: V3; heading: number; speed?: number; gamma?: number; fuel?: number; running?: boolean; gearDown?: boolean; throttle?: number; bank?: number }) {
     const speed = o.speed ?? 0, flying = speed > 1;
-    this.crashed = null; this.time = 0; this.events.length = 0;
+    this.crashed = null; this.destroyed = false; this.time = 0; this.events.length = 0;
     this.fuel = clamp(o.fuel ?? 1, 0, 1) * F22.fuelMax; this.massProps();
     this.pos[0] = o.pos[0]; this.pos[1] = o.pos[1]; this.pos[2] = o.pos[2];
     this.p = this.qr = this.r = 0;
@@ -142,7 +144,7 @@ export class Aircraft {
     this.cas = casFromQc(impactPressure(Math.max(0, ub / this.air.a), this.air.p));
     const e = eulerOf(this.q);
     this.theta = e.pitch; this.phi = e.roll; this.psi = e.heading;
-    this.groundSpeed = Math.hypot(vel[0], vel[2]);
+    this.groundSpeed = hyp(vel[0], vel[2]);
     this.vs = vel[1];
     this.gamma = Math.atan2(vel[1], this.groundSpeed);
     this.track = Math.atan2(vel[0], -vel[2]);
@@ -305,7 +307,7 @@ export class Aircraft {
             const fd = rotate(_d, q, setv(_e, sn, 0, -cs));
             const fn = fd[0] * g.nx + fd[1] * g.ny + fd[2] * g.nz;
             fd[0] -= fn * g.nx; fd[1] -= fn * g.ny; fd[2] -= fn * g.nz;
-            const fl = Math.hypot(fd[0], fd[1], fd[2]) || 1; fd[0] /= fl; fd[1] /= fl; fd[2] /= fl;
+            const fl = hyp3(fd[0], fd[1], fd[2]) || 1; fd[0] /= fl; fd[1] /= fl; fd[2] /= fl;
             const sd = cross(_e, fd, setv(_g, g.nx, g.ny, g.nz));
             const vx = vw[0] * fd[0] + vw[1] * fd[1] + vw[2] * fd[2], vy = vw[0] * sd[0] + vw[1] * sd[1] + vw[2] * sd[2];
             w.tyre(dt, vx, vy, N, brake, f.mu, f.roll);
@@ -333,12 +335,12 @@ export class Aircraft {
         const vm = cross(_c, wm, lp);
         const vw = rotate(_c, q, vm); vw[0] += vel[0]; vw[1] += vel[1]; vw[2] += vel[2];
         const vn = vw[0] * g.nx + vw[1] * g.ny + vw[2] * g.nz;
-        const speed = Math.hypot(vw[0], vw[1], vw[2]);
+        const speed = hyp3(vw[0], vw[1], vw[2]);
         if (g.surf === SURF.WATER && speed > 6) { this.crash('water'); return; }
         const paved = g.surf === SURF.CONCRETE || g.surf === SURF.ASPHALT;
         if (vn < -5.2 || depth > 0.9 || (!paved && speed > 62)) { this.crash(paved && this.wheels[1].failed && this.wheels[2].failed ? 'hardlanding' : 'terrain'); return; }
         const N = Math.max(0, HULL_K * depth - HULL_C * vn);
-        const tx = vw[0] - vn * g.nx, ty = vw[1] - vn * g.ny, tz = vw[2] - vn * g.nz, ts = Math.hypot(tx, ty, tz);
+        const tx = vw[0] - vn * g.nx, ty = vw[1] - vn * g.ny, tz = vw[2] - vn * g.nz, ts = hyp3(tx, ty, tz);
         const mu = (paved ? 0.34 : 0.55) * N / Math.max(0.6, ts);
         const Fw = setv(_g, g.nx * N - tx * mu, g.ny * N - ty * mu, g.nz * N - tz * mu);
         addForce(F, M, unrotate(_g, q, Fw), lp);
@@ -354,9 +356,13 @@ export class Aircraft {
 
   private collapse(i: number) { if (this.wheels[i].failed) return; this.wheels[i].failed = true; this.gear.broken[i] = true; this.events.push({ type: 'collapse', wheel: i }); }
   crash(reason: CrashReason) {
-    this.crashed = reason;
-    this.events.push({ type: 'crash', reason, speed: Math.hypot(...this.vel) });
-    for (const e of this.eng) { e.thrust = 0; e.ab = 0; }
+    const speed = Math.hypot(...this.vel);
+    this.crashed = reason; this.destroyed = speed > 20;
+    this.events.push({ type: 'crash', reason, speed, vel: [...this.vel] });
+    // the simulation ends here: everything has come to rest and the engines have stopped
+    this.vel.fill(0); this.p = this.qr = this.r = 0; this.nz = 1;
+    this.V = this.tas = this.cas = this.mach = this.qbar = this.vs = this.groundSpeed = this.alpha = this.beta = this.nx = this.ny = this.buffet = 0;
+    for (const e of this.eng) e.setOff(this.air.T);
   }
   /** Smoothed pilot-body reaction used by the cockpit camera and pilot animation. */
   readonly reaction: V3 = [0, 0, 0];

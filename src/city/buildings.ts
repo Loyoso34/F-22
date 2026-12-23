@@ -3,6 +3,7 @@ import { LC, LM } from '../render/lights';
 import { Dice, disc } from './houses';
 import { MAT, MeshBuf } from './mesh';
 import { ellipse, lattice, palm, parapet, rectPts, rot } from './parts';
+import { hyp } from '../core/math';
 
 type P2 = number[];
 /** Collects everything a block produces: geometry, obstacles for collision, night lights. */
@@ -11,7 +12,7 @@ export interface Build { b: MeshBuf; lod: number; lights: LightList; solid(x: nu
 const area = (p: P2[]) => { let x0 = 1e9, x1 = -1e9, z0 = 1e9, z1 = -1e9; for (const q of p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[1]); z1 = Math.max(z1, q[1]); } return { cx: (x0 + x1) / 2, cz: (z0 + z1) / 2, w: x1 - x0, d: z1 - z0 }; };
 export const scaleP = (p: P2[], k: number, kz = k): P2[] => { const a = area(p); return p.map(([x, z]) => [a.cx + (x - a.cx) * k, a.cz + (z - a.cz) * kz]); };
 /** Grow a convex outline by a distance, roughly. */
-export const grow = (p: P2[], m: number): P2[] => { const a = area(p); return p.map(([x, z]) => { const l = Math.hypot(x - a.cx, z - a.cz) || 1; return [x + ((x - a.cx) / l) * m * 1.25, z + ((z - a.cz) / l) * m * 1.25]; }); };
+export const grow = (p: P2[], m: number): P2[] => { const a = area(p); return p.map(([x, z]) => { const l = hyp(x - a.cx, z - a.cz) || 1; return [x + ((x - a.cx) / l) * m * 1.25, z + ((z - a.cz) / l) * m * 1.25]; }); };
 const chamfer = (w: number, d: number, c: number): P2[] => [[-w / 2 + c, -d / 2], [w / 2 - c, -d / 2], [w / 2, -d / 2 + c], [w / 2, d / 2 - c], [w / 2 - c, d / 2], [-w / 2 + c, d / 2], [-w / 2, d / 2 - c], [-w / 2, -d / 2 + c]];
 const notch = (w: number, d: number, c: number): P2[] => [[-w / 2 + c, -d / 2], [w / 2 - c, -d / 2], [w / 2 - c, -d / 2 + c], [w / 2, -d / 2 + c], [w / 2, d / 2 - c], [w / 2 - c, d / 2 - c], [w / 2 - c, d / 2], [-w / 2 + c, d / 2], [-w / 2 + c, d / 2 - c], [-w / 2, d / 2 - c], [-w / 2, -d / 2 + c], [-w / 2 + c, -d / 2 + c]];
 /** Slab with one or two bowed long sides. */
@@ -31,7 +32,7 @@ export function roofTop(q: Build, pts: P2[], y: number, r: Dice, o: { plant?: nu
 /** Protruding balcony slabs with their shadowed undersides, one per floor. */
 function slabs(q: Build, pts: P2[], y0: number, y1: number, fh: number, out: number, col = 0) {
   const { b } = q, o = grow(pts, out), n = pts.length; b.use(MAT.CONCRETE, col, 3);
-  for (let y = y0; y < y1 - 1; y += fh) for (let i = 0; i < n; i++) { const j = (i + 1) % n, A = o[i], B = o[j], C = pts[j], D = pts[i]; if (Math.hypot(A[0] - B[0], A[1] - B[1]) < 0.4) continue; b.ao = 1; b.quad([B[0], y, B[1]], [A[0], y, A[1]], [A[0], y + 0.26, A[1]], [B[0], y + 0.26, B[1]]); b.quad([A[0], y + 0.26, A[1]], [D[0], y + 0.26, D[1]], [C[0], y + 0.26, C[1]], [B[0], y + 0.26, B[1]]); b.ao = 0.5; b.quad([B[0], y, B[1]], [C[0], y, C[1]], [D[0], y, D[1]], [A[0], y, A[1]]); b.ao = 1; }
+  for (let y = y0; y < y1 - 1; y += fh) for (let i = 0; i < n; i++) { const j = (i + 1) % n, A = o[i], B = o[j], C = pts[j], D = pts[i]; if (hyp(A[0] - B[0], A[1] - B[1]) < 0.4) continue; b.ao = 1; b.quad([B[0], y, B[1]], [A[0], y, A[1]], [A[0], y + 0.26, A[1]], [B[0], y + 0.26, B[1]]); b.quad([A[0], y + 0.26, A[1]], [D[0], y + 0.26, D[1]], [C[0], y + 0.26, C[1]], [B[0], y + 0.26, B[1]]); b.ao = 0.5; b.quad([B[0], y, B[1]], [C[0], y, C[1]], [D[0], y, D[1]], [A[0], y, A[1]]); b.ao = 1; }
 }
 
 export interface TowerOpt { style?: number; col?: number; glass?: number; podium?: number; }
