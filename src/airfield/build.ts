@@ -3,21 +3,21 @@ import { DEG, hyp } from '../core/math';
 import { hash01 } from '../world/noise';
 import { MAT, MeshBuf, coarse, join } from '../city/mesh';
 import type { MeshData } from '../city/mesh';
-import { NAME, airliner, board, disc, ellipse, lattice, parapet, powerCart, rectPts, vehicle as machine, wheel } from '../city/parts';
+import { NAME, airliner, board, disc, ellipse, lattice, parapet, powerCart, rectPts, wheel } from '../city/parts';
 import type { Vehicle } from '../city/parts';
 import { LC, LM, LightList } from '../render/lights';
 import type { Airfield } from '../world/design';
 import { FLEET, LINE, SPOTS } from '../world/design';
 import type { WorldShape } from '../world/shape';
 import { Clutter, bulkhead, fixture, papi, perimeter, signs } from './detail';
+import { block, floodMast, vehicle } from './kit';
+import type { Ctx } from './kit';
+import { support, supportLines } from './support';
 import { SDF_CELL, SDF_RANGE, fieldFrame, fieldSdf } from './surface';
 
 /** Oriented solid used for collisions: centre, half sizes, heading, height above the field. */
 export interface FieldBuild { sdf: Uint8Array; parts: { x: number; z: number; m: MeshData; /** drawn within this distance */ r: number; /** and from this distance on */ r0?: number }[]; /** fence: segments as for makeWires, in clusters */ wires: { x: number; z: number; w: Float32Array }[]; decals: { x: number; z: number; m: MeshData }[]; lights: Float32Array; lx: number; lz: number; solids: Solid[]; glow: Uint8Array; }
 
-type Ctx = { b: MeshBuf; /** simple aircraft shapes for the distant versions, and the index ranges of `b` they replace */ far: MeshBuf; skip: [number, number][]; L: LightList; S: Solid[]; M: number[]; ox: number; oz: number; y: number };
-/** Vehicles one can taxi up to. */
-const vehicle = (b: MeshBuf, k: Vehicle, x: number, y: number, z: number, hdg: number, col: number, seed: number) => machine(b, k, x, y, z, hdg, col, seed, true);
 /** Aircraft hangar with an arched roof, sliding doors (0 closed .. 1 open), steel frames and lit interior. Doors face local +z. */
 function hangar(c: Ctx, x: number, z: number, hdg: number, w: number, d: number, h: number, open: number, col = 1) {
   const { b } = c; b.frame(x - c.ox, 0, z - c.oz, hdg); const hw = w / 2, hd = d / 2, rise = h * 0.32, eave = h - rise, N = 10, arc = (i: number) => { const t = (i / N) * 2 - 1; return [t * hw, eave + rise * (1 - t * t)]; };
@@ -53,14 +53,8 @@ function shelter(c: Ctx, x: number, z: number, hdg: number) {
   b.use(MAT.METAL, 3, 9); for (let i = 0; i < N; i++) { const r = A(i, 0.84), s = A(i + 1, 0.84); b.quad([r[0], 0, D / 2 - 4.5], [s[0], 0, D / 2 - 4.5], [s[0], s[1], D / 2 - 4.5], [r[0], r[1], D / 2 - 4.5]); } b.use(MAT.CONCRETE, 2, 1); b.box(-W - 1.2, D / 2 - 3, 2.2, 9, 0, 4); b.box(W + 1.2, D / 2 - 3, 2.2, 9, 0, 4);
   c.S.push({ x, z, hw: W, hd: D / 2, hdg, y0: c.y, y1: c.y + H });
 }
-function block(c: Ctx, x: number, z: number, hdg: number, w: number, d: number, floors: number, mat: number, col: number, seed: number) {
-  const { b } = c, fh = 3.6, h = floors * fh; b.frame(x - c.ox, 0, z - c.oz, hdg); b.use(mat, col, seed); b.walls(0, 0, w, d, 0, h); b.use(MAT.CONCRETE, 1, seed); parapet(b, rectPts(0, 0, w + 0.3, d + 0.3), h, h + 0.9); b.use(MAT.FLAT, 0, seed); b.flat(-w / 2, -d / 2, w / 2, d / 2, h + 0.35); b.use(MAT.STEEL, 31, seed);
-  const n = 2 + (seed % 3); for (let i = 0; i < n; i++) { const px = ((i + 0.5) / n - 0.5) * w * 0.7, pz = ((seed * 7 + i * 13) % 10) / 10 - 0.5; b.box(px, pz * d * 0.5, 3.2, 2.2, h + 0.35, h + 2.1); b.cyl(px, pz * d * 0.5, 0.7, 0.7, h + 2.1, h + 2.35, 10); }
-  c.S.push({ x, z, hw: w / 2, hd: d / 2, hdg, y0: c.y, y1: c.y + h + 1 });
-}
 /** Parked airliner or tanker, near and far version at once. Position relative to the cluster. */
 function plane(c: Ctx, x: number, z: number, hdg: number, k: number, livery: number, lod: number, tanker = false) { const i = c.b.ni; airliner(c.b, x, 0.02, z, hdg, k, livery, lod, tanker); c.skip.push([i, c.b.ni]); airliner(c.far, x, 0.02, z, hdg, k, livery, 2, tanker); }
-const floodMast = (c: Ctx, x: number, z: number, h = 24, hdg = 0) => { const { b } = c; b.frame(x - c.ox, 0, z - c.oz, hdg); b.use(MAT.STEEL, 31, 3); b.cyl(0, 0, 0.32, 0.16, 0, h, 8); b.box(0, 0, 3.6, 0.5, h, h + 0.5); b.use(MAT.LAMP, 0, 3, 60); for (let i = -1; i <= 1; i++) b.quad([i * 1.2 - 0.5, h + 0.05, 0.28], [i * 1.2 + 0.5, h + 0.05, 0.28], [i * 1.2 + 0.5, h + 0.45, 0.28], [i * 1.2 - 0.5, h + 0.45, 0.28]); c.L.add(x, c.y + h + 0.2, z, LC.cool, 1500); c.M.push(x + Math.sin(-hdg) * 14, z + Math.cos(hdg) * 14, h, 1); };
 
 /** Build all geometry and lights for one airfield. */
 export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
@@ -119,6 +113,7 @@ function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: number)
     // flight line: a taxi lane in front of the stands, a curved lead to each, a stop bar and white limits between them
     const lane = LINE.z + 58, end = LINE.x + (LINE.n - 1) * LINE.pitch, R = 26, turn = (cx: number, cz: number, a0: number, w: number, c: number) => { for (let k = 0; k < 10; k++) { const a = a0 + (k / 10) * Math.PI * 0.5, e = a + Math.PI * 0.05; line([cx + Math.cos(a) * R, cz + Math.sin(a) * R], [cx + Math.cos(e) * R, cz + Math.sin(e) * R], w, c); } };
     for (const [w, c] of [[0.34, 30], [0.17, 28]]) { line([11450, -12250], [11450, lane - R], w, c); turn(11450 + R, lane - R, Math.PI * 0.5, w, c); line([11450 + R, lane], [end - R, lane], w, c); for (let i = 0; i < LINE.n; i++) { const sx = LINE.x + i * LINE.pitch, stop = LINE.z + 4.78 - (i >= LINE.shade ? 4 : 0); line([sx, stop], [sx, lane - R], w, c); turn(sx - R, lane - R, 0, w, c); line([sx - 1, stop], [sx + 1, stop], w, c); } }
+    supportLines(line);
     for (let i = 0; i <= LINE.n; i++) { const sx = LINE.x + (i - 0.5) * LINE.pitch; line([sx, LINE.z - 16], [sx, LINE.z + 16], 0.15, 0); } line([LINE.x - LINE.pitch / 2, LINE.z + 16], [end + LINE.pitch / 2, LINE.z + 16], 0.2, 24, 12);
   }
   if (!b.empty) out.push({ x: ox, z: oz, m: b.done() });
@@ -188,8 +183,7 @@ function base(cl: (x: number, z: number, f: (c: Ctx) => void) => void) {
   cl(13900, -13620, (c) => { tower(c, 13900, -13620, 42, false); block(c, 13960, -13600, 0, 48, 18, 3, MAT.OFFICE, 4, 55); block(c, 13830, -13590, 0, 36, 26, 1, MAT.STUCCO, 6, 56); vehicle(c.b, 'fire', 13815 - c.ox, 0.02, -13560 - c.oz, Math.PI, 24, 1); vehicle(c.b, 'fire', 13830 - c.ox, 0.02, -13560 - c.oz, Math.PI, 24, 2); });
   // dispersed hardened shelters beside the parallel taxiway
   for (let k = 0; k < 2; k++) cl(15150 + k * 420, -13950, (c) => { for (let i = 0; i < 4; i++) shelter(c, 14990 + k * 420 + i * 92, -13990 + (i % 2) * 24, Math.PI + (i % 2 ? 0.25 : -0.18)); });
-  // support area: barracks, stores, fuel farm, radar
-  cl(12500, -13400, (c) => { for (let i = 0; i < 7; i++) block(c, 12250 + i * 78, -13350 + (i % 2) * 70, 0, 58, 16, 3, MAT.STUCCO, 6, 70 + i); for (let i = 0; i < 4; i++) { c.b.frame(12700 + i * 30 - c.ox, 0, -13520 - c.oz); c.b.use(MAT.STEEL, 0, i); c.b.cyl(0, 0, 11, 11, 0, 9.5, 28); c.S.push({ x: 12700 + i * 30, z: -13520, hw: 11, hd: 11, hdg: 0, y0: c.y, y1: c.y + 9.5 }); } });
+  support(cl);
   cl(16000, -13700, (c) => { const { b } = c; b.frame(16050 - c.ox, 0, -13650 - c.oz); lattice(b, [0, 0, 0], [0, 18, 0], 8, 6, 5, 0.3); b.use(MAT.GLOSS, 0, 1); const N = 8, M = 16, P = (i: number, j: number) => { const p = (i / N) * Math.PI, t = (j / M) * 2 * Math.PI, r = 7; return [Math.sin(p) * Math.cos(t) * r, 24.6 + Math.cos(p) * r, Math.sin(p) * Math.sin(t) * r]; }; for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) b.quad(P(i + 1, j + 1), P(i + 1, j), P(i, j), P(i, j + 1)); c.L.add(16050, c.y + 32, -13650, LC.red, 40, { mode: LM.RED_BLINK }); });
 }
 // ---------------------------------------------------------------- Solana International

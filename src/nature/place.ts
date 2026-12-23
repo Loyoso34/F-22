@@ -12,14 +12,14 @@ import type { BlockMap } from '../city/lattice';
 import { LOTS, blockAt, grove, house, isHouses, lotHash, onLand, place, street } from '../city/lots';
 import type { Block, House } from '../city/lots';
 import { portTrees } from '../city/port';
-import { DISTRICTS, PALMS, obstacleLimit } from '../world/design';
+import { DISTRICTS, PALMS, SUPPORT_TREES, obstacleLimit } from '../world/design';
 import { fbm2, hash01, noise2 } from '../world/noise';
 import { Poly } from '../world/shape';
 import type { WorldShape } from '../world/shape';
 import { woodland } from '../world/tilegen';
 import { CROWD, CROWN, SIZE, SP } from './species';
 
-const PORT_TREES = portTrees();
+const PLANTED = [...portTrees(), ...SUPPORT_TREES];
 
 export const TREE_CELL = 512;
 /** pos: x, y, z relative to the cell centre (height absolute) and size factor; aux: species (3 bits) and crowding (5 bits), heading, hue, rank. Random order, so any prefix is an even thinning. */
@@ -53,7 +53,7 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
   for (const l of lots) { // villa gardens
     const c = Math.cos(l.hdg), s = Math.sin(l.hdg), q = new Rng(l.seed + 5), at = (a: number, b: number, sp: number, k: number) => add(l.x + a * c - b * s, l.z + a * s + b * c, sp, k), P = () => (q.next() < 0.6 ? SP.COCONUT : SP.ROYAL), w = l.w / 2; for (const [a, b] of [[-w + 2.2, 0.10], [w - 2.2, 0.12], [-w + 2.6, 0.30], [w - 2.4, 0.62], [-w + 2.4, 0.66], [w - 2.4, 0.86], [-w + 2.4, 0.90]]) if (q.next() < 0.72) at(a, b * l.d, q.next() < 0.7 ? P() : SP.OAK, 0.55 + 0.4 * q.next()); if (l.big) for (let i = 0; i < 12; i++) at((q.next() * 2 - 1) * (w - 3), l.d * (q.next() < 0.5 ? 0.05 + 0.22 * q.next() : 0.72 + 0.22 * q.next()), q.next() < 0.6 ? P() : SP.OAK, 0.6 + 0.5 * q.next()); for (let i = 0; i < 5; i++) at((q.next() * 2 - 1) * (w - 2), l.d * (0.2 + 0.05 * q.next()), SP.SHRUB, 0.4 + 0.3 * q.next());
   }
-  for (const [x, z, s, k] of PORT_TREES) add(x, z, [SP.OAK, SP.TALL, SP.COCONUT, SP.ROYAL][k], s);
+  for (const [x, z, s, k] of PLANTED) add(x, z, [SP.OAK, SP.TALL, SP.COCONUT, SP.ROYAL][k], s);
   for (const [x, z, s, royal] of PALMS) add(x, z, royal ? SP.ROYAL : SP.COCONUT, s);
   T.sort((a, b) => a[0] - b[0]); const near = crowding(T), N = T.length, pos = new Float32Array(N * 4), aux = new Uint8Array(N * 4); T.forEach((t, k) => { pos[k * 4] = t[1]; pos[k * 4 + 1] = t[2]; pos[k * 4 + 2] = t[3]; pos[k * 4 + 3] = t[4]; aux[k * 4] = t[5] + 8 * near(t); aux[k * 4 + 1] = t[6]; aux[k * 4 + 2] = t[7]; aux[k * 4 + 3] = Math.floor((k / N) * 256); }); return { pos, aux };
 }

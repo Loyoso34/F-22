@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { DEG, hyp } from '../core/math';
-import { AIRFIELDS, LINE, SPOTS } from '../world/design';
+import { AIRFIELDS, LINE, SPOTS, SUPPORT } from '../world/design';
 import type { Airfield, Runway } from '../world/design';
 import type { SurfaceDeps } from '../world/terrain';
 import { groundLight } from '../world/terrain';
@@ -118,9 +118,9 @@ export class AirfieldSurface {
       const zoom = max(log2(px.mul(100 / 0.23)), 0).toVar(), step2 = floor(zoom).toVar(), tile = exp2(step2).mul(0.23).toVar(), lod = log2(px.mul(256).div(tile)).toVar(), far = float(1).div(px.div(0.012).add(1)).toVar(), fine = texture(noise, W.div(tile).add(step2.mul(0.37))).level(lod).sub(0.5).toVar(), coarse = texture(noise, W.div(tile.mul(2)).add(step2.add(1).mul(0.37))).level(lod.sub(1)).sub(0.5).toVar(), grain = mix(fine, coarse, zoom.sub(step2)).mul(far).toVar();
       const speck = mix(fine.a.mul(exp2(max(lod, 0))), coarse.a.mul(exp2(max(lod.sub(1), 0))), zoom.sub(step2)).mul(far), grit = grain.r.mul(0.50).add(speck.mul(0.80)).toVar(), relief = grain.rg.mul(far.mul(far)).mul(0.34).toVar();
       const alb = vec3(0.108, 0.109, 0.108).mul(g1.r.sub(0.5).mul(0.55).add(g2.g.sub(0.5).mul(0.30)).add(1)).mul(grit.mul(1.2).add(1)).toVar(), rough = float(0.88).toVar(), pave = float(0).toVar(), glow = vec3(0).toVar();
-      // concrete aprons: 6 m slabs, sealed joints, replaced slabs, oil and hydraulic stains
+      // concrete aprons: 6 m slabs poured in lanes, sealed joints, replaced slabs, oil and hydraulic stains
       const cz = this.field.runways[0].hdg * DEG, R = vec2(W.x.mul(Math.sin(cz)).sub(W.y.mul(Math.cos(cz))), W.x.mul(Math.cos(cz)).add(W.y.mul(Math.sin(cz)))).toVar(), cell = floor(R.div(6.1)).toVar(), h = hash21(cell).toVar();
-      const j = max(stripe(R.x.div(6.1), float(0.0075), px.div(6.1)), stripe(R.y.div(6.1), float(0.0075), px.div(6.1))), slab = vec3(0.300, 0.288, 0.262).mul(h.sub(0.5).mul(0.17).add(1).add(step(0.982, h).mul(0.12)).sub(step(h, 0.014).mul(0.13))).mul(g1.r.sub(0.5).mul(0.16).add(g2.g.sub(0.5).mul(0.14)).add(1)).mul(j.mul(-0.62).add(1)).toVar();
+      const j = max(stripe(R.x.div(6.1), float(0.0075), px.div(6.1)), stripe(R.y.div(6.1), float(0.0075), px.div(6.1))), lane = hash21(vec2(cell.y, floor(cell.x.div(9))).add(71)), slab = vec3(0.300, 0.288, 0.262).mul(h.sub(0.5).mul(0.07).add(lane.sub(0.5).mul(0.08)).add(1).add(step(0.985, h).mul(0.10)).sub(step(h, 0.012).mul(0.11))).mul(g1.r.sub(0.5).mul(0.16).add(g2.g.sub(0.5).mul(0.14)).add(1)).mul(j.mul(-0.62).add(1)).toVar();
       slab.mulAssign(smoothstep(0.56, 0.86, texture(noise, W.mul(1 / 27)).g).mul(smoothstep(0.52, 0.78, g1.g)).mul(-0.24).add(1));
       slab.mulAssign(cracks(R.div(6.1), [6.1, 6.1], vec2(px), g2.r, 0.075, 0.4).mul(-0.5).add(1));
       slab.mulAssign(grit.mul(0.75).add(1));
@@ -132,7 +132,8 @@ export class AirfieldSurface {
       }
       alb.assign(mix(alb, slab, saturate(s.g.div(px).add(0.5))));
       // taxiway edge line pair, following the pavement outline
-      const e = s.r, el = max(bandAA(e, float(2.6), float(2.76), px), bandAA(e, float(2.92), float(3.08), px)).mul(step(s.g, 1)); alb.assign(mix(alb, vec3(0.50, 0.30, 0.035), el.mul(g2.r.mul(0.7).add(0.35))));
+      const e = s.r, el = max(bandAA(e, float(2.6), float(2.76), px), bandAA(e, float(2.92), float(3.08), px)).mul(step(s.g, 1)).toVar(); if (this.field.id === 'halcyon') { const f = this.frame; el.mulAssign(step(SUPPORT.x - f.x0, W.x).mul(step(SUPPORT.z - f.z0, W.y)).oneMinus()); }   // not on roads
+      alb.assign(mix(alb, vec3(0.50, 0.30, 0.035), el.mul(g2.r.mul(0.7).add(0.35))));
       for (const r of this.field.runways) this.runway(r, P, alb, rough, pave, noise, glow, grit);
       const rag = g2.r.sub(0.5).mul(1.6).add(g1.g.sub(0.5).mul(1.2)), cov = max(saturate(e.add(rag.mul(0.7)).div(max(px, 0.12)).add(0.5)), pave).toVar(); Discard(cov.lessThan(0.02));
       alb.mulAssign(smoothstep(-0.5, 2.2, e.add(pave.mul(9))).mul(0.4).add(0.6));

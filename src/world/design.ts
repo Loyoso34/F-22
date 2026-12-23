@@ -11,6 +11,25 @@ export interface Runway { id: string; x: number; z: number; hdg: number; len: nu
 export interface Airfield { id: string; name: string; icao: string; elev: number; runways: Runway[]; ground: Pt[]; aprons: { pts: Pt[]; kind: 'concrete' | 'asphalt' }[]; taxiways: { pts: Pt[]; w: number }[]; tower: Pt; socks: Pt[]; }
 
 const rect = (x0: number, z0: number, x1: number, z1: number): Pt[] => [[x0, z0], [x1, z0], [x1, z1], [x0, z1]];
+/** Support area of the air base, in metres: the street of the quarters with parking on both sides, the road that links it to the flight line and the one behind the hangars. Buildings: src/airfield/support.ts */
+export const SUPPORT = { x: 12100, z: -13900, street: { x0: 12225, x1: 12660, z: -13315, hw: 9.5 }, link: 12900, back: -13720, hangar: (i: number) => 13060 + i * 330 };
+/** The quarters at that street, in metres: middles of the houses and of the last pair, distance of the rows from the street, running track. */
+export const QUARTERS = { houses: [12262, 12346, 12430, 12514], end: 12612, row: 33, track: { x: 12430, z: -13212, straight: 42, r0: 29, r1: 37 } };
+/** Trees of the support area: x, z, size, kind (0 oak, 1 tall, 2 coconut, 3 royal palm). */
+export const SUPPORT_TREES: [number, number, number, number][] = (() => {
+  const o: [number, number, number, number][] = [], { street, link } = SUPPORT, { houses, end, track } = QUARTERS; let n = 7; const h = () => (n = (n * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const clear = (x: number, m: number) => [...houses, end].every((q) => Math.abs(x - q) > m), shade = (x: number, z: number, s = 1) => { o.push([x + (h() - 0.5) * 7, z + (h() - 0.5) * 7, (0.55 + 0.4 * h()) * s, h() < 0.6 ? 0 : h() < 0.6 ? 1 : 2]); };
+  for (let x = street.x0 + 10; x < street.x1 - 8; x += 14) for (const s of [-1, 1]) if (clear(x, 4)) o.push([x, street.z + s * 14.8, 0.5 + 0.16 * h(), 3]);       // along the pavement
+  for (const s of [-1, 1]) for (let x = street.x0 - 14; x < street.x1 + 24; x += 11) { if (clear(x, 35)) for (const d of [28, 42]) shade(x, street.z + s * d, 0.8); if (h() < 0.7) shade(x, street.z + s * (s < 0 ? 58 : 54), s < 0 ? 1 : 0.7); }
+  for (let x = track.x - 100; x < track.x + 104; x += 12) { if (h() < 0.8) shade(x, track.z + 50); if (h() < 0.4) shade(x, track.z + 62); }
+  for (let z = street.z - 34; z > -13700; z -= 24) if (z > -13490 || z < -13552) for (const s of [-1, 1]) if (h() < 0.85) shade(link + s * 15, z);
+  for (let i = 0; i < 9; i++) { shade(13988 + i * 9, -13598); if (i < 4) shade(14066, -13606 - i * 11); } for (let i = 0; i < 5; i++) shade(13938 + i * 11, -13581, 0.8); return o;
+})();
+const supportPaving = [
+  [12225, -13324.5, 12660, -13305.5], [12650, -13318.7, 12903.7, -13311.3], [12896.3, -13880, 12903.7, -13311.3], [12896.3, -13880, 12960, -13872.6], [12896.3, -13723.7, 14780, -13716.3], [12816, -13537, 12900, -13503],
+  ...[0, 1, 2, 3, 4, 5].map((i) => [SUPPORT.hangar(i) + 34, -13730.5, SUPPORT.hangar(i) + 90, -13720]),
+  [14016.3, -13720, 14023.7, -13640], [13990, -13645, 14056, -13609], [13856.3, -13720, 13863.7, -13545], [13800, -13577, 13860, -13545],
+].map((q) => ({ pts: rect(q[0] / 1000, q[1] / 1000, q[2] / 1000, q[3] / 1000), kind: 'asphalt' as const }));
 /** Rounded capsule from a to b. */
 export function capsule(a: Pt, b: Pt, r: number, n = 9): Pt[] {
   const t = Math.atan2(b[1] - a[1], b[0] - a[0]), o: Pt[] = [];
@@ -90,7 +109,7 @@ export const AIRFIELDS: Airfield[] = [
       { id: 'north', x: 13.2, z: -15.55, hdg: 90, len: 3050, wid: 46, names: ['09L', '27R'], surface: 'asphalt' },
     ],
     ground: [[10.1, -13.3], [11.6, -16.1], [15.2, -16.1], [16.4, -15.1], [16.4, -13.9], [15.3, -13.2], [12.9, -13.0], [12.31, -12.5], [12.31, -11.37], [11.92, -11.05], [10.63, -11.02], [10.335, -11.265], [10.335, -12.5]],
-    aprons: [{ pts: rect(12.95, -14.3, 14.85, -13.86), kind: 'concrete' }, { pts: [[10.62, -12.3], [12.15, -12.3], [12.15, -11.42], [11.88, -11.16], [10.72, -11.05], [10.655, -11.045], [10.365, -11.285], [10.365, -11.62], [10.62, -11.74]], kind: 'concrete' }, { pts: rect(12.12, -14.72, 12.3, -14.41), kind: 'asphalt' }, { pts: rect(15.96, -14.72, 16.14, -14.41), kind: 'asphalt' }],
+    aprons: [{ pts: rect(12.95, -14.3, 14.85, -13.86), kind: 'concrete' }, { pts: [[10.62, -12.3], [12.15, -12.3], [12.15, -11.42], [11.88, -11.16], [10.72, -11.05], [10.655, -11.045], [10.365, -11.285], [10.365, -11.62], [10.62, -11.74]], kind: 'concrete' }, { pts: rect(12.12, -14.72, 12.3, -14.41), kind: 'asphalt' }, { pts: rect(15.96, -14.72, 16.14, -14.41), kind: 'asphalt' }, ...supportPaving],
     taxiways: [
       { pts: [[12.2, -14.41], [16.05, -14.41]], w: 23 }, { pts: [[11.6, -15.25], [14.8, -15.25]], w: 23 },
       { pts: [[12.33, -14.6], [12.33, -14.41]], w: 28 }, { pts: [[15.93, -14.6], [15.93, -14.41]], w: 28 }, { pts: [[13.2, -14.6], [13.36, -14.41]], w: 24 }, { pts: [[14.13, -14.6], [14.13, -14.41]], w: 24 }, { pts: [[15.06, -14.6], [14.9, -14.41]], w: 24 },

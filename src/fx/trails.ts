@@ -19,7 +19,7 @@ export class Trails {
     this.mesh = new THREE.Mesh(g, this.material(name)); this.mesh.name = name; this.mesh.frustumCulled = false; this.mesh.layers.set(LAYER.MAIN); this.mesh.renderOrder = 42; this.mesh.visible = false; e.scene.add(this.mesh);
   }
   private material(name: string) {
-    const { light, atm, frame: F, noise } = this.e, s = this.s, W = this.W, curve = makeCurve(F), vQ = varyingProperty('vec4', 'rQ'), vP = varyingProperty('vec3', 'rP'), vL = varyingProperty('vec3', 'rL');
+    const { light, atm, frame: F, noise } = this.e, s = this.s, W = this.W, curve = makeCurve(F), vQ = varyingProperty('vec4', 'rQ'), vP = varyingProperty('vec3', 'rP'), vL = varyingProperty('vec4', 'rL');
     // row 2k: position and birth time | row 2k+1: strength, life in seconds, distance flown
     const at = (i: N, row: N): N => textureLoad(this.tex, ivec2(i, instanceIndex.toInt().mul(2).add(row)));
     const pos = (i: N): N => { const a = at(i, int(0)), age = max(this.now.sub(a.w), 0); return vec3(a.x.add(this.shiftBy.x), a.y, a.z.add(this.shiftBy.y)).add(this.wind.mul(age)); };
@@ -30,12 +30,13 @@ export class Trails {
       // seen along its length a trail is much deeper than across
       const along = min(float(1).div(max(L.div(max(length(T).mul(dist), 1e-3)), 0.12)), 6); const deep = fade.mul(wide.div(vis)).mul(float(s.w0).div(wide).pow(0.62)).toVar(); vQ.assign(vec4(q.y, b.z, deep.mul(along), wide));
       // the light in the axes of the cross-section: along the ribbon and towards the camera
-      const face = cross(side, T).div(max(length(T), 1e-3)).toVar(); vL.assign(vec3(dot(side, light.dir), dot(face, light.dir).mul(dot(face, V).sign().negate()), deep));
+      const face = cross(side, T).div(max(length(T), 1e-3)).toVar(); vL.assign(vec4(dot(side, light.dir), dot(face, light.dir).mul(dot(face, V).sign().negate()), deep, L.div(max(length(T).mul(dist), 1e-3))));
       // points never written lie on top of each other; moving them behind the camera would drag the last segment across the sky
       return cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(curve(P), 1)));
     })();
     const fragment = Fn(() => {
-      const d = vP.sub(F.camPos).toVar(), dist = length(d).toVar(), V = d.div(dist), v = vQ.x, u = vQ.y, rope = s.twist > 0 ? u.mul(s.twist * 6.283).sin().mul(0.22) : float(0), m = v.mul(vQ.w).div(s.w0).toVar(), l = u.div(s.w0).toVar(), nz = texture(noise, vec2(l.div(74), m.div(41).add(l.div(911)))).r.sub(0.5).toVar(), nf = texture(noise, vec2(l.div(17), m.div(13).add(0.4))).g.sub(0.5).toVar();
+      // looking along a diffuse trail one sees through so many billows that none of them stands out
+      const d = vP.sub(F.camPos).toVar(), dist = length(d).toVar(), V = d.div(dist), v = vQ.x, u = vQ.y, rope = s.twist > 0 ? u.mul(s.twist * 6.283).sin().mul(0.22) : float(0), whole = s.twist > 0 ? float(1) : smoothstep(0.07, 0.34, vL.w), m = v.mul(vQ.w).div(s.w0).toVar(), l = u.div(s.w0).toVar(), nz = texture(noise, vec2(l.div(74), m.div(41).add(l.div(911)))).r.sub(0.5).mul(whole).toVar(), nf = texture(noise, vec2(l.div(17), m.div(13).add(0.4))).g.sub(0.5).mul(whole).toVar();
       const r = v.add(rope).add(nz.mul(0.55)).add(nf.mul(0.3)), prof = exp(r.mul(r).mul(-3.4)).mul(smoothstep(1, 0.72, v.abs())), tau = prof.mul(vQ.z).mul(s.depth).mul(nz.mul(1.5).add(nf.mul(0.9)).add(1).max(0.06)).toVar(), a = saturate(float(1).sub(exp(tau.negate())).mul(smoothstep(0.6, 3.5, dist))).toVar();
       const c = dot(V, light.dir), hg = (g: number) => float((1 - g * g) / (4 * Math.PI)).div(pow(max(float(1 + g * g).sub(c.mul(2 * g)), 1e-3), 1.5)), L = light.lightAt(vP.y).mul(this.sun).mul(light.occlusion(vP));
       // a dense trail has a lit and a shaded side like any cloud; its billows catch the light one by one

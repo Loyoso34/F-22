@@ -9,6 +9,8 @@ import type { AircraftVisual } from '../aircraft/visual';
 const LAYERS = 8;
 /** Leading and trailing edge of the wing in model axes at a distance from the centre line. */
 const LE = -3.98, TE = 5.87;
+/** Root of the tail fins' leading edge in model axes, cosine and sine of their cant, sweep per metre of height (airframe.py). */
+const FIN = { x: 1.52, y: 0.37, z: 2.65, c: 0.8846, s: 0.4664, sweep: 0.4225 };
 /**
  * Condensation that belongs to the airframe: a sheet over the wing in tight turns, cores of the vortices shed at
  * the wing root, and the brief cloud around the body near Mach 1. Drawn as layered shells so the airframe hides
@@ -25,15 +27,19 @@ export class Vapour {
   /** Layers above the wing: position = (side * span fraction, chord fraction, layer). */
   private sheet(): [THREE.BufferGeometry, N, N, string] {
     const NU = 14, NV = 12, P: number[] = [], I: number[] = []; for (let l = 0; l < LAYERS; l++) for (const s of [-1, 1]) { const b = P.length / 3; for (let u = 0; u <= NU; u++) for (let v = 0; v <= NV; v++) P.push(s * (0.001 + u / NU), v / NV, (l + 0.5) / LAYERS); for (let u = 0; u < NU; u++) for (let v = 0; v < NV; v++) { const a = b + u * (NV + 1) + v; I.push(a, a + 1, a + NV + 2, a, a + NV + 2, a + NV + 1); } }
-    const q = attribute('position', 'vec3'), w = varyingProperty('vec4', 'wQ'), nz = this.e.noise;
+    const q = attribute('position', 'vec3'), w = varyingProperty('vec4', 'wQ'), fin = varyingProperty('vec2', 'wF'), nz = this.e.noise;
     const place = (): N => {
       const s = q.x.sign(), u = abs(q.x), x = u.mul(5.5).add(1.25), le = x.mul(0.9004).add(LE), te = x.mul(-0.3075).add(TE), c = te.sub(le), z = le.add(q.y.mul(c.add(1.8))).toVar(), t = saturate(z.sub(le).div(c)), top = u.mul(-0.36).add(0.30).add(t.mul(4).mul(t.oneMinus()).pow(0.6).mul(u.mul(-0.17).add(0.24))).add(smoothstep(0.22, 0, u).mul(0.30));
-      const thick = mix(float(0.10), float(0.95), smoothstep(0, 0.7, q.y)).mul(this.wing.mul(0.6).add(0.5)).mul(u.mul(-0.35).add(1)); w.assign(vec4(x.mul(s), z, q.y, q.z)); return vec3(x.mul(s), top.add(q.z.mul(thick)).add(0.02), z);
+      const thick = mix(float(0.10), float(0.95), smoothstep(0, 0.7, q.y)).mul(this.wing.mul(0.6).add(0.5)).mul(u.mul(-0.35).add(1)); w.assign(vec4(x.mul(s), z, q.y, q.z));
+      // distance outboard of the tail fin's plane and behind its leading edge
+      const y = top.add(q.z.mul(thick)).add(0.02).toVar(), fx = x.sub(FIN.x).toVar(), fy = y.sub(FIN.y).toVar(); fin.assign(vec2(fx.mul(FIN.c).sub(fy.mul(FIN.s)), z.sub(FIN.z).sub(fx.mul(FIN.s).add(fy.mul(FIN.c)).mul(FIN.sweep)))); return vec3(x.mul(s), y, z);
     };
     const density = (): N => {
       const u = abs(w.x).sub(1.25).div(5.5), v = w.z, h = w.w, flow = this.aft, a = texture(nz, vec2(w.x.mul(0.16), w.y.mul(0.045).sub(flow.mul(0.021)).add(h.mul(0.13)))).rg.sub(0.5).toVar(), b = texture(nz, vec2(w.x.mul(0.53).add(0.4), w.y.mul(0.11).sub(flow.mul(0.047)))).g.sub(0.5);
       const front = smoothstep(0.0, 0.16, v.add(a.x.mul(0.10))), back = smoothstep(1.0, 0.52, v.add(a.y.mul(0.35))), span = smoothstep(1.0, 0.72, u.add(a.x.mul(0.2))).mul(u.mul(-0.55).add(1)), low = exp(h.mul(h).mul(-2.6));
-      return front.mul(back).mul(span).mul(low).mul(a.x.mul(2.9).add(b.mul(2.1)).add(0.70).max(0.02)).mul(this.wing).mul(1.25);
+      // thins out towards the fin, where each layer would end in a hard line
+      const clear = mix(float(1), smoothstep(0.06, 0.48, fin.x), smoothstep(-0.5, 0.15, fin.y));
+      return front.mul(back).mul(span).mul(low).mul(clear).mul(a.x.mul(2.9).add(b.mul(2.1)).add(0.70).max(0.02)).mul(this.wing).mul(1.25);
     };
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); g.setIndex(I); return [g, place, density, 'vapour'];
   }
