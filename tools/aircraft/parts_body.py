@@ -7,8 +7,8 @@ from airframe import (U_section, U_body, L_body, L_fore_section, L_body_section,
                       S_NOZ, NOZ_Y0, NOZ_Y1, LE_TAN, TE_TAN, TE0, Y_TIP)
 
 # material ids
-M_SKIN, M_EDGE, M_DUCT, M_DARK, M_NOZ, M_NOZIN, M_BAY, M_GLASS, M_FRAME, M_FAN, M_HOT = range(11)
-MAT_NAMES = ['skin', 'edge', 'duct', 'dark', 'nozzle', 'nozzle_in', 'bay', 'glass', 'frame', 'fan', 'hot']
+M_SKIN, M_EDGE, M_DUCT, M_DARK, M_NOZ, M_NOZIN, M_BAY, M_GLASS, M_FRAME, M_FAN, M_HOT, M_NOSE, M_COVE, M_WEB = range(14)
+MAT_NAMES = ['skin', 'edge', 'duct', 'dark', 'nozzle', 'nozzle_in', 'bay', 'glass', 'frame', 'fan', 'hot', 'nose', 'cove', 'web']
 # texture chart ids travel with the material index: value = material + 100 * chart (see skin.py)
 CH_NONE, CH_UP, CH_LF, CH_LM, CH_WU, CH_WL, CH_FO, CH_FI, CH_SU, CH_SL, CH_BL, CH_NU, CH_NL, CH_CF = range(14)
 
@@ -367,7 +367,7 @@ def strip(B, ys, fs0, fs1, nc, mat=M_SKIN, le=False, te=False, up=True, lo=True,
     return S, Y
 
 
-def cove(B, ys, line, sgn, mat=M_DARK, depth=1.0, gap=G):
+def cove(B, ys, line, sgn, mat=M_COVE, depth=1.0, gap=G):
     """Concave cylindrical cove in the fixed structure around a hinge line.
     sgn=+1: moving surface is aft; -1: moving surface is ahead."""
     rows = []
@@ -443,7 +443,7 @@ def leading_edge_flap():
         zc, r = 0.5 * (zu + zl), 0.5 * (zu - zl)
         a = np.linspace(np.pi / 2, -np.pi / 2, 9)
         rows.append(np.stack([s + r * np.cos(a), np.full(9, y), zc + r * np.sin(a)], 1))
-    B.grid(np.array(rows), ch(M_SKIN, CH_WU), flip=False)
+    B.grid(np.array(rows), ch(M_NOSE, CH_WU), flip=False)
     rib(B, ys[0], float(wing_le(ys[0])), float(L1(ys[0])), -1, mat=M_EDGE, le=True)
     rib(B, ys[-1], float(wing_le(ys[-1])), float(L1(ys[-1])), +1, mat=M_EDGE, le=True)
     y0, y1 = LEF_Y0, Y_TIP
@@ -462,7 +462,7 @@ def te_surface(y0, y1, line, n):
         zc, r = 0.5 * (zu + zl), 0.5 * (zu - zl)
         a = np.linspace(np.pi / 2, -np.pi / 2, 9)
         rows.append(np.stack([s - r * np.cos(a), np.full(9, y), zc + r * np.sin(a)], 1))
-    B.grid(np.array(rows), ch(M_SKIN, CH_WU), flip=True)
+    B.grid(np.array(rows), ch(M_NOSE, CH_WU), flip=True)
     rib(B, ys[0], float(line(ys[0])), float(wing_te(ys[0])), -1, mat=M_EDGE)
     rib(B, ys[-1], float(line(ys[-1])), float(wing_te(ys[-1])), +1, mat=M_EDGE)
     te = wing_te(ys)
@@ -504,11 +504,11 @@ def fin_fixed():
         base[:, 0] -= t * np.cos(a)
         base += (t * np.sin(a))[:, None] * A.FIN_N
         rows.append(base)
-    B.grid(np.array(rows), M_DARK, flip=True)
+    B.grid(np.array(rows), M_COVE, flip=True)
     # shelf under the rudder
     h = A.RUD_H0 - .008
     s = np.linspace(float(A.fin_hinge(h)) - .08, float(A.fin_te(h)), 10)
-    B.grid(np.stack([A.fin_point(s, np.full(10, h), 1), A.fin_point(s, np.full(10, h), -1)]), M_EDGE, flip=True)
+    B.grid(np.stack([A.fin_point(s, np.full(10, h), 1), A.fin_point(s, np.full(10, h), -1)]), M_COVE, flip=True)
     # tip cap
     h = A.FIN_H
     s = float(A.fin_le(h)) + (float(A.fin_hinge(h)) - G - float(A.fin_le(h))) * np.linspace(0, 1, 16)
@@ -538,7 +538,7 @@ def rudder():
         base[:, 0] -= t * np.cos(a)
         base += (t * np.sin(a))[:, None] * A.FIN_N
         rows.append(base)
-    B.grid(np.array(rows), ch(M_SKIN, CH_FO), flip=False)
+    B.grid(np.array(rows), ch(M_NOSE, CH_FO), flip=False)
     for h, fl in ((hs[0], False), (hs[-1], True)):
         s = np.linspace(float(A.fin_hinge(h)), float(A.fin_te(h)), 12)
         off = (0.010 if fl else 0.0)
@@ -549,6 +549,22 @@ def rudder():
     p0 = A.fin_point(A.fin_hinge(hs[0]), hs[0], 0)
     p1 = A.fin_point(A.fin_hinge(hs[-1]), hs[-1], 0)
     return B, p0, p1
+
+
+def webs():
+    """Flat walls that stand in for the rounded noses of the control surfaces and the coves around them in views from afar, where
+    the skin has closed over the gaps: (part, buffer) for the right side. Curved surfaces just below the skin only cost time there,
+    and seen edge-on they are hard to keep behind it. The webs end `e` short of the skin so that they never show through."""
+    e, out = .002, []
+    wall = lambda s, ys: np.stack([np.stack([s, ys, W_up(s, ys) - e], 1), np.stack([s, ys, W_lo(s, ys) + e], 1)], 1)
+    across = lambda s, h: [A.fin_point(s, h, 1) - A.FIN_N * e, A.fin_point(s, h, -1) + A.FIN_N * e]
+    for nm, line, ya, yb, n, sg in (('lef', L1, LEF_Y0, Y_TIP, 26, 1), ('flaperon', L2, FL_Y0, FL_Y1, 16, -1), ('aileron', L3, AI_Y0, AI_Y1, 12, -1)):
+        ys = np.linspace(ya + .010, yb if nm == 'lef' else yb - .010, n); B = MeshBuf(); B.grid(wall(line(ys), ys), M_WEB, flip=sg < 0); out.append((nm, B))
+        ys = np.linspace(ya, yb, {26: 24}.get(n, n)); B = MeshBuf(); B.grid(wall(line(ys) + sg * G, ys), M_WEB, flip=sg > 0); out.append(('body', B))
+    for nm, h, d in (('rudder', np.linspace(A.RUD_H0, A.FIN_H, 16), 0), ('body', np.linspace(A.RUD_H0 - .008, A.FIN_H, 16), G)):
+        B = MeshBuf(); B.grid(np.stack(across(A.fin_hinge(h) - d, h), 1), M_WEB, flip=d > 0); out.append((nm, B))
+    h = A.RUD_H0 - .008; s = np.linspace(float(A.fin_hinge(h)) - G, float(A.fin_te(h)) - e, 10); B = MeshBuf(); B.grid(np.stack(across(s, np.full(10, h - e))), M_WEB, flip=True); out.append(('body', B))
+    return out
 
 
 # ------------------------------------------------------------------ stabilator

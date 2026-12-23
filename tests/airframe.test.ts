@@ -15,14 +15,14 @@ beforeAll(async () => { geo = await readGlb(new Uint8Array(readFileSync('public/
 
 type Tri = Float64Array;
 /** Triangles of a mesh group in a given pose, with the part each belongs to. */
-function posed(name: string, set: Partial<Record<keyof typeof CH, number>>) {
+function posed(name: string, set: Partial<Record<keyof typeof CH, number>>, sealed = 0) {
   const v = newSnapshot(); v[CH.qw] = 1; for (const [k, x] of Object.entries(set)) v[CH[k as keyof typeof CH]] = x as number;
-  const rig = new PartRig(man); rig.update(v, { sw: {}, head: { yaw: 0, pitch: 0, roll: 0 }, press: {} }, 0);
-  const g = geo.get(name + '_lod0')!, P = g.getAttribute('position').array, S = g.getAttribute('position').itemSize, I = g.getAttribute('ids').array, SI = g.getAttribute('ids').itemSize, idx = g.index!.array, n = P.length / S, W = new Float64Array(n * 3), m = rig.m, k = man.positionScale / 32767;
+  const rig = new PartRig(man); rig.update(v, { sw: {}, head: { yaw: 0, pitch: 0, roll: 0 }, press: {} }, 0); rig.seal(sealed);
+  const g = geo.get(name + '_lod0')!, P = g.getAttribute('position').array, S = g.getAttribute('position').itemSize, I = g.getAttribute('ids').array, SI = g.getAttribute('ids').itemSize, { near, far } = man.groups[name], idx = sealed ? g.index!.array.slice(near) : g.index!.array.slice(0, g.index!.array.length - far), n = P.length / S, W = new Float64Array(n * 3), m = rig.m, k = man.positionScale / 32767;
   for (let i = 0; i < n; i++) { const o = I[i * SI] * 12, x = P[i * S] * k, y = P[i * S + 1] * k, z = P[i * S + 2] * k; for (let r = 0; r < 3; r++) W[i * 3 + r] = m[o + r * 4] * x + m[o + r * 4 + 1] * y + m[o + r * 4 + 2] * z + m[o + r * 4 + 3]; }
   return { W, idx, part: (i: number) => I[i * SI], n };
 }
-const names = Object.fromEntries(Object.entries(man.parts).map(([k, d]) => [d.id, k]));
+const names = Object.fromEntries(Object.entries(man.parts).map(([k, d]) => [d.id, k.startsWith('gap_') ? 'body' : k]));
 
 /** Height of the lowest surface above each cell of a plan grid (seen from below), and which part it is. */
 class Below {
@@ -97,6 +97,17 @@ describe('airframe', () => {
     const skin = new Below(posed('air', UP), (p) => p === 'body' || /door/.test(p)), g = posed('gear', UP), out: Record<string, number> = {};
     for (let i = 0; i < g.n; i++) { const h = skin.at(g.W[i * 3], g.W[i * 3 + 2]), d = h ? h.y - g.W[i * 3 + 1] : 9, p = names[g.part(i)]; if (d > 0.003) out[p] = Math.max(out[p] ?? 0, d); }
     expect(out).toEqual({});
+  });
+  it('closes the gaps along the hinges for views from afar', () => {
+    // looking straight at the upper wing and at both faces of the right fin, along the gaps behind the leading edge flap and ahead of the rudder: does the fixed skin come first?
+    const [flap, , fin] = man.gap.hinges, up = fin[1].map((q, i) => q - fin[0][i]), L = Math.hypot(up[0], up[1]), face = [up[1] / L, -up[0] / L, 0];
+    const skin = (sealed: number) => {
+      const rays = new Rays([posed('air', {}, sealed)], { z0: -4, z1: 7 }); let covered = 0, n = 0;
+      const look = (h: number[][], t: number, off: number, d: number[]) => { const o = [0, 1, 2].map((r) => h[0][r] + (h[1][r] - h[0][r]) * t + (r === 2 ? off : 0) - d[r] * 0.4), hit = rays.cast(o, d, 0.8); n++; if (hit?.front && hit.part === 'body') covered++; };
+      for (let i = 1; i < 500; i++) for (const off of [0.0055, 0.0035]) { look(flap, i / 500, off, [0, -1, 0]); for (const k of [-1, 1]) look(fin, i / 500, -off, face.map((q) => q * k)); }
+      return covered / n;
+    };
+    expect(skin(0)).toBeLessThan(0.02); expect(skin(1)).toBeGreaterThan(0.998);
   });
   it('stands on its wheels at the static strut lengths', () => {
     const g = posed('gear', { legN: 1, legL: 1, legR: 1, doorN: 1, doorL: 1, doorR: 1, strutN: GEAR.nose.statX, strutL: GEAR.main.statX, strutR: GEAR.main.statX }), low: Record<string, number> = {};

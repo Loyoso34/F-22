@@ -104,7 +104,7 @@ def close(p):
     return list(p) + [p[0]]
 
 
-GAP, SEAM = 0.0, 0.0011       # distance offset: seams render thinner and fainter
+SEAM, GAP, HINGE = 0, 1, 2     # thin seams between fixed panels, gaps beside removable parts, hinge gaps of the control surfaces
 
 TOP = [
     (GAP, [(1.20, .52), (1.40, .355), (1.23, .155), (1.39, 0)]),
@@ -157,16 +157,16 @@ BELLY = [
     (SEAM, close([(11.55, .08), (11.65, .20), (11.95, .20), (12.05, .08), (11.95, .02), (11.65, .02)])),
 ]
 WING_U = [
-    (SEAM, [(9.12, 2.54), (12.53, 6.32), (12.53, 6.38), (13.55, 6.38), (14.16, 5.955)]), (SEAM, [(9.34, 2.54), (12.77, 6.38)]),
+    (SEAM, [(9.12, 2.54), (12.53, 6.32), (12.53, 6.38), (13.55, 6.38), (14.16, 5.955)]),
     (SEAM, [(12.70, 6.32), (13.20, 5.94), (13.79, 5.94)]), (SEAM, [(13.20, 5.94), (14.30, 2.62), (14.42, 2.35)]), (SEAM, [(13.70, 5.93), (14.18, 4.51)]),
     (SEAM, [(14.17, 5.94), (15.27, 2.60), (15.38, 2.37)]), (SEAM, close([(13.25, 6.36), (13.07, 6.17), (13.38, 6.17), (13.55, 6.36)])),
     (SEAM, close([(9.50, 2.32), (9.82, 2.63), (10.15, 2.35)])), (SEAM, [(9.50, 2.32), (9.30, 2.50)]), (SEAM, [(10.15, 2.36), (11.57, 2.36), (11.72, 2.21)]),
-    (SEAM, close([(13.63, 5.80), (13.72, 5.80), (13.93, 5.23), (13.81, 5.23)])), (SEAM, close([(13.96, 4.17), (14.06, 4.17), (14.22, 3.66), (14.12, 3.66)])), (SEAM, close([(14.17, 3.57), (14.24, 3.57), (14.44, 2.98), (14.36, 2.98)])),
+    (SEAM, close([(13.63, 5.80), (13.72, 5.80), (13.93, 5.23), (13.81, 5.23)])), (SEAM, close([(14.00, 4.17), (14.10, 4.17), (14.26, 3.66), (14.16, 3.66)])), (SEAM, close([(14.21, 3.57), (14.28, 3.57), (14.48, 2.98), (14.40, 2.98)])),
     (SEAM, [(9.98, 3.12), (13.98, 3.55)]), (SEAM, [(11.60, 4.90), (13.55, 4.96)]),
     (SEAM, close([(10.9, 3.02), (11.0, 3.12), (11.25, 3.12), (11.35, 3.02), (11.25, 2.92), (11.0, 2.92)])), (SEAM, close([(12.3, 4.1), (12.4, 4.2), (12.65, 4.2), (12.75, 4.1), (12.65, 4.0), (12.4, 4.0)])),
 ]
 WING_L = [
-    (SEAM, [(9.12, 2.54), (12.53, 6.32), (12.53, 6.38), (13.55, 6.38), (14.16, 5.955)]), (SEAM, [(9.34, 2.54), (12.77, 6.38)]),
+    (SEAM, [(9.12, 2.54), (12.53, 6.32), (12.53, 6.38), (13.55, 6.38), (14.16, 5.955)]),
     (SEAM, [(12.70, 6.32), (13.20, 5.94), (13.79, 5.94)]), (SEAM, [(13.20, 5.94), (14.30, 2.62), (14.42, 2.35)]), (SEAM, [(14.17, 5.94), (15.27, 2.60), (15.38, 2.37)]),
     # stores stations
     (SEAM, close([(11.35, 3.10), (11.45, 3.17), (12.75, 3.17), (12.85, 3.10), (12.75, 3.03), (11.45, 3.03)])), (SEAM, close([(12.05, 4.32), (12.13, 4.38), (13.15, 4.38), (13.23, 4.32), (13.15, 4.26), (12.13, 4.26)])),
@@ -176,7 +176,7 @@ WING_L = [
 _h = lambda z: (z - .470) / np.cos(A.FIN_CANT)
 FIN = [
     (SEAM, [(13.44, 0.0), (14.70, _h(3.15)), (15.66, _h(3.15)), (17.05, .06)]), (SEAM, [(14.31, _h(2.28)), (14.52, _h(2.28)), (14.89, _h(3.15))]),
-    (SEAM, [(15.02, _h(3.15)), (16.25, _h(.63)), (17.24, _h(.65))]), (SEAM, [(15.18, _h(3.15)), (16.41, _h(.75))]),
+    (SEAM, [(15.02, _h(3.15)), (16.25, _h(.63)), (17.24, _h(.65))]),
     (SEAM, close([(14.20, .52), (14.32, .66), (14.80, .66), (14.92, .52), (14.80, .38), (14.32, .38)])), (SEAM, [(13.95, 1.10), (15.90, 1.10)]), (SEAM, [(14.35, 2.02), (15.42, 2.02)]),
 ]
 
@@ -205,6 +205,18 @@ BOOM_L = [(SEAM, [(15.62, 1.50), (17.4, 1.60)]), (SEAM, [(16.4, 1.20), (16.55, 1
 FRAME = [(GAP, [(4.62, 0), (4.62, .10)]), (SEAM, [(3.30, 0), (3.30, .10)]), (SEAM, [(2.75, .105), (5.45, .105)])]
 
 LINES = {CH_UP: TOP, CH_WU: WING_U, CH_WL: WING_L, CH_FO: FIN, CH_FI: FIN, CH_SU: STAB, CH_SL: STAB, CH_NU: NOZ, CH_NL: NOZ, CH_BL: BOOM_L, CH_CF: FRAME}
+
+
+def _hinges():
+    """Middle of every hinge gap. The gaps themselves are open in the mesh; from afar, where they are narrower than a pixel, the
+    skin closes over them and these lines take their place."""
+    span = lambda a, b: [a, *[y for y in PB._ky if a < y < b], b]
+    w = [(HINGE, [(float(f(y)) + k * PB.G, y) for y in span(a, b)]) for f, a, b, k in ((PB.L1, PB.LEF_Y0, PB.Y_TIP, .5), (PB.L2, PB.FL_Y0, PB.FL_Y1, -.5), (PB.L3, PB.AI_Y0, PB.AI_Y1, -.5))]
+    return {CH_WU: w, CH_WL: w, **{c: [(HINGE, [(float(A.fin_hinge(h)) - PB.G / 2, h) for h in (A.RUD_H0, A.FIN_H)])] for c in (CH_FO, CH_FI)}}
+
+
+for _c, _l in _hinges().items():
+    LINES[_c] = LINES[_c] + _l
 
 
 def dense(pts, step=.04):
@@ -280,7 +292,7 @@ def distance_sheet():
         for q, m in poly_px(chart, P):
             for i in range(len(q) - 1):
                 if m[i] and m[i + 1]:
-                    segs.append((*q[i], *q[i + 1], off * DENS))
+                    segs.append((*q[i], *q[i + 1], 0.0))       # pure distances: the shader rebuilds the lines from them; the width comes from the band in the mask
     # fastener rows along access panels: dots snapped to texel centres
     dots = []
     for chart, off, P in all_polylines():
@@ -292,7 +304,7 @@ def distance_sheet():
             Q = Q + (c - Q) / np.linalg.norm(c - Q, axis=1)[:, None] * .020
             for q, m in poly_px(chart, Q):
                 dots += [(np.floor(x) + .5, np.floor(y) + .5) for (x, y), k in zip(q, m) if k]
-    segs += [(x, y, x + 1e-3, y, .0009 * DENS) for x, y in dots]
+    segs += [(x, y, x + 1e-3, y, 0.0) for x, y in dots]
     splat_segments(D, segs)
     return D, len(segs), len(dots)
 
@@ -395,11 +407,13 @@ def mask_sheet():
     dr = ImageDraw.Draw(im)
     im2 = Image.new('L', (N, N), 0)
     dr2 = ImageDraw.Draw(im2)
-    for chart, off, Pq in all_polylines():
+    for chart, off, Pq in sorted(all_polylines(), key=lambda l: l[1]):       # wide ones last: seams that meet them must not thin them
         for q, m in poly_px(chart, Pq):
             pts = [tuple(v * k) for v, kk in zip(q, m) if kk]
             if len(pts) > 1:
-                dr.line(pts, fill=255 if off == GAP else 150, width=max(1, int(round((.075 if off == GAP else .045) * DENS * k))), joint='curve')
+                dr.line(pts, fill=(130, 205, 205)[off], width=max(1, int(round((.045, .075, .075)[off] * DENS * k))), joint='curve')
+                if off == HINGE:      # a narrow core, so that seams ending at the hinge keep their own width
+                    dr.line(pts, fill=255, width=max(1, int(round(.034 * DENS * k))), joint='curve')
                 dr2.line(pts, fill=255, width=3)
     band = gaussian_filter(np.asarray(im, np.float32) / 255, .6)
     # --- soiling: grime gathers at seams and streaks aft

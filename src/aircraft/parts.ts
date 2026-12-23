@@ -8,9 +8,10 @@ export interface PartDef { id: number; pivot: [number, number, number] | null; a
 export interface ControlDef { id: string; kind: 'toggle' | 'push' | 'knob' | 'lever'; p: number[]; n: number[]; states: string[] | null; label: string; }
 export interface DisplayDef { c: number[]; r: number[]; u: number[]; w: number; h: number; }
 export interface Manifest {
-  parts: Record<string, PartDef>; materials: string[]; groups: Record<string, { verts: number; lods: number[] }>;
+  parts: Record<string, PartDef>; materials: string[]; /** `near`, `far`: indices at the start and at the end of the finest mesh that are only drawn with open or with closed hinge gaps */ groups: Record<string, { verts: number; lods: number[]; near: number; far: number }>;
   lights: Record<string, [number, number, number]>; eye: [number, number, number]; positionScale: number;
   cockpit: { displays: Record<string, DisplayDef>; controls: ControlDef[]; eye: number[]; srp: number[] };
+  /** gaps along the hinges of the control surfaces: how far their edges move to close them (along the aircraft, and up the right fin below the rudder), and the hinge lines of the right side */ gap: { shift: number; up: number[]; hinges: number[][][] };
   nozzle: { hinge: number[]; exit: number[] }; gear: { ng_axle: number[]; mg_axle: number[]; ng_radius: number; mg_radius: number; ground: number };
 }
 
@@ -30,10 +31,10 @@ export class PartRig {
   /** rows of the 3x4 matrices, 12 floats per part */
   readonly m: Float32Array; readonly n: number;
   private readonly defs: { name: string; d: PartDef; parent: number }[];
-  private fan = [0, 0];
+  private fan = [0, 0]; /** largest deflection of a hinged surface */ bent = 0; private readonly gap: Manifest['gap'];
   constructor(man: Manifest) {
     this.defs = Object.entries(man.parts).map(([name, d]) => ({ name, d, parent: d.parent ? man.parts[d.parent].id : -1 })).sort((a, b) => a.d.id - b.d.id);
-    this.n = this.defs.length; this.m = new Float32Array(this.n * 12);
+    this.gap = man.gap; this.n = this.defs.length; this.m = new Float32Array(this.n * 12);
     for (let i = 0; i < this.n; i++) this.identity(i);
   }
   private identity(i: number) { this.m.fill(0, i * 12, i * 12 + 12); this.m[i * 12] = this.m[i * 12 + 5] = this.m[i * 12 + 10] = 1; }
@@ -68,6 +69,7 @@ export class PartRig {
   update(v: Snapshot, ck: CockpitPose, dt: number) {
     const g = (c: keyof typeof CH) => v[CH[c]];
     // --- flight control surfaces: positive deflection is trailing edge down (rudders: trailing edge left)
+    this.bent = Math.max(...(['lef', 'flapL', 'flapR', 'ailL', 'ailR', 'rudL', 'rudR'] as const).map((c) => Math.abs(g(c))));
     this.about('lef_L', -g('lef')); this.about('lef_R', -g('lef'));
     this.about('flaperon_L', g('flapL')); this.about('flaperon_R', g('flapR'));
     this.about('aileron_L', g('ailL')); this.about('aileron_R', g('ailR'));
@@ -132,6 +134,15 @@ export class PartRig {
     const cy = Math.cos(-yaw), sy = Math.sin(-yaw), cx = Math.cos(pitch), sx = Math.sin(pitch), cz = Math.cos(-roll), sz = Math.sin(-roll);
     const H = [cy * cz + sy * sx * sz, -cy * sz + sy * sx * cz, sy * cx, cx * sz, cx * cz, -sx, -sy * cz + cy * sx * sz, sy * sz + cy * sx * cz, cy * cx], h = hd.d.id * 12;
     for (let k = 0; k < 3; k++) { for (let j = 0; j < 3; j++) this.m[h + k * 4 + j] = H[k * 3 + j]; this.m[h + k * 4 + 3] = hp[k] - (H[k * 3] * hp[0] + H[k * 3 + 1] * hp[1] + H[k * 3 + 2] * hp[2]); }
+  }
+  /**
+   * Seen from afar the gaps along the hinges are narrower than a pixel and would break up into crawling dots. There the edge of
+   * the fixed skin closes them (`k` = 1), and a painted line, which can be filtered, takes their place.
+   */
+  seal(k: number) {
+    const { shift, up } = this.gap, move = (name: string, x: number, y: number, z: number) => this.set(this.idx(name).d.id, null, null, 0, x * k, y * k, z * k);
+    move('gap_fwd', 0, 0, -shift); move('gap_aft', 0, 0, shift);
+    for (const [s, x] of [['_R', up[0]], ['_L', -up[0]]] as const) { move('gap_up' + s, x, up[1], up[2]); move('gap_corner' + s, x, up[1], up[2] + shift); }
   }
   /** Transform a model point with its part, for lights and effects attached to moving pieces. */
   point(part: string, p: readonly number[], o: number[]) {

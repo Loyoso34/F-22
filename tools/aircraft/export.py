@@ -71,7 +71,40 @@ def from_whole(P, nr, whole):
     return out
 
 
-def add(group, name, buf, moff, pid, mirror=False, angle=32.0, weld=2e-4, uvw=None, decimate=None, whole=None):
+def by_area(P, vi, angle, power=2):
+    """Corner normals in which wide faces decide. Averaged by angle alone, the narrow faces of a rounded hinge would tilt the
+    normals of the skin beside them, and light would seem to creep around the edge."""
+    T = P[vi].reshape(-1, 3, 3).astype(float); fn = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); area = np.linalg.norm(fn, axis=1); fn /= area[:, None] + 1e-20
+    V = vi.reshape(-1, 3); at, lim = {}, math.cos(math.radians(angle))
+    for t, q in enumerate(V):
+        for k in range(3):
+            at.setdefault(int(q[k]), []).append((t, k))
+    out = np.zeros((len(vi), 3))
+    for v, cs in at.items():
+        ring = {}
+        for t, k in cs:
+            for o in (int(V[t, (k + 1) % 3]), int(V[t, (k + 2) % 3])):
+                ring.setdefault(o, []).append(t)
+        root = {t: t for t, _ in cs}
+
+        def find(t):
+            while root[t] != t:
+                t = root[t]
+            return t
+        for ts in ring.values():
+            for u in ts[1:]:
+                if fn[ts[0]] @ fn[u] > lim:
+                    root[find(u)] = find(ts[0])
+        acc = {}
+        for t, k in cs:
+            a, b = T[t, (k + 1) % 3] - T[t, k], T[t, (k + 2) % 3] - T[t, k]
+            c = a @ b / (np.linalg.norm(a) * np.linalg.norm(b) + 1e-20); acc[find(t)] = acc.get(find(t), 0) + fn[t] * math.acos(min(1, max(-1, c))) * area[t] ** power
+        for t, k in cs:
+            n = acc[find(t)]; out[t * 3 + k] = n / (np.linalg.norm(n) + 1e-20)
+    return out
+
+
+def add(group, name, buf, moff, pid, mirror=False, angle=32.0, weld=2e-4, uvw=None, decimate=None, whole=None, hinged=False):
     """Weld, compute split normals, triangulate, and append corner arrays. Without a group only the triangles are returned."""
     v, f, mi = buf.arrays()
     mi = np.asarray(mi, np.int64)
@@ -119,6 +152,8 @@ def add(group, name, buf, moff, pid, mirror=False, angle=32.0, weld=2e-4, uvw=No
     u2 = np.zeros(nt * 6, np.float32); me.uv_layers['W'].data.foreach_get('uv', u2)
     mt = np.zeros(nt, np.int32); me.attributes['mat'].data.foreach_get('value', mt)
     P = co[vi]
+    if hinged:
+        nr = by_area(co, vi, angle).astype(np.float32)
     if group is None:
         bpy.data.meshes.remove(me)
         return P.astype(float), nr.astype(float)
@@ -126,7 +161,14 @@ def add(group, name, buf, moff, pid, mirror=False, angle=32.0, weld=2e-4, uvw=No
         nr = from_whole(P.astype(float), nr.astype(float), whole).astype(np.float32)
     # blender (x, y, z) -> three (x, z, -y)
     P3 = np.stack([P[:, 0], P[:, 2], -P[:, 1]], 1); N3 = np.stack([nr[:, 0], nr[:, 2], -nr[:, 1]], 1)
-    chunks.setdefault(group, []).append(dict(p=P3, n=N3, u=uv.reshape(-1, 2), w=u2.reshape(-1, 2), m=np.repeat(mt, 3), i=np.full(nt * 3, pid, np.int32)))
+    ids = np.full(nt * 3, pid, np.int32)
+    if name in ('bodyR', 'bodyL'):
+        on = {k: tree.query(P3 * [-1 if mirror else 1, 1, 1], distance_upper_bound=6e-4)[0] < 6e-4 for k, tree in EDGES.items()}
+        side = '_L' if mirror else '_R'
+        for nm, sel in ((n, on[n]) for n in ('gap_fwd', 'gap_aft')):
+            ids[sel] = part_id(nm)
+        ids[on['gap_up']] = part_id('gap_up' + side); ids[on['gap_up'] & on['gap_aft']] = part_id('gap_corner' + side)
+    chunks.setdefault(group, []).append(dict(p=P3, n=N3, u=uv.reshape(-1, 2), w=u2.reshape(-1, 2), m=np.repeat(mt, 3), i=ids))
     bpy.data.meshes.remove(me)
     return nt
 
@@ -152,6 +194,24 @@ def whole_skin():
 
 WHOLE = whole_skin()
 CUT = {'body', 'ng_door', 'mg_door_u', 'mg_door_l'}
+HINGED = {'lef', 'flaperon', 'aileron', 'rudder'}
+
+
+def hinge_edges():
+    """Edges of the fixed skin along the hinge gaps and below the rudder, right side: they move across the gap when it falls below the size of a pixel."""
+    d = lambda a, b: np.linspace(a, b, int((b - a) / 4e-4)); out = {'gap_fwd': [], 'gap_aft': [], 'gap_up': []}
+    for nm, a, b, line, k in (('gap_fwd', PB.LEF_Y0, PB.Y_TIP, PB.L1, 1), ('gap_aft', PB.FL_Y0, PB.FL_Y1, PB.L2, -1), ('gap_aft', PB.AI_Y0, PB.AI_Y1, PB.L3, -1)):
+        y = d(a, b); s = line(y) + k * PB.G
+        out[nm] += [np.stack([s, y, f(s, y)], 1) for f in (PB.W_up, PB.W_lo)]
+    h = d(A.RUD_H0 - .008, A.FIN_H)
+    out['gap_aft'] += [A.fin_point(A.fin_hinge(h) - PB.G, h, side) for side in (1, -1)]
+    h0 = A.RUD_H0 - .008; s = d(float(A.fin_hinge(h0)) - PB.G, float(A.fin_te(h0)))
+    out['gap_up'] += [A.fin_point(s, np.full(len(s), h0), side) for side in (1, -1)]
+    from scipy.spatial import cKDTree
+    return {k: cKDTree(to3(np.concatenate(v))) for k, v in out.items()}
+
+
+EDGES = hinge_edges()
 for p in P:
     skinny = p.pal is PB.MAT_NAMES and any(m >= 100 for m in p.buf.m)
     buf, tag = (skin.cut_decals(p.buf) if skinny else (p.buf, None))
@@ -176,7 +236,11 @@ for p in P:
         uvw = None
         if skinny:
             uvw = skin.face_uvs(buf, tag, left)
-        add(group, p.name + sd, buf, moff, pid, mirror=left, angle=32 if moff == 0 else 38, uvw=uvw, whole=WHOLE if p.name in CUT else None)
+        add(group, p.name + sd, buf, moff, pid, mirror=left, angle=32 if moff == 0 else 38, uvw=uvw, whole=WHOLE if p.name in CUT else None, hinged=p.name in HINGED)
+
+for nm, buf in PB.webs():
+    for sd in 'RL':
+        add('air', nm + sd, buf, 0, 0 if nm == 'body' else part_id(nm + '_' + sd), mirror=sd == 'L')
 
 print('exterior %.1fs' % (time.time() - T0))
 # ---------------------------------------------------------------- cockpit
@@ -294,7 +358,8 @@ print('meshes', {g: (len(a['p']), len(t)) for g, (a, t) in M.items()}, '%.1fs' %
 
 
 def ao_all(nray=28, dist=2.2, up=False):
-    """Per-vertex ambient occlusion against the whole aircraft, glass excluded: gear extended, or stowed behind closed doors."""
+    """Per-vertex ambient occlusion against the whole aircraft, glass excluded: gear extended, or stowed behind closed doors. Vertices
+    inside another body, whose rays meet its walls from behind, are marked with -1."""
     from mathutils.bvhtree import BVHTree
     from mathutils import Vector
     import multiprocessing as mp
@@ -317,7 +382,7 @@ def ao_all(nray=28, dist=2.2, up=False):
         pose[g] = (pp, nn)
         V.append(pp); F.append(t + off); off += len(pp)
     # the canopy opens, so it darkens neither the sill it closes on nor the cockpit, and gets no shade from them
-    lid = parts['canopy']['id']; pts = [Vector(p) for p in np.concatenate(V)]; tri = np.concatenate(F); of = np.concatenate([M[g][0]['i'] for g in occ])[tri[:, 0]] == lid
+    lid = parts['canopy']['id']; pts = [Vector(p) for p in np.concatenate(V)]; tri = np.concatenate(F); tri = tri[np.concatenate([M[g][0]['m'] for g in occ])[tri[:, 0]] != MID['web']]; of = np.concatenate([M[g][0]['i'] for g in occ])[tri[:, 0]] == lid
     tree = BVHTree.FromPolygons(pts, tri[~of].tolist(), epsilon=0.0); tree_lid = BVHTree.FromPolygons(pts, tri[of].tolist(), epsilon=0.0); is_lid = {g: M[g][0]['i'] == lid for g in occ}
     rng = np.random.default_rng(1)
     # cosine-weighted directions, fixed set per vertex via random rotation about the normal
@@ -354,10 +419,12 @@ def ao_all(nray=28, dist=2.2, up=False):
                     h = tree.ray_cast(Vector(pp[i] + n * .015 + (t * math.cos(k * 1.7) + b * math.sin(k * 1.7)) * q), Vector(d), dist)
                     acc += 1.0 if h[3] is None else min(1.0, h[3] / dist) ** .8
             else:
-                near = tree_lid if is_lid[g][i] else tree
+                near = tree_lid if is_lid[g][i] else tree; behind = 0
                 for d in D:
                     h = near.ray_cast(o, Vector(d), dist)
-                    acc += 1.0 if h[3] is None else min(1.0, h[3] / dist) ** .8
+                    acc += 1.0 if h[3] is None else min(1.0, h[3] / dist) ** .8; behind += h[3] is not None and h[1].dot(Vector(d)) > 0
+                if g == 'air' and behind > nray * .5:
+                    acc = -nray
             out[i - lo] = acc / nray
         return g, lo, out
     jobs = [(g, lo, min(lo + 1500, len(pose[g][0]))) for g in (['air'] if up else occ) for lo in range(0, len(pose[g][0]), 1500)]
@@ -366,14 +433,30 @@ def ao_all(nray=28, dist=2.2, up=False):
     ao = {g: np.ones(len(M[g][0]['p']), np.float32) for g in M}
     for g, lo, o in res:
         ao[g][lo:lo + len(o)] = o
+    ao['air'] = unbury(*M['air'], ao['air'])
     return ao
+
+
+def unbury(a, t, ao):
+    """Skin that runs on inside another body, like the foot of a fin, would spread its darkness into the visible part of the faces that
+    leave it: it takes over the occlusion of its visible neighbours."""
+    at = np.unique(np.c_[np.round(a['p'] * 1e4), a['m']], axis=0, return_inverse=True)[1].ravel(); n = at.max() + 1; hid = ao < 0
+    s, c = np.zeros(n), np.zeros(n); np.add.at(s, at[~hid], ao[~hid]); np.add.at(c, at[~hid], 1)
+    e = at[np.concatenate([t[:, [0, 1]], t[:, [1, 2]], t[:, [2, 0]]])]; e = np.concatenate([e, e[:, ::-1]]); left = hid.sum()
+    for _ in range(12):
+        known = c > 0; v = s / np.maximum(c, 1); go = known[e[:, 0]] & ~known[e[:, 1]]
+        np.add.at(s, e[go, 1], v[e[go, 0]]); np.add.at(c, e[go, 1], 1)
+    print('occlusion: %d vertices inside other bodies, %d without a visible neighbour' % (left, (c[at[hid]] == 0).sum())); out = ao.copy(); out[hid] = (s / np.maximum(c, 1))[at[hid]]
+    return out
 
 
 full = {g: np.ones(len(a['p'])) for g, (a, t) in M.items()}
 ao = ao_all() if 'noao' not in sys.argv else full
 ao_up = {**ao, 'air': ao_all(up=True)['air']} if 'noao' not in sys.argv else full
 print('ao %.1fs' % (time.time() - T0))
-manifest = dict(parts=parts, materials=MATS, groups={}, lights=LIGHTS, cockpit=PC.metadata(), sref=S_REF, zref=Z_REF,
+on = lambda line, y: [line(y), y, .5 * (PB.W_up(line(y), y) + PB.W_lo(line(y), y))]
+hinges = [[on(PB.L1, PB.LEF_Y0), on(PB.L1, PB.Y_TIP)], [on(PB.L2, PB.FL_Y0), on(PB.L3, PB.AI_Y1)], [A.fin_point(A.fin_hinge(h), h, 0) for h in (A.RUD_H0, A.FIN_H)]]
+manifest = dict(parts=parts, materials=MATS, groups={}, lights=LIGHTS, cockpit=PC.metadata(), sref=S_REF, zref=Z_REF, gap=dict(shift=PB.G + .005, up=(to3(A.fin_point(A.fin_hinge(A.RUD_H0 + .002), A.RUD_H0 + .002, 0)) - to3(A.fin_point(A.fin_hinge(A.RUD_H0 - .008), A.RUD_H0 - .008, 0))).tolist(), hinges=to3(hinges).tolist()),
                 gear=dict(ng_pivot=to3(PG.NG_PIVOT).tolist(), ng_axle=to3(PG.NG_AXLE).tolist(), mg_pivot=to3(PG.MG_PIVOT).tolist(), mg_axle=to3([PG.MG_AXLE[0], PG.MG_WHEEL_Y, PG.MG_AXLE[2]]).tolist(),
                           ng_radius=PG.NG_R, mg_radius=PG.MG_R, ground=PG.Z_GROUND - Z_REF),
                 nozzle=dict(hinge=to3([PB.NOZ_HINGE_S, .6725, .14]).tolist(), exit=to3([16.80, .6725, .14]).tolist()), eye=to3(PC.EYE).tolist())

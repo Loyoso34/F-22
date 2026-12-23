@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, abs, attribute, cameraProjectionMatrix, cameraViewMatrix, cross, dFdx, dFdy, dot, exp, float, length, max, min, mix, modelWorldMatrix, normalize, pow, saturate, screenUV, sin, smoothstep, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, abs, attribute, cameraProjectionMatrix, cameraViewMatrix, cross, dFdx, dFdy, dot, exp, float, length, log, max, min, mix, modelWorldMatrix, normalize, pow, saturate, screenUV, sin, smoothstep, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { rawMaterial } from '../render/gpu';
 import type { RenderEngine } from '../render/engine';
@@ -45,7 +45,9 @@ export class Vapour {
       const path = (s: N) => vec3(q.x.mul(s.mul(0.085).add(1.42)).add(this.slip.mul(s).mul(-0.5)), s.mul(this.alpha.mul(0.55).sin()).add(0.42).sub(s.mul(s).mul(0.002)), s.sub(3.0)), p = path(q.y).toVar(), ax = path(q.y.add(0.2)).sub(p), eye = modelWorldMatrix.transpose().mul(vec4(F.camPos.sub(modelWorldMatrix.element(3).xyz), 0)).xyz, side = normalize(cross(ax, eye.sub(p)).add(vec3(1e-5))), burst = smoothstep(12, 6, q.y.add(this.alpha.mul(9))), r = q.y.mul(0.045).add(0.07).mul(mix(float(2.6), float(1), burst)); w.assign(vec4(q.z, q.y, burst, r)); return p.add(side.mul(q.z.mul(r)));
     };
     const density = (): N => {
-      const n = texture(nz, vec2(w.y.mul(0.13).sub(this.aft.mul(0.05)), w.x.mul(0.10).add(w.y.mul(0.02)))).rg.sub(0.5), rr = w.x.add(sin(w.y.mul(9).sub(this.aft.mul(3))).mul(0.14)).add(n.x.mul(0.6)); return exp(rr.mul(rr).mul(-4)).mul(smoothstep(1, 0.7, abs(w.x))).mul(smoothstep(0, 0.8, w.y)).mul(smoothstep(15, 5, w.y)).mul(mix(float(0.35), float(1), w.z)).mul(n.y.mul(1.6).add(1).max(0.1)).mul(this.core).mul(1.9);
+      // the core widens like a cone, so its billows are measured in core radii: length along the flow in radii, twice as long as wide and wound around the core
+      const u = log(w.y.mul(0.64).add(1)).div(0.045).toVar(), turn = u.mul(0.012), n = texture(nz, vec2(u.mul(0.085).sub(this.aft.mul(0.035)), w.x.mul(0.19).add(turn))).rg.sub(0.5).toVar(), f = texture(nz, vec2(u.mul(0.27).add(w.x.mul(0.16)).sub(this.aft.mul(0.10)), w.x.mul(0.55).sub(turn))).rg.sub(0.5);
+      const rr = w.x.add(sin(w.y.mul(9).sub(this.aft.mul(3))).mul(0.14)).add(n.x.mul(0.9)).add(f.x.mul(0.35)); return exp(rr.mul(rr).mul(-4)).mul(smoothstep(1, 0.6, abs(w.x))).mul(smoothstep(0, 0.8, w.y)).mul(smoothstep(15, 5, w.y)).mul(mix(float(0.35), float(1), w.z)).mul(n.y.mul(1.7).add(f.y.mul(1.2)).add(1).max(0.08)).mul(this.core).mul(1.9);
     };
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3)); g.setIndex(I); return [g, place, density, 'vortex'];
   }

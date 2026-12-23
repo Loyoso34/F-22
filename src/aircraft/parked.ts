@@ -21,7 +21,7 @@ export class ParkedFleet {
     const v = newSnapshot(), set = (o: Partial<Record<Channel, number>>) => { for (const [k, x] of Object.entries(o)) v[CH[k as Channel]] = x!; };
     // gear out on compressed struts, doors open; without hydraulic pressure the surfaces droop a little
     set({ qw: 1, legN: 1, legL: 1, legR: 1, doorN: 1, doorL: 1, doorR: 1, strutN: GEAR.nose.statX, strutL: GEAR.main.statX, strutR: GEAR.main.statX, flapL: 7 * DEG, flapR: 7 * DEG, ailL: 5 * DEG, ailR: 5 * DEG, stabL: -4 * DEG, stabR: -4 * DEG, nozL: 0.3, nozR: 0.3 });
-    const rig = new PartRig(ac.man); rig.update(v, { sw: {}, head: { yaw: 0, pitch: 0, roll: 0 }, press: {} }, 0); const m = ac.standing(rig.m, w.deps), R = 11 / ac.man.positionScale;
+    const rig = new PartRig(ac.man); rig.update(v, { sw: {}, head: { yaw: 0, pitch: 0, roll: 0 }, press: {} }, 0); rig.seal(1); const m = ac.standing(rig.m, w.deps), R = 11 / ac.man.positionScale;
     const share = (name: string) => { const g = ac.assets.geo.get(name); if (!g) return null; const c = new THREE.BufferGeometry(); for (const [k, a] of Object.entries(g.attributes)) c.setAttribute(k, a); c.setIndex(g.index); c.boundingSphere = new THREE.Sphere(new THREE.Vector3(), R * ac.man.positionScale); return c; };
     const level = [1, 2, 3].map((k) => ['air', 'gear', 'glass'].map((g) => ({ g, geo: share(`${g}_lod${k}`) ?? share(`${g}_lod2`)! })));
     for (const p of FLEET) {

@@ -23,7 +23,7 @@ export class Effects implements Follower {
   readonly plumes: Plumes; readonly vapour: Vapour; readonly tips: Trails; readonly contrails: Trails; readonly puffs: Puffs; readonly sparks: Sparks; readonly debris: Debris; readonly rain: Rain; readonly wet = newMoisture(); private patch = 0.5; private run = 0; /** nothing has been drawn of this flight yet */ private fresh = true; private seed = 7; private acc = [0, 0, 0, 0]; private readonly q = new THREE.Quaternion(); private readonly v = new THREE.Vector3(); private readonly at: V3[] = Array.from({ length: 4 }, () => [0, 0, 0] as V3); /** seconds the wreck keeps burning, and since the impact */ private burn = 0; private blaze = 0; private readonly wreck: V3 = [0, 0, 0];
   constructor(s: Session) {
     const { e, ac } = s; this.plumes = new Plumes(e, ac, s.sprites); this.vapour = new Vapour(e, ac); this.puffs = new Puffs(e); this.sparks = new Sparks(e); this.debris = new Debris(e, ac); this.rain = new Rain(e);
-    this.tips = new Trails(e, 2, { n: 84, gap: 3.2, w0: 0.10, grow: 0.26, depth: 1.5, twist: 0.10, onset: 0.012 }, 'tip vortices'); this.contrails = new Trails(e, 2, { n: 200, gap: 60, w0: 1.3, grow: 1.9, depth: 4.2, twist: 0, onset: 0.13 }, 'contrails');
+    this.tips = new Trails(e, 2, { n: 84, gap: 3.2, w0: 0.10, grow: 0.26, depth: 1.5, twist: 0.10, onset: 0.012 }, 'tip vortices'); this.contrails = new Trails(e, 2, { n: 200, gap: 60, w0: 0.9, grow: 1.9, depth: 5, twist: 0, onset: 0.13 }, 'contrails');
     e.beforeMain.push((r) => this.plumes.distort(r));
   }
   private rnd() { return ((this.seed = (this.seed * 48271) % 2147483647) & 0xfffff) / 0x100000; }

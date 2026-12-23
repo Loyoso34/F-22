@@ -9,6 +9,7 @@ import type { Shadows } from '../render/shadows';
 import { LAYER } from '../render/shadows';
 import type { Atmosphere } from '../render/atmosphere/sky';
 import { CH } from '../sim/snapshot';
+import { hyp3, sat, smooth } from '../core/math';
 import type { Snapshot } from '../sim/snapshot';
 import { depthMode, makeCurve, mirrorY, mirrored, toClip, toneWeight, toned } from '../render/space';
 import { NIT } from '../render/units';
@@ -161,12 +162,14 @@ export class AircraftVisual {
       const cover = saturate(mk.a.mul(1.8)), soft = clamp(w.mul(0.09), 0.10, 0.5), recess = smoothstep(soft.negate().add(0.5), soft.add(0.5), cover).mul(max(mk.a, 0.55)).toVar();
       const dec = texture(this.assets.lines, v.uv1).r.toVar(), dw = max(fwidth(dec), 0.02);
       const isSkin = step(abs(kind.sub(KIND.SKIN)), 0.5).toVar(), isNoz = step(abs(kind.sub(KIND.NOZZLE)), 0.5).toVar(), painted = max(isSkin, isNoz);
-      const seam = saturate(float(1.55).add(w.mul(0.5)).sub(d).div(w)).mul(saturate(float(3.4).div(w))).mul(painted).toVar();
+      // seams between fixed panels are 1 mm wide, gaps 3 mm; the band of filler in the mask tells which. Hinge gaps are 7 mm wide and open; once the skin has closed over them (see `seal`) their line covers as much
+      const isHinge = smoothstep(0.86, 0.97, mk.g).toVar(), half = mix(smoothstep(0.6, 0.72, mk.g).add(0.5), (st.deps ? float(1) : this.sealed).mul(5.8).add(3.5), isHinge);
+      const seam = saturate(half.add(w.mul(0.5)).sub(d).div(w)).mul(saturate(isHinge.mul(3.6).add(3.4).div(w))).mul(painted).toVar();
       const lip = smoothstep(9, 2, d).mul(saturate(float(9).div(w))).mul(painted);
       const tone = mk.r.add(nTex.r.sub(0.5).mul(0.10)).toVar();
       const paint = mix(vec3(0.232, 0.242, 0.252), vec3(0.104, 0.110, 0.117), tone).toVar();
       paint.mulAssign(nFine.g.sub(0.5).mul(0.10).add(1));
-      paint.mulAssign(mk.g.mul(0.13).add(0.97));                                       // filler bands read slightly lighter
+      paint.mulAssign(min(mk.g, 0.8).mul(0.1625).add(0.97));                                       // filler bands read slightly lighter
       paint.assign(mix(paint, vec3(0.070, 0.066, 0.060), mk.b.mul(0.42).mul(nFine.r.mul(0.7).add(0.5))));
       const mark = smoothstep(dw.negate().add(0.5), dw.add(0.5), dec).mul(isSkin);
       paint.assign(mix(paint, vec3(0.050, 0.053, 0.057), mark.mul(0.82).mul(nFine.r.mul(0.35).add(0.75))));
@@ -184,11 +187,13 @@ export class AircraftVisual {
       // gentle oil-canning keeps long reflections from looking machined
       const wv = texture(noise, v.raw.xz.mul(0.83).add(v.raw.y.mul(0.6))).rg.sub(0.5).mul(isSkin.mul(0.020));
       n.assign(normalize(n.add(st.turn(vec3(wv.x, 0, wv.y)))));
-      ao.assign(max(ao, isSkin.mul(smoothstep(6, 16, w)).mul(0.6)));                      // the walls of hinge gaps narrower than a pixel would break up into black dots
       ao.mulAssign(recess.mul(isSkin).mul(0.7).oneMinus());
+      // neither sun nor sky reaches into a hinge gap and to the rounded nose of the control surface in it, until a deflection brings that out
+      const is = (name: string) => step(abs(v.mat.sub(this.man.materials.indexOf(name))), 0.5), shut = max(seam.mul(isHinge).mul(isSkin), is('nose').mul(smoothstep(0.02, 0.004, length(v.local.sub(v.raw))))).oneMinus().toVar(); ao.mulAssign(shut.mul(0.8).add(0.2));
+      shut.mulAssign(smoothstep(0.005, 0.015, s.dist.mul(this.ctx.frame.pixel)).mul(is('edge')).mul(0.6).oneMinus());   // sunlit trailing edges, 10 mm thick, would break up into bright dots from afar
       if (st.deps) {                                                                    // cold and dark: no glow, no lamps, light of the place it stands in
         const r = light.filterRough(rough, n).toVar(), P = s.rel.add(this.ctx.frame.camPos).toVar(), hall = st.indoor as N, open = hall.mul(-0.85).add(1), below = this.fromBelow(n, s.V, r, vec4(3.6, 2.45, 1.9, 1), float(1)), lamps = alb.mul(vec3(1, 0.82, 0.58)).mul(n.y.mul(0.35).add(0.65)).mul(ao).mul(hall.mul(330 * NIT)).mul(this.ctx.frame.pre);
-        return toned(this.ctx.atm.aerial(light.shade({ albedo: alb, N: n, V: s.V, rough: r, metal, ao, shadow: groundLight(st.deps, P, s.N).mul(hall.oneMinus()), light: light.lightAt(s.alt).mul(this.key), bounce: below.bounce, env: below.env, envScale: open }).mul(open).add(lamps).add(alb.mul(light.local(P, n))), s.dist, screenUV));
+        return toned(this.ctx.atm.aerial(light.shade({ albedo: alb, N: n, V: s.V, rough: r, metal, ao, shadow: groundLight(st.deps, P, s.N).mul(hall.oneMinus()).mul(shut), light: light.lightAt(s.alt).mul(this.key), bounce: below.bounce, env: below.env, envScale: open }).mul(open).add(lamps).add(alb.mul(light.local(P, n))), s.dist, screenUV));
       }
       // --- heated metal inside the exhaust
       const isHot = step(abs(kind.sub(KIND.HOT)), 0.5), side = step(0, v.raw.x);
@@ -202,7 +207,7 @@ export class AircraftVisual {
       emis.addAssign(navC.mul(isNav)); emis.addAssign(vec3(1, 0.93, 0.82).mul(this.landing).mul(isLens)); emis.addAssign(g.rgb.mul(0));
       // --- shade
       const r = light.filterRough(rough, n).toVar(), L = light.lightAt(s.alt).mul(this.key), below = this.fromBelow(n, s.V, r, this.under, this.sunVis.mul(0.7).add(0.3));
-      const sh = shadows.onAircraft(s.pw.add(shadows.air.center), s.N).mul(this.sunVis);
+      const sh = shadows.onAircraft(s.pw.add(shadows.air.center), s.N).mul(this.sunVis).mul(shut);
       // light spilled by the plume on the tail surfaces
       const c = light.shade({ albedo: alb, N: n, V: s.V, rough: r, metal, ao, shadow: sh, light: L, bounce: below.bounce, env: below.env }).toVar();
       c.addAssign(emis);
@@ -332,6 +337,15 @@ export class AircraftVisual {
   private ghosts: THREE.Mesh[] | null = null;
   /** Show the aircraft in the mirror image: only worth drawing when it is low over water or on wet pavement. */
   reflect(on: boolean) { this.ghosts ??= ['air', 'gear'].map((k) => { const L = this.lods.get(k)!, m = L[Math.min(k === 'air' ? 1 : 2, L.length - 1)], o = new THREE.Mesh(m.geometry, m.material); o.layers.set(LAYER.MIRROR); o.frustumCulled = false; o.matrixAutoUpdate = false; o.name = 'reflection'; this.root.add(o); return o; }); for (const g of this.ghosts) g.visible = on; }
+  /** Close the hinge gaps when they fall below the size of a pixel. `scale` is pixels per metre at a distance of 1 m; the hinge next to the camera decides. */
+  seal(scale: number) {
+    const m = (this.rot.value as THREE.Matrix3).elements, r = this.rel.value as THREE.Vector3, p = [Math.abs(m[0] * r.x + m[1] * r.y + m[2] * r.z), -(m[3] * r.x + m[4] * r.y + m[5] * r.z), -(m[6] * r.x + m[7] * r.y + m[8] * r.z)]; let near = 1e9;
+    for (const [a, b] of this.man.gap.hinges) { const u = b.map((q, i) => q - a[i]), t = sat(p.reduce((s, q, i) => s + (q - a[i]) * u[i], 0) / hyp3(u[0], u[1], u[2]) ** 2); near = Math.min(near, hyp3(p[0] - a[0] - u[0] * t, p[1] - a[1] - u[1] * t, p[2] - a[2] - u[2] * t)); }
+    const k = smooth(300, 150, scale / Math.max(near, 0.3)); this.rig.seal((this.sealed.value = k));
+    // the noses and coves behind closed gaps are left out, unless a deflection opens them again: just below the skin and seen edge-on they are hard to keep behind it
+    const I = this.man.groups.air, g = this.lods.get('air')![0].geometry, flat = k === 1 && this.rig.bent < 0.15; g.setDrawRange(flat ? I.near : 0, g.index!.count - (flat ? I.near : I.far));
+  }
+  private readonly sealed = uniform(0);
   /** Choose levels of detail from the projected size, with hysteresis. `px` is pixels per metre at the aircraft. */
   selectLod(px: number, interior: boolean) {
     const T = [62, 17, 5]; let l = 0; while (l < 3 && px < T[l] * (this.lod > l ? 1.12 : 1)) l++;

@@ -51,11 +51,12 @@ for (const [name, g] of Object.entries(man.groups)) {
   const take = (T, n) => { const b = bin.buffer.slice(bin.byteOffset + o, bin.byteOffset + o + n * T.BYTES_PER_ELEMENT); o += Math.ceil((n * T.BYTES_PER_ELEMENT) / 4) * 4; return new T(b); };
   const raw = { pos: take(Float32Array, g.verts * 3), nor: take(Float32Array, g.verts * 3), uv: take(Float32Array, g.verts * 2), uv2: take(Float32Array, g.verts * 2), ids: take(Uint8Array, g.verts * 4), idx: take(Uint32Array, g.tris * 3) };
   const { pos, nor, uv, uv2, ids, idx, stats } = stitch(raw, { step: POS_SCALE / 32767 }), n = pos.length / 3; console.log(name, JSON.stringify(stats));
-  // --- LODs share the vertex buffer
+  // --- LODs share the vertex buffer. Views from afar have flat webs in place of the noses and coves of the control surfaces
+  const kind = new Uint8Array(man.materials.map((m) => (m === 'nose' || m === 'cove' ? 0 : m === 'web' ? 2 : 1))), only = (T, of, ks) => { const r = []; for (const k of ks) for (let i = 0; i < T.length; i += 3) if (kind[of[T[i] * 4 + 1]] === k) r.push(T[i], T[i + 1], T[i + 2]); return new Uint32Array(r); };
   const sets = [idx];
   const attr = new Float32Array(n * 5);
   for (let i = 0; i < n; i++) { attr[i * 5] = nor[i * 3]; attr[i * 5 + 1] = nor[i * 3 + 1]; attr[i * 5 + 2] = nor[i * 3 + 2]; attr[i * 5 + 3] = uv[i * 2] * 8; attr[i * 5 + 4] = uv[i * 2 + 1] * 8; }
-  let prev = idx;
+  let prev = only(idx, ids, [1, 2]);
   for (const [ratio, err] of LODS[name] ?? []) {
     const target = Math.max(12, Math.floor(((idx.length / 3) * ratio)) * 3);
     let [res, e] = MeshoptSimplifier.simplifyWithAttributes(prev, pos, 3, attr, 5, [0.25, 0.25, 0.25, 0.1, 0.1], null, target, err, ['ErrorAbsolute' in {} ? 'ErrorAbsolute' : 'Prune'].filter(Boolean));
@@ -76,6 +77,8 @@ for (const [name, g] of Object.entries(man.groups)) {
     for (let k = 0; k < 2; k++) { U[j * 2 + k] = Math.round(Math.max(0, Math.min(1, uv[i * 2 + k])) * 65535); W[j * 2 + k] = Math.round(Math.max(0, Math.min(1, uv2[i * 2 + k])) * 65535); }
     for (let k = 0; k < 4; k++) I[j * 4 + k] = ids[i * 4 + k];
   }
+  // the full mesh keeps its noses and coves first and the webs last, so that either set can be left out by drawing a range
+  const near = only(sets[0], I, [0]).length, far = only(sets[0], I, [2]).length; sets[0] = only(sets[0], I, [0, 1, 2]);
   const u8 = (a) => new Uint8Array(a.buffer, a.byteOffset, a.byteLength);
   const attributes = {
     POSITION: accessor({ bufferView: view(u8(P), unique, 8, 'ATTRIBUTES', 34962), componentType: 5122, normalized: true, count: unique, type: 'VEC3', min: lo.map((v) => v / 32767), max: hi.map((v) => v / 32767) }),
@@ -92,7 +95,7 @@ for (const [name, g] of Object.entries(man.groups)) {
     gltf.scenes[0].nodes.push(gltf.nodes.length - 1);
     return s.length / 3;
   });
-  info[name] = { verts: unique, lods };
+  info[name] = { verts: unique, lods, near, far };
 }
 gltf.buffers[0].byteLength = outLen; gltf.buffers[1].byteLength = fallback;
 let json = Buffer.from(JSON.stringify(gltf));

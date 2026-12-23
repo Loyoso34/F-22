@@ -78,7 +78,7 @@ def aircraft(folder, scene, rows, root, offset, nit):
         g = man['groups'][name]; n, o = g['verts'], g['offset']; r = {}
         for k, c, t in (('pos', 3, np.float32), ('nrm', 3, np.float32), ('uv', 2, np.float32), ('uv1', 2, np.float32), ('id', 4, np.uint8)):
             r[k] = np.frombuffer(raw, t, n * c, o).reshape(n, c).astype(float if t is np.float32 else int); o += n * c * np.dtype(t).itemsize; o = (o + 3) & ~3
-        r['idx'] = np.frombuffer(raw, np.uint32, g['tris'] * 3, o); return r
+        t = np.frombuffer(raw, np.uint32, g['tris'] * 3, o).reshape(-1, 3); r['idx'] = t[r['id'][t[:, 0], 1] != man['materials'].index('web')].ravel(); return r      # the webs only belong into views from afar
 
 
     def posed(g):
@@ -96,8 +96,8 @@ def aircraft(folder, scene, rows, root, offset, nit):
       string LN = "{AIR}/skin_lines.png", MK = "{AIR}/skin_mask.png", NZ = "{NOISE}"; float x = a_raw[0], y = a_raw[1], z = a_raw[2], kind = a_prm[2];
       color nT = nz(NZ, x * 0.31 + y * 0.17, z * 0.31 + y * 0.17), nF = nz(NZ, x * 2.7 + y * 1.9, z * 2.7 + y * 1.3), nG = nz(NZ, x * 11.3 + y * 7.1, z * 10.7 - y * 6.3);
       float isS = fabs(kind - 1) < 0.5 ? 1 : 0, isN = fabs(kind - 2) < 0.5 ? 1 : 0, painted = max(isS, isN), ma = 0; float d = (float) texture(LN, a_uv[0], 1 - a_uv[1], "interp", "linear") * 24, dec = (float) texture(LN, a_uv1[0], 1 - a_uv1[1], "interp", "cubic"); color mk = (color) texture(MK, a_uv[0], 1 - a_uv[1], "interp", "linear", "alpha", ma);
-      float seam = clamp((1.75 - d) / 0.5, 0, 1) * painted, lip = ss(9, 2, 9) * 0 + (1 - ss(2, 9, d)) * painted, tone = clamp(mk[0] + (nT[0] - 0.5) * 0.14, 0, 1);
-      color p = mix(color(0.232, 0.242, 0.252), color(0.104, 0.110, 0.117), tone); p *= (nF[1] - 0.5) * 0.16 + (nG[0] - 0.5) * 0.07 + 1; p *= mk[1] * 0.13 + 0.97; p = mix(p, color(0.070, 0.066, 0.060), clamp(mk[2] * 0.42 * (nF[0] * 0.7 + 0.5), 0, 1));
+      float seam = clamp((0.65 + 1.1 * ss(0.6, 0.72, mk[1]) - d) / 0.5, 0, 1) * painted, lip = ss(9, 2, 9) * 0 + (1 - ss(2, 9, d)) * painted, tone = clamp(mk[0] + (nT[0] - 0.5) * 0.14, 0, 1);
+      color p = mix(color(0.232, 0.242, 0.252), color(0.104, 0.110, 0.117), tone); p *= (nF[1] - 0.5) * 0.16 + (nG[0] - 0.5) * 0.07 + 1; p *= min(mk[1], 0.8) * 0.1625 + 0.97; p = mix(p, color(0.070, 0.066, 0.060), clamp(mk[2] * 0.42 * (nF[0] * 0.7 + 0.5), 0, 1));
       float mark = ss(0.44, 0.56, dec) * isS; p = mix(p, color(0.050, 0.053, 0.057), clamp(mark * 0.82 * (nF[0] * 0.35 + 0.75), 0, 1)); p = mix(p, color(0.012), ma * 0.9);
       color c = mix(color(a_base), p, isS); float ex = clamp((z - 5.35) / 0.95, 0, 1); c = mix(c, mix(color(0.30, 0.285, 0.265), color(0.21, 0.165, 0.135), ss(0.1, 0.8, ex + (nT[1] - 0.5) * 0.5)) * (nF[0] * 0.4 + 0.75), isN);
       c *= 1 - seam * 0.86; c *= 1 - lip * 0.10; Col = max(c, color(0.002));
