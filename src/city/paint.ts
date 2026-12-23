@@ -10,7 +10,7 @@ import type { Hood } from './hoods';
 import { corridor } from './corridor';
 import { FLAG, K, gridAt, toGrid } from './lattice';
 import type { BlockMap, Grid } from './lattice';
-import { LOTS, blockAt, isHouses, place } from './lots';
+import { LOTS, blockAt, grove, isHouses, place } from './lots';
 import type { Block } from './lots';
 import { vacant } from './vacant';
 import { PALETTE } from './mesh';
@@ -63,7 +63,7 @@ export class CityPainter implements Painter {
     for (let t = 0; t < n * n; t++) if (cov[t] > 0.02 && h[t] > 0.9) set(t, mt[t] === 1 ? [0.115, 0.113, 0.110] : [0.200, 0.195, 0.185], cov[t], mt[t] === 1 ? 0.2 : 1);
   }
   private green(x: number, z: number, k: number, cell: number, t: number, set: (t: number, c: C3, k: number, m: number) => void) {
-    const v = noise2(x / 23, z / 23, 161), wood = fbm2(x / 190, z / 190, 3, 162), arid = this.S.biome.sample(x, z)[0] < 0.32; if (!arid) set(t, [LAWN[0] * (1 + 0.15 * v), LAWN[1] * (1 + 0.1 * v), LAWN[2]], 0.95, 0.6);
+    const v = noise2(x / 23, z / 23, 161), wood = grove(x, z), arid = this.S.biome.sample(x, z)[0] < 0.32; if (!arid) set(t, [LAWN[0] * (1 + 0.15 * v), LAWN[1] * (1 + 0.1 * v), LAWN[2]], 0.95, 0.6);
     if (k === K.PARK) { if (!arid) set(t, TREE, smooth(-0.02, 0.12, wood) * 0.85, 0.8); if (cell < 12) { const f = (a: number, b: number) => fbm2(a / 160, b / 160, 2, 163), p = f(x, z); if (Math.abs(p) < 0.12) { const d = Math.abs(p) / Math.max(2e-3, hyp(f(x + 1.5, z) - p, f(x, z + 1.5) - p) / 1.5), hw = 1.8, q = Math.max(cell, 0.5) / 2; set(t, PAVE, (Math.max(0, Math.min(d + q, hw) - Math.max(d - q, -hw)) / (2 * q)) * 0.85, 0.95); } } return; }        // walks of even width: share of the texel they cover
     set(t, TREE, smooth(0.05, 0.2, wood) * 0.8, 0.8); if (cell > 30) return;
     for (const g of golf) { if (!g.p.near(x, z, 0)) continue; for (const q of g.holes) { if (Math.abs(x - q.x0) > 520 || Math.abs(z - q.z0) > 520) continue; const d = segd(x, z, q) + 4 * noise2(x / 31, z / 31, 164), e = hyp(x - q.x1, z - q.z1); set(t, [0.105, 0.155, 0.045], smooth(24, 19, d) * (hyp(x - q.x0, z - q.z0) > 45 ? 1 : 0), 0.6); set(t, [0.085, 0.165, 0.055], smooth(13.5, 11, e), 0.6); for (let i = 0; i < 9; i += 3) set(t, SAND, smooth(q.b[i + 2] + 1.5, q.b[i + 2] - 1, hyp(x - q.b[i], (z - q.b[i + 1]) * 1.3)), 0); } }

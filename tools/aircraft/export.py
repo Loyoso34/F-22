@@ -138,10 +138,12 @@ for p in P:
 print('exterior %.1fs' % (time.time() - T0))
 # ---------------------------------------------------------------- cockpit
 st, scr, mov, glass = PC.build()
+body = [PP.body(), *PP.hands()]
+seat, straps, kbd, tubes, (hv, hf, hm, hb, piv) = PC.seat(), PP.straps(PP.Skin(*body[0][:2])), PP.kneeboard(), PP.hoses(), PP.head()
+AS.oriented_inside([('ck_static', st), ('seat', seat), ('straps', straps), ('kneeboard', kbd), ('tubes', tubes), ('hose', hb)] + [(n, b) for n, (b, _, _) in mov.items()], P, [PC.EYE + d for d in ([0, 0, 0], [.02, .10, -.02], [.02, -.10, -.02], [-.10, 0, .02])])
 o = MOFF['ck']
-fix = []
 add('cockpit', 'ck_static', st, o, 0)
-add('cockpit', 'seat', PC.seat(), o, 0, angle=40)
+add('cockpit', 'seat', seat, o, 0, angle=40)
 for n, (b, pv, axs) in mov.items():
     add('cockpit', n, b, o, part_id(n, pv, axs))
 for n, b in PC.lamps():
@@ -149,10 +151,11 @@ for n, b in PC.lamps():
 add('screens', 'screens', scr, o, 0, weld=None)
 hg = MeshBuf(); hg.merge(glass); hg.m = [MID['hud_glass'] if m == 0 else MID['hud_rim'] for m in hg.m]
 add('hudglass', 'hudglass', hg, 0, 0)
-v, f, m = PP.body(); B = MeshBuf(); B.add_verts(v); B.f = [tuple(q) for q in f]; B.m = m.tolist()
-add('pilot', 'pilot', B, o, 0, weld=None, angle=70, decimate=.20)
-add('pilot', 'straps', PP.straps(), o, 0)
-v, f, m, hb, piv = PP.head(); B = MeshBuf(); B.add_verts(v); B.f = [tuple(q) for q in f]; B.m = m.tolist()
+for v, f, m in body:
+    B = MeshBuf(); B.add_verts(v); B.f = [tuple(q) for q in f]; B.m = m.tolist()
+    add('pilot', 'pilot', B, o, 0, weld=1e-5, angle=70)
+add('pilot', 'straps', straps, o, 0); add('pilot', 'kneeboard', kbd, o, 0); add('pilot', 'tubes', tubes, o, 0, angle=60)
+B = MeshBuf(); B.add_verts(hv); B.f = [tuple(q) for q in hf]; B.m = hm.tolist()
 hid = part_id('pilot_head', piv, [0, 0, 1.0])
 add('head', 'head', B, o, hid, weld=None, angle=60, decimate=.14)
 add('head', 'hose', hb, o, hid)
@@ -332,7 +335,7 @@ for d in ck['displays'].values():
 for c in ck['controls']:
     c['p'] = to3(c['p']).tolist(); c['n'] = dir3(c['n'])
 ck['eye'] = to3(ck['eye']).tolist(); ck['srp'] = to3(ck['srp']).tolist()
-SZ = {'cockpit': PC.ATLAS}
+SZ = {'cockpit': PC.ATLAS, 'pilot': PC.ATLAS}
 blob = open(os.path.join(OUT, 'aircraft.bin'), 'wb')
 pos = 0
 for g, (a, t) in M.items():

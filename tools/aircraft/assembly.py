@@ -101,6 +101,15 @@ def pose_part(p, gear=True, canopy=False, deflect=False):
     return b
 
 
+def oriented_inside(named, shell, eyes):
+    """Crew station: the visible side is the one seen through the open canopy or from the pilot's eye."""
+    import orient
+    parts = [Part(n, b, []) for n, b in named]
+    around = [p for p in shell if p.name in ('body', 'canopy_frame')]
+    fl = orient.orient_parts(parts, [lambda p: pose_part(p, True, False, False), lambda p: pose_part(p, True, True, False)], around, eyes)
+    print('crew station: flipped %d of %d patches; weak:' % fl, [(p.name, len(p.weak)) for p in parts if p.weak])
+
+
 def oriented(parts):
     import orient
     fl = orient.orient_parts(parts, [lambda p: pose_part(p, True, False, False), lambda p: pose_part(p, True, True, True)])

@@ -49,10 +49,13 @@ if 'nopilot' not in opts:
         dg = bpy.context.evaluated_depsgraph_get()
         tri[name] = len(o.evaluated_get(dg).data.polygons)
         return o
-    v, f, m = PP.body(); print('body raw', len(f), round(time.time() - t0, 1)); obj('pilot', v, f, m, .22)
+    body = [PP.body(), *PP.hands()]
+    for i, (v, f, m) in enumerate(body):
+        print('pilot part', i, len(f), round(time.time() - t0, 1)); obj('pilot%d' % i, v, f, m, 1)
+    bl.make_object('kneeboard', PP.kneeboard(), mats); bl.make_object('tubes', PP.hoses(), mats, angle=60)
     if 'fp' not in opts:
         v, f, m, hb, piv = PP.head(); obj('head', v, f, m, .25); bl.make_object('hose', hb, mats)
-    bl.make_object('straps', PP.straps(), mats)
+    bl.make_object('straps', PP.straps(PP.Skin(*body[0][:2])), mats)
 print('tris', tri, 'seat', sum(len(q) - 2 for q in PC.seat().f))
 if 'shell' in opts:
     COL = {'skin': ((.27, .28, .29), .42, .25), 'frame': ((.36, .37, .38), .45, .2), 'dark': ((.03, .03, .03), .6, 0)}
@@ -69,6 +72,7 @@ E = to_blender(PC.EYE)
 tb = lambda p: tuple(to_blender(np.array(p, float)))
 V = {'eye': (tuple(E), tb([3.3, 0, 1.02]), 20), 'panel': (tb([4.12, 0, 1.16]), tb([3.56, 0, .84]), 30), 'left': (tuple(E), tb([3.95, -.40, .70]), 24), 'right': (tuple(E), tb([3.95, .40, .70]), 24),
      'down': (tuple(E + np.array([0, 0, .05])), tb([3.75, 0, .55]), 20), 'ext': (tb([2.0, -2.2, 1.9]), tb([4.1, 0, .95]), 50), 'extr': (tb([5.6, 2.4, 2.1]), tb([4.1, 0, .95]), 50),
+     'lap': (tuple(E + np.array([0, 0, .03])), tb([3.86, 0, .50]), 24), 'handr': (tb([4.02, .16, 1.10]), tb([3.88, .385, .80]), 60), 'handl': (tb([4.05, -.14, 1.12]), tb([3.91, -.385, .80]), 60),
      'sidev': (tb([4.1, -3.0, 1.1]), tb([4.1, 0, .9]), 60), 'face': (tb([3.3, -.55, 1.45]), tb([4.25, 0, 1.22]), 55), 'main': (tuple(E), tb([3.3, 0, 1.0]), 18)}
 for w in what:
     l, tg, lens = V[w]

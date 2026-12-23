@@ -137,7 +137,7 @@ export class UrbanGround {
       // (the pools of neighbouring lamps overlap: along the street their sum is close to a cosine, which can be filtered exactly)
       const lampRow = (S: N, T: N, A: N, w: N, f: N) => {
         const ff = f.mul(f).toVar(), at = T.div(38).toVar(), dt = abs(fract(at).sub(0.5)).mul(38), ds = S.sub(w).toVar(), across = ff.mul(0.25).add(100).toVar(), pools = cos(at.sub(0.5).mul(2 * Math.PI)).mul(exp(ff.mul(-0.0017))).mul(0.395).add(0.59).mul(exp(ds.mul(ds).div(across).negate())).mul(float(100).div(across).pow(0.25));
-        const tight = ff.mul(0.3).add(1.2).toVar(), core = exp(dt.mul(dt).add(ds.mul(ds)).div(tight).negate()).mul(float(3).div(tight).min(1)); return pools.mul(mix(float(14), float(28), A)).add(core.mul(mix(float(150), float(420), A)).mul(smoothstep(900, 2600, dist)).mul(smoothstep(40, 14, f)));
+        const tight = ff.mul(0.3).add(1.2).toVar(), core = exp(dt.mul(dt).add(ds.mul(ds)).div(tight).negate()).mul(float(3).div(tight).min(1)); return pools.mul(mix(float(42), float(90), A)).add(core.mul(mix(float(150), float(420), A)).mul(smoothstep(900, 2600, dist)).mul(smoothstep(40, 14, f)));
       };
       const lU = lampRow(s.x, q.y, aU, car.x, fp).mul(on.x), lV = lampRow(s.y, q.x, aV, car.y, fp).mul(on.y), warm = vec3(1, 0.60, 0.26), white = vec3(1, 0.86, 0.66); nightE.addAssign(mix(warm, white, max(aU, select(urban, float(0.8), float(0)))).mul(lU)); nightE.addAssign(mix(warm, white, max(aV, select(urban, float(0.8), float(0)))).mul(lV)); nightE.addAssign(vec3(1, 0.66, 0.36).mul(select(kind.lessThan(0.5), float(0.3), float(1.5))));
       // beside parks and open land only the street itself covers the ground

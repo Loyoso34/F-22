@@ -36,6 +36,14 @@ npm run build      # type check and production bundle in dist/
 npm run preview    # serve the production bundle
 ```
 
+The tests in `tools/dev` drive the running application in a headless Chromium, with touch events and the simulator's own controls. Start `npm run dev` first; `<out>` is a folder for pictures.
+
+```bash
+node tools/dev/app.mjs <out> tools/dev/bench.mjs    # showcase flight: coast, bridge, skyscrapers, vertical climb, supersonic
+node tools/dev/app.mjs <out> tools/dev/life.mjs     # cockpit touch, tilt, background, rotation, restored flight; add --gl for a lost GPU
+node tools/dev/app.mjs <out> tools/dev/strict.mjs   # a graphics adapter without optional features
+```
+
 WebGPU needs a secure origin. `localhost` counts as one; for a phone on the same network use an HTTPS tunnel or the published page. Without WebGPU the simulator falls back to WebGL 2.
 
 ## Publish with GitHub Pages

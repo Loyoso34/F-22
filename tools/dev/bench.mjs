@@ -6,7 +6,7 @@
  */
 const PILOT = () => {
   const { g, s, settle } = raptor, ac = s.sim.ac, u = s.sim.input, D = Math.PI / 180, KT = 0.514444, clamp = (v, a, b) => Math.min(b, Math.max(a, v)), wrap = (a) => a - 2 * Math.PI * Math.round(a / (2 * Math.PI)); let legI = 0, spI = 0.2;
-  const lever = (t) => { u.thrL = u.thrR = clamp(t, 0, 1); g.controls.throttle = u.thrL; }, stats = { minAgl: 1e9, maxG: 0, maxMach: 0, vapour: 0, frames: 0 };
+  const lever = (t) => { u.thrL = u.thrR = clamp(t, 0, 1); g.controls.throttle = u.thrL; }, stats = { minAgl: 1e9, maxG: 0, maxMach: 0, frames: 0 };
   /** One sixtieth of a second, then a look at the instruments. */
   const step = () => { s.frame(1 / 60, false); stats.frames++; if (ac.pos[1] > 40) stats.minAgl = Math.min(stats.minAgl, ac.agl); stats.maxG = Math.max(stats.maxG, ac.nz); stats.maxMach = Math.max(stats.maxMach, ac.mach); if (ac.crashed) throw new Error('crashed at ' + ac.pos.map((v) => v.toFixed(0))); };
   const until = async (f, limit = 60, each = () => {}) => { for (let t = 0; t < limit; t += 1 / 60) { each(t); step(); if (f()) return +t.toFixed(1); if (stats.frames % 60 === 0) await new Promise((r) => setTimeout(r, 0)); } throw new Error('stage not finished after ' + limit + ' s: ' + JSON.stringify(P.state())); };

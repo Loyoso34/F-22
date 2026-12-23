@@ -295,12 +295,13 @@ def box(B, c, h, mat, R=None, bevel=0.0):
     c = np.asarray(c, float); h = np.asarray(h, float)
     if R is None:
         R = np.eye(3)
+    turn = -1 if np.linalg.det(R) < 0 else 1                # a left-handed frame would turn the box inside out
     s = np.array([[-1, -1, -1], [1, -1, -1], [1, 1, -1], [-1, 1, -1], [-1, -1, 1], [1, -1, 1], [1, 1, 1], [-1, 1, 1]], float)
     if bevel <= 0:
         v = c + (s * h) @ R.T
         b = B.add_verts(v)
         for q in ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
-            B.f.append(tuple(b + i for i in q)); B.m.append(mat)
+            B.f.append(tuple(b + i for i in q)[::turn]); B.m.append(mat)
         return
     # chamfered box: each face inset, edges bridged
     faces = [((0, 3, 2, 1), 2, -1), ((4, 5, 6, 7), 2, 1), ((0, 1, 5, 4), 1, -1), ((1, 2, 6, 5), 0, 1), ((2, 3, 7, 6), 1, 1), ((3, 0, 4, 7), 0, -1)]
@@ -315,7 +316,7 @@ def box(B, c, h, mat, R=None, bevel=0.0):
             vid[(fi, i)] = len(pts); pts.append(c + R @ p)
     b = B.add_verts(np.array(pts))
     for fi, (q, ax, sg) in enumerate(faces):
-        B.f.append(tuple(b + vid[(fi, i)] for i in q)); B.m.append(mat)
+        B.f.append(tuple(b + vid[(fi, i)] for i in q)[::turn]); B.m.append(mat)
     # edges
     adj = {}
     for fi, (q, _, _) in enumerate(faces):
@@ -324,7 +325,7 @@ def box(B, c, h, mat, R=None, bevel=0.0):
             adj.setdefault(frozenset((i, j)), []).append((fi, i, j))
     for k, L in adj.items():
         (f1, i, j), (f2, i2, j2) = L
-        B.f.append((b + vid[(f1, j)], b + vid[(f1, i)], b + vid[(f2, i)], b + vid[(f2, j)])); B.m.append(mat)
+        B.f.append((b + vid[(f1, j)], b + vid[(f1, i)], b + vid[(f2, i)], b + vid[(f2, j)])[::turn]); B.m.append(mat)
     for i in range(8):
         fs = [fi for fi, (q, _, _) in enumerate(faces) if i in q]
         P = np.array([pts[vid[(fi, i)]] for fi in fs])

@@ -131,9 +131,9 @@ export class AirfieldSurface {
       for (const r of this.field.runways) this.runway(r, P, alb, rough, pave, noise, glow);
       const rag = g2.r.sub(0.5).mul(1.6).add(g1.g.sub(0.5).mul(1.2)), cov = max(saturate(e.add(rag.mul(0.7)).div(max(px, 0.12)).add(0.5)), pave).toVar(); Discard(cov.lessThan(0.02));
       alb.mulAssign(smoothstep(-0.5, 2.2, e.add(pave.mul(9))).mul(0.4).add(0.6));
-      const N0 = vec3(0, 1, 0), n = normalize(vec3(g2.r.sub(0.5).mul(0.05), 1, g2.g.sub(0.5).mul(0.05))), pud = puddle(W, g1.r, texture(noise, W.mul(1 / 17)).g, g2.r, F.wet, j).toVar(); alb.mulAssign(F.wet.mul(-0.5).add(1)); rough.assign(mix(mix(rough, float(0.34), F.wet), float(0.045), pud));
+      const N0 = vec3(0, 1, 0), n = normalize(vec3(g2.r.sub(0.5).mul(0.05), 1, g2.g.sub(0.5).mul(0.05))), pud = puddle(W, g1.r, texture(noise, W.mul(1 / 17)).g, g2.r, F.wet, j.add(pave.mul(1.3))).toVar(), film = smoothstep(0.45, 1, F.wet).toVar(); alb.mulAssign(F.wet.mul(-0.5).add(1)); rough.assign(mix(mix(rough, mix(float(0.34), float(0.15), film), F.wet), float(0.045), pud));
       // standing water shows aircraft, hangars and lamps upside down
-      const q = normalize(mix(n, N0, pud)).toVar(), R2 = reflect(V.negate(), q).toVar(), env = light.env(R2, rough).toVar(); if (this.d.mirror) If(F.wet.greaterThan(0.02), () => { env.assign(mix(env, this.d.mirror!.reflect(P, R2, mix(float(0.055), float(0.0025), pud), env, screenUV, dist), smoothstep(0.02, 0.2, F.wet))); });
+      const q = normalize(mix(n, N0, pud)).toVar(), R2 = reflect(V.negate(), q).toVar(), env = light.env(R2, rough).toVar(); if (this.d.mirror) If(F.wet.greaterThan(0.02), () => { env.assign(mix(env, this.d.mirror!.reflect(P, R2, mix(mix(float(0.055), float(0.03), film), float(0.0025), pud), env, screenUV, dist), smoothstep(0.02, 0.2, F.wet))); });
       const out = light.shade({ albedo: alb, N: q, V, rough, shadow: groundLight(this.d, P, N0), light: light.lightAt(P.y), env }).toVar();
       out.addAssign(alb.mul(light.local(P, N0))); const flood = texture(glowMap, vU).r, lit = alb.div(Math.PI).mul(glow.mul(160 * Math.PI).add(vec3(1, 0.90, 0.74).mul(flood.mul(flood).mul(64)))); out.addAssign(lit.mul(F.pre.mul(NIT)).mul(this.lights));
       return vec4(atm.aerial(out, dist, screenUV).mul(cov), cov);

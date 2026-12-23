@@ -31,8 +31,8 @@ const lettering = (i: N, x: N, y: N, f: N): N => { if (!signs) return float(0); 
 
 /** One low in the pavement where water gathers first: centre in the coordinates of the noise, 1/radius², depth. */
 export const basin = uniform(new THREE.Vector4(0, 0, 0, 0));
-/** Standing water on pavement at W, 0..1, from noise with periods of 53, 17 and 6.3 m; `j` is 1 in joints, which drain. */
-export const puddle = (W: N, a: N, b: N, c: N, wet: N, j: N): N => { const q = W.sub(basin.xy); return smoothstep(0.60, 0.645, a.mul(0.55).add(b.mul(0.45)).add(c.sub(0.5).mul(0.10)).sub(j.mul(0.05)).add(exp(dot(q, q).mul(basin.z).negate()).mul(basin.w)).add(wet.mul(0.16))).mul(smoothstep(0.02, 0.3, wet)); };
+/** Standing water on pavement at W, 0..1, from noise with periods of 53, 17 and 6.3 m; `j` is 1 in joints, which drain. In steady rain the edges blur: a film of water covers everything. */
+export const puddle = (W: N, a: N, b: N, c: N, wet: N, j: N): N => { const q = W.sub(basin.xy); return smoothstep(float(0.60), smoothstep(0.45, 1, wet).mul(0.075).add(0.645), a.mul(0.55).add(b.mul(0.45)).add(c.sub(0.5).mul(0.10)).sub(j.mul(0.05)).add(exp(dot(q, q).mul(basin.z).negate()).mul(basin.w)).add(min(wet.mul(0.16), wet.mul(0.05).add(0.041)))).mul(smoothstep(0.02, 0.3, wet)); };
 
 export class StructureKit {
   readonly palette = uniformArray(PALETTE.map((c) => new THREE.Vector3(...c)), 'vec3');

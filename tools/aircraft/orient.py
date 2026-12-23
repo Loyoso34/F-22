@@ -29,8 +29,10 @@ def components(buf):
     return np.array([ids.setdefault(find(q[0]), len(ids)) for q in f], int), len(ids)
 
 
-def vote(meshes, n_paths=26000, bounces=7, seed=3):
-    """meshes: list of (verts, faces, comp_ids_global). Returns signed votes per component."""
+def vote(meshes, n_paths=26000, bounces=7, seed=3, want=None, eyes=()):
+    """meshes: list of (verts, faces, comp_ids_global). Returns signed votes per component.
+    want: only components below this number are aimed at, the rest just stands in the way;
+    eyes: points inside the aircraft from which every other path starts."""
     from mathutils.bvhtree import BVHTree
     from mathutils import Vector
     V, F, C = [], [], []
@@ -52,8 +54,10 @@ def vote(meshes, n_paths=26000, bounces=7, seed=3):
     tree = BVHTree.FromPolygons([Vector(p) for p in V], F.tolist(), epsilon=0.0)
     votes = np.zeros(C.max() + 1)
     rng = np.random.default_rng(seed)
+    want = C.max() + 1 if want is None else want
     # half the primary targets by area, half evenly by component so small parts get votes
-    pa = np.cumsum(ar) / ar.sum()
+    aim = ar * (C < want)
+    pa = np.cumsum(aim) / aim.sum()
     order = np.argsort(C)
     starts = np.searchsorted(C[order], np.arange(C.max() + 2))
     cen = V[F].mean(1)
@@ -61,12 +65,18 @@ def vote(meshes, n_paths=26000, bounces=7, seed=3):
         if k & 1:
             t = int(np.searchsorted(pa, rng.random()))
         else:
-            c = int(rng.integers(0, C.max() + 1))
+            c = int(rng.integers(0, want))
             if starts[c] == starts[c + 1]:
                 continue
             t = int(order[rng.integers(starts[c], starts[c + 1])])
         d = rng.normal(size=3); d /= np.linalg.norm(d)
-        o = Vector(cen[t] - d * 40.0); dv = Vector(d)
+        o = Vector(cen[t] - d * 40.0)
+        if len(eyes) and k & 2:
+            o = np.asarray(eyes[k // 4 % len(eyes)], float) + rng.normal(size=3) * .02
+            if k & 1:                                       # look at the part instead of anywhere
+                d = cen[t] - o; d /= np.linalg.norm(d)
+            o = Vector(o)
+        dv = Vector(d)
         for bn in range(bounces):
             loc, nrm, idx, dist = tree.ray_cast(o, dv)
             if idx is None:
@@ -82,10 +92,12 @@ def vote(meshes, n_paths=26000, bounces=7, seed=3):
     return votes
 
 
-def orient_parts(parts, poses):
-    """parts: list of Part. poses: list of callables part->MeshBuf|None (posed geometry)."""
+def orient_parts(parts, poses, around=(), eyes=()):
+    """parts: list of Part. poses: list of callables part->MeshBuf|None (posed geometry).
+    around: parts already right that only stand in the way; eyes: see `vote`."""
     h = hashlib.sha1()
-    for p in parts:
+    h.update(repr([tuple(np.round(e, 4)) for e in eyes]).encode() if len(eyes) else b'')
+    for p in [*parts, *around]:
         v, f, m = p.buf.arrays()
         h.update(p.name.encode()); h.update(np.round(v, 5).tobytes()); h.update(str(len(f)).encode())
         h.update(np.array([i for q in f for i in q], np.int32).tobytes())
@@ -110,13 +122,22 @@ def orient_parts(parts, poses):
                 if p.side in 'SR':
                     w = v.copy(); w[:, 1] *= -1
                     ms.append((w, [tuple(reversed(q)) for q in f], c))
-            r = vote(ms, seed=3 + pi)
+            for p in around:
+                v, f, m = pose(p).arrays()
+                ms.append((v, f, np.full(len(f), off)))
+                if p.side in 'SR':
+                    w = v.copy(); w[:, 1] *= -1
+                    ms.append((w, [tuple(reversed(q)) for q in f], np.full(len(f), off)))
+            r = vote(ms, seed=3 + pi, want=off if len(around) else None, eyes=eyes)[:off]
             votes[:len(r)] += r
         json.dump(votes.tolist(), open(fn, 'w'))
     flips = 0
     for p, (c, n) in zip(parts, comps):
-        fl = votes[c] < 0
+        fl = votes[c] < (-2.5 if len(around) else 0)        # parts nobody sees keep the side they were built with
         flips += len(set(c[fl]))
         p.buf.f = [tuple(reversed(q)) if x else q for q, x in zip(p.buf.f, fl)]
+        for k, u in getattr(p.buf, 'uv', {}).items():
+            if fl[k]:
+                p.buf.uv[k] = u[::-1]
         p.weak = [int(k) for k in set(c) if abs(votes[k]) < 3]
     return flips, off

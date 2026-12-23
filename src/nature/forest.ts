@@ -38,7 +38,7 @@ export class Forest {
   // ---------------------------------------------------------------- shading
   private common() { const p = attribute('tPos', 'vec4'), a = attribute('tAux', 'vec4'), sp = round(a.x.mul(255)), hdg = a.y.mul(Math.PI * 2); return { foot: modelWorldMatrix.mul(vec4(p.xyz, 1)).xyz, s: p.w, sp, hdg, hue: a.z, rank: a.w }; }
   /** Light of the town in the crown of a tree: strong on the few that stand beside a lamp, and palms along streets and beaches are lit from below. */
-  private lamplit(foot: N, id: N, sp: N) { const F = this.w.deps.light.frame, near = fract(id.mul(91.7)), palm = step(sp, 1.5).mul(step(0.25, fract(id.mul(37.1)))); return townLux(foot.xz.div(1000).add(F.originKm)).mul(0.25).min(1.5).mul(mix(near.mul(near).mul(near).mul(34).add(5), near.mul(80).add(45), palm)).mul(F.pre.mul(F.night).mul(NIT / Math.PI)); }
+  private lamplit(foot: N, id: N, sp: N) { const F = this.w.deps.light.frame, near = fract(id.mul(91.7)), palm = step(sp, 1.5).mul(step(0.25, fract(id.mul(37.1)))); return townLux(foot.xz.div(1000).add(F.originKm)).mul(0.25).min(1.5).mul(mix(near.mul(near).mul(near).mul(34).add(5), near.mul(46).add(18), palm)).mul(F.pre.mul(F.night).mul(NIT / Math.PI)); }
   private hue(c: N, h: N) { return c.mul(mix(vec3(0.66, 0.78, 0.82), vec3(1.34, 1.14, 0.98), h)); }
   private sun(P: N, off: N): N { const { light, shadows } = this.w.deps, q = P.add(light.dir.mul(off)); return shadows.world(q, vec3(0, 1, 0)).mul(light.occlusion(P)); }
   /** Cards: facing the camera when seen, facing the light when casting. */

@@ -142,7 +142,7 @@ export function lampPost(q: Out | Build, x: number, z: number, y: number, dir: n
 function streetLamps(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
   const { g } = k, f = k.flags; for (const [bit, along, line, art] of [[1, 'u', k.j, isArt(k.j, g.av)], [4, 'v', k.i, isArt(k.i, g.au)], [2, 'u', k.j + 1, isArt(k.j + 1, g.av)], [8, 'v', k.i + 1, isArt(k.i + 1, g.au)]] as const) {
     if (!(f & bit)) continue; if (!art && (bit === 2 || bit === 8)) continue; const len = along === 'u' ? g.cu : g.cv, s = bit === 2 || bit === 8 ? -1 : 1, car = art ? 10.2 : 5.2;
-    for (let t = 19; t < len; t += 38) { const u = along === 'u' ? k.i * g.cu + t : line * g.cu + s * car, v = along === 'u' ? line * g.cv + s * car : k.j * g.cv + t; toWorld(g, u, v, W); const x = W[0], z = W[1], y = S.at(x, z); if (y < 1 || S.inland) continue; toWorld(g, u - (along === 'v' ? s : 0), v - (along === 'u' ? s : 0), W); lampPost(q, x, z, y, Math.atan2(W[1] - z, W[0] - x), art ? 10.5 : 7.5, art ? 2600 : 900, cx, cz, art); }
+    for (let t = 19; t < len; t += 38) { const u = along === 'u' ? k.i * g.cu + t : line * g.cu + s * car, v = along === 'u' ? line * g.cv + s * car : k.j * g.cv + t; toWorld(g, u, v, W); const x = W[0], z = W[1], y = S.at(x, z); if (y < 1 || S.inland) continue; toWorld(g, u - (along === 'v' ? s : 0), v - (along === 'u' ? s : 0), W); lampPost(q, x, z, y, Math.atan2(W[1] - z, W[0] - x), art ? 10.5 : 7.5, art ? 4200 : 1500, cx, cz, art); }
   }
  
 }

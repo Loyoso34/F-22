@@ -76,6 +76,24 @@ def make_object(name, buf, mats, weld=2e-4, angle=32.0, pivot=None, parent=None,
     return ob
 
 
+def thinned(v, f, ratio, tiny=0.0):
+    """Quadric edge collapse of a triangle mesh; plain arrays in and out. tiny: edges shorter than this go first."""
+    me = bpy.data.meshes.new('thin'); me.from_pydata(np.asarray(v, float).tolist(), [], np.asarray(f).tolist())
+    if tiny:
+        bm = bmesh.new(); bm.from_mesh(me); n0 = len(bm.faces)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=tiny); bmesh.ops.dissolve_degenerate(bm, edges=bm.edges, dist=tiny * .1)
+        ratio = min(1.0, ratio * n0 / max(len(bm.faces), 1)); bm.to_mesh(me); bm.free()
+    ob = bpy.data.objects.new('thin', me); bpy.context.scene.collection.objects.link(ob)
+    d = ob.modifiers.new('d', 'DECIMATE'); d.ratio = ratio
+    bpy.context.view_layer.update()
+    ev = bpy.data.meshes.new_from_object(ob.evaluated_get(bpy.context.evaluated_depsgraph_get()))
+    co = np.zeros(len(ev.vertices) * 3); ev.vertices.foreach_get('co', co)
+    fa = [list(p.vertices) for p in ev.polygons]
+    fa = [[q[0], q[i], q[i + 1]] for q in fa for i in range(1, len(q) - 1)]
+    bpy.data.objects.remove(ob); bpy.data.meshes.remove(me); bpy.data.meshes.remove(ev)
+    return co.reshape(-1, 3), np.array(fa)
+
+
 def setup_preview(res=(1200, 500), samples=24, sky=True, sun=(35, 40), strength=3.0, bg=(.55, .6, .66)):
     s = bpy.context.scene
     s.render.engine = 'CYCLES'

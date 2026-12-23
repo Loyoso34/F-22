@@ -29,6 +29,10 @@ const GROW = 0.20, LUMP = 0.36, BILLOW = 110, FINEST = 70, EDGE = 16, BASE = 2.4
 const RISE = 0.95, LOW = 70, WAIST = 0.16, TUCK = 0.7, FINER = 3, SMALL = 0.62;
 /** Share of the billows that is left at the flat underside. */
 const FLAT = 0.12;
+/** Weight of a distance where there is no cloud at all. */
+const THIN = 0.002;
+/** Depth over which a surface sinks into a cloud, as a share of its distance. */
+const BLUR = 0.012;
 /** Texture value from a cubic spline over four linear samples: what it bends has no kinks. `n` is the size of the mip level used. */
 const soft = (t: THREE.Texture, p: N, n: number, lod: N): N => {
   const q = p.mul(n).sub(0.5).toVar(), i = floor(q).toVar(), f = fract(q).toVar(), g = f.oneMinus(), a = g.mul(g).mul(g).div(6), b = f.mul(f).mul(f.mul(0.5).sub(1)).add(2 / 3).toVar(), d = f.mul(f).mul(f).div(6).toVar(), w = a.add(b).toVar(), lo = i.add(b.div(w)).sub(0.5).div(n).toVar(), hi = i.add(d.div(w.oneMinus())).add(1.5).div(n).toVar();
@@ -61,7 +65,8 @@ export class Clouds {
     this.tracePass = new Pass(this.traceNode(), 'cloud-trace'); this.outPass = new Pass(this.resolveNode(), 'cloud-resolve'); this.shadePass = new Pass(this.shadeNode(), 'cloud-shade');
     this.packPass = new Pass(Fn(() => {
       const x = uv().x.mul(PANELS), u = vec2(fract(x), uv().y).toVar(), mi = e.mirror, live = step(0.001, mi.on);
-      return select(x.lessThan(1), this.packA.sample(u).level(0), select(x.lessThan(2), vec4(this.packB.sample(u).level(0).rgb, mi.distance(u).mul(live)), texture(mi.target.texture, vec2(u.x, u.y.oneMinus())).level(0).mul(live)));
+      const c = this.packA.sample(u).level(0).toVar(), z = this.packB.sample(u).level(0).toVar();
+      return select(x.lessThan(1), c, select(x.lessThan(2), vec4(z.rgb.div(z.w).mul(c.a.oneMinus().add(THIN)), mi.distance(u).mul(live)), mi.colour(u).mul(live)));
     })(), 'cloud-pack'); e.mirror.read = (suv, k) => this.read(suv, k);
     e.atm.clouds = (c, dist, suv) => this.apply(c, dist, suv); e.atm.cloudSky = (c, dir, suv) => { const k = this.read(suv, 0).toVar(); return this.thin(dir, c).mul(k.a).add(k.rgb); };
     e.light.envClouds = (dir, c) => this.reflected(dir, c); e.light.occluders.push((p) => this.shadow(p)); e.prePasses.push((r) => this.render(r));
@@ -152,18 +157,19 @@ export class Clouds {
       const c = this.march(dir, ig, this.steps, 5, true), ap = atm.aerialAt(c.dm, s), C = c.L.mul(ap.T).add(ap.L.mul(c.T.oneMinus())).toVar(), T = c.T.toVar(), z = vec3(c.d0, c.dm, c.d1).div(1000).toVar();
       // seen from above, high thin cloud lies in front of everything else
       If(this.e.frame.camAlt.greaterThan(CIRRUS).and(dir.y.lessThan(0)), () => { const k = this.sheet(dir).toVar(), a2 = atm.aerialAt(k.w, s), t2 = k.z.oneMinus().toVar(); C.assign(C.mul(t2).add(this.sheetLight(dir).mul(k.z).mul(a2.T)).add(a2.L.mul(k.z))); T.mulAssign(t2); z.x.assign(mix(z.x, k.w.div(1000), select(k.z.greaterThan(0.01), float(1), float(0)))); });
-      return [vec4(min(C, vec3(3000)), T), vec4(z, 1)];
+      // distances are weighted with opacity, else the edge of a cloud would get a distance between the cloud and the empty air beside it
+      const w = T.oneMinus().add(THIN); return [vec4(min(C, vec3(3000)), T), vec4(z.mul(w), w)];
     });
   }
   /** Accumulate over time: follow each cloud to where it was in the last frame and keep its history if it still fits. */
   private resolveNode(): N {
     const { atm } = this.e, F = this.e.frame, a = texture(this.trace.textures[0]), b = texture(this.trace.textures[1]), ha = this.histA, hb = this.histB, px = (this.px = uniform(new THREE.Vector2()));
     return twoOutputs(() => {
-      const q = uv(), s = q.sub(this.jit).toVar(), c = a.sample(s).level(0).toVar(), z = b.sample(s).level(0).toVar(), m1 = c.toVar(), m2 = c.mul(c).toVar();
+      const q = uv(), s = q.sub(this.jit).toVar(), c = a.sample(s).level(0).toVar(), z = b.sample(s).level(0).toVar(), mid = z.y.div(z.w).toVar(), m1 = c.toVar(), m2 = c.mul(c).toVar();
       for (const [x, y] of [[-1, 0], [1, 0], [0, -1], [0, 1], [-1, -1], [1, 1], [-1, 1], [1, -1]]) { const v = a.sample(s.add(px.mul(vec2(x, y)))).level(0).toVar(); m1.addAssign(v); m2.addAssign(v.mul(v)); }
       m1.divAssign(9); m2.divAssign(9); const sd = sqrt(max(m2.sub(m1.mul(m1)), 0)).mul(1.25).add(m1.mul(0.02)).toVar();
-      const dir = normalize(atm.viewRay(vec2(q.x.mul(2).sub(1), q.y.mul(-2).add(1)))), P = F.camPos.add(dir.mul(z.y.mul(1000))).sub(this.pCam).toVar(), w = dot(P, this.pF).toVar(), nx = dot(P, this.pR).div(max(w, 1e-3)).div(dot(this.pR, this.pR)), ny = dot(P, this.pU).div(max(w, 1e-3)).div(dot(this.pU, this.pU)), h = vec2(nx.mul(0.5).add(0.5), ny.mul(-0.5).add(0.5)).toVar();
-      const inside = select(w.greaterThan(0).and(abs(nx).lessThan(1)).and(abs(ny).lessThan(1)), float(1), float(0)), near = smoothstep(1.6, 0.15, z.y), k = mix(float(1), max(this.blend, near.mul(0.45)), inside).toVar();
+      const dir = normalize(atm.viewRay(vec2(q.x.mul(2).sub(1), q.y.mul(-2).add(1)))), P = F.camPos.add(dir.mul(mid.mul(1000))).sub(this.pCam).toVar(), w = dot(P, this.pF).toVar(), nx = dot(P, this.pR).div(max(w, 1e-3)).div(dot(this.pR, this.pR)), ny = dot(P, this.pU).div(max(w, 1e-3)).div(dot(this.pU, this.pU)), h = vec2(nx.mul(0.5).add(0.5), ny.mul(-0.5).add(0.5)).toVar();
+      const inside = select(w.greaterThan(0).and(abs(nx).lessThan(1)).and(abs(ny).lessThan(1)), float(1), float(0)), near = smoothstep(1.6, 0.15, mid), k = mix(float(1), max(this.blend, near.mul(0.45)), inside).toVar();
       const old = clampN(ha.sample(h).level(0), m1.sub(sd), m1.add(sd)); return [mix(old, mix(c, m1, 0.35), k), mix(hb.sample(h).level(0), z, max(k, 0.3))];
     });
   }
@@ -173,9 +179,11 @@ export class Clouds {
   private read(suv: N, half: number): N { const e = float(0.5).div(this.outW); return texture(this.out.texture, vec2(clampN(suv.x, e, e.oneMinus()).add(half).div(PANELS), suv.y)).level(0); }
   /** Put the cloud between the camera and a point at `dist` metres over a colour. */
   private apply(c: N, dist: N, suv: N): N {
-    const k = this.read(suv, 0).toVar(), z = this.read(suv, 1).toVar(), d = dist.div(1000).toVar();
+    const k = this.read(suv, 0).toVar(), z = this.read(suv, 1).rgb.div(k.a.oneMinus().add(THIN)).toVar(), d = dist.div(1000).toVar();
+    // neighbouring pixels meet the billows of a distant cloud at depths that far apart: a slope then sinks into it over that range, not along a line
+    const sink = z.x.mul(BLUR).add(0.004).toVar(), mid = max(z.y, z.x.add(sink)).toVar(), last = max(z.z, mid.add(sink)).toVar();
     // at the centre of the light it sends, a cloud still lets through 40 percent if it is opaque and all of it if it is a breath
-    const half = log(k.a.mul(0.6).add(0.4)).toVar(), end = log(max(k.a, 0.012)), f = select(d.lessThan(z.y), saturate(d.sub(z.x).div(max(z.y.sub(z.x), 0.004))).mul(half), mix(half, end, saturate(d.sub(z.y).div(max(z.z.sub(z.y), 0.004))))), T = select(d.lessThan(z.z), exp(f), k.a).toVar();
+    const half = log(k.a.mul(0.6).add(0.4)).toVar(), end = log(max(k.a, 0.012)), f = select(d.lessThan(mid), saturate(d.sub(z.x).div(mid.sub(z.x))).mul(half), mix(half, end, saturate(d.sub(mid).div(last.sub(mid))))), T = select(d.lessThan(last), exp(f), k.a).toVar();
     return c.mul(T).add(k.rgb.mul(min(T.oneMinus().div(max(k.a.oneMinus(), 1e-4)), 1)));
   }
   /** Share of light from a point that gets through the clouds. */

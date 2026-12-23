@@ -21,7 +21,7 @@ for (const s of script) {
   const t = Date.now();
   if (s.js) await p.evaluate(s.js);
   const r = await p.evaluate((x) => window.lab.shot(x), s.args);
-  await p.screenshot({ path: `${out}/${s.name}.png` });
+  await p.screenshot({ path: `${out}/${s.name}.png`, timeout: 180000 });
   errs = await p.evaluate(() => window.lab.errors.splice(0));
   console.log(s.name, JSON.stringify(r), Date.now() - t, 'ms', errs.length ? errs.slice(0, 3).join('\n').slice(0, 1500) : '');
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { If, abs, cameraProjectionMatrix, cameraViewMatrix, dot, float, floor, fract, length, max, min, normalize, saturate, screenCoordinate, ivec2, select, smoothstep, sqrt, textureLoad, uniform, vec2, vec3, vec4 } from './tsl';
+import { Fn, If, Loop, abs, cameraProjectionMatrix, cameraViewMatrix, dot, exp, float, int, length, log, max, min, normalize, saturate, ivec2, select, smoothstep, sqrt, step, texture, textureLoad, uniform, uv, vec2, vec3, vec4 } from './tsl';
 import type { N } from './tsl';
-import { draw, makeTarget, recheckTextures } from './gpu';
+import { Pass, draw, makeTarget, recheckTextures } from './gpu';
 import { LAYER } from './shadows';
 import { depthMode, makeCurve, mirrorY, mirrored, toneCap, toneWeight } from './space';
 import type { RenderEngine } from './engine';
@@ -26,16 +26,31 @@ export class Mirror {
   readonly cam = new MirrorCamera(); private n = 0; private readonly size = uniform(new THREE.Vector2(4, 4));
   /** reads the shared atlas: (screen uv, 1 distances | 2 colour) */
   read?: (suv: N, panel: number) => N;
+  /** what stands around each place of the picture, in the direction waves smear it: (logarithm of its distance, coverage), both weighted */
+  private readonly around = makeTarget(4, 4, { name: 'mirror-around' }); private wide?: Pass;
   constructor(private readonly e: RenderEngine) { const c = this.cam; c.main = e.camera; c.layers.set(LAYER.MIRROR); c.matrixAutoUpdate = false; c.matrixWorldAutoUpdate = false; }
 
   /** Keep to the level of the water around the camera. Another body of water takes over with a short fade. */
   follow(h: number, dt: number) { if (Math.abs(h - this.plane) < 5) { this.plane = h; this.fade = Math.min(1, this.fade + dt * 3); } else if ((this.fade -= dt * 3) <= 0) { this.fade = 0; this.plane = h; } }
   render(r: THREE.WebGPURenderer) {
-    const { e, cam } = this, h = e.camAbs[1] - this.plane; mirrorY.value = this.plane; const k = Math.min(1, Math.max(0, (this.ceiling - h) / (this.ceiling * 0.45))) * this.fade; this.on.value = k; if (k <= 0) { this.n = 0; return; }
+    const { e, cam } = this, h = e.camAbs[1] - this.plane; mirrorY.value = this.plane; const k = Math.min(1, Math.max(0, (this.ceiling - h) / (this.ceiling * 0.45))) * this.fade; this.on.value = k; if (k <= 0 && this.wide) { this.n = 0; return; }
     if (this.n++ % this.every && this.target.width > 4) return;
-    const w = Math.max(32, Math.round(e.width / 3)), v = Math.max(16, Math.round(e.height / 3)); if (this.target.width !== w || this.target.height !== v) { e.send(); this.target.setSize(w, v); this.size.value.set(w, v); recheckTextures(); }
+    const w = Math.max(32, Math.round(e.width / 3)), v = Math.max(16, Math.round(e.height / 3)); if (this.target.width !== w || this.target.height !== v) { e.send(); this.target.setSize(w, v); this.around.setSize(Math.ceil(w / 6), Math.ceil(v / 6)); this.size.value.set(w, v); recheckTextures(); }
     FLIP.makeScale(1, -1, 1).setPosition(0, 2 * this.plane, 0); cam.fov = e.camera.fov; cam.near = e.camera.near; cam.far = e.camera.far; cam.updateProjectionMatrix(); cam.matrixWorld.multiplyMatrices(FLIP, e.camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
     const px = e.frame.pixel.value as number; e.frame.pixel.value = (px * e.height) / v; mirrored.value = 1; const tw = toneWeight.value, tc = toneCap.value; toneWeight.value = 0; toneCap.value = 5; r.setClearColor(0x000000, 0); draw(r, this.target, e.scene, cam); mirrored.value = 0; toneWeight.value = tw; toneCap.value = tc; e.frame.pixel.value = px;
+    (this.wide ??= new Pass(this.aroundNode(), 'mirror-around')).render(r, this.around);
+  }
+  /** Direction in which waves spread a reflection on the screen: up, whatever the roll of the camera. */
+  private smear(): N { const a = this.e.atm, up = vec2(a.camRight.y, a.camUp.y.negate()).toVar(); return up.div(max(length(up), 1e-4)); }
+  private aroundNode(): N {
+    return Fn(() => {
+      const dir = this.smear().toVar(), sum = vec2(0).toVar();
+      Loop({ start: int(-10), end: int(30), type: 'int', condition: '<' }, ({ i }: { i: N }) => {
+        // three rows between two steps, so that a bridge deck of one line of pixels is not missed
+        for (let j = 0; j < 3; j++) { const t = float(i).add(j / 3).mul(0.01).toVar(), q = uv().add(dir.mul(t)).add(vec2(float(((j * 2) % 3) - 1).mul(2).div(this.size.x), 0)).toVar(), d = this.depthAt(q).toVar(); sum.addAssign(vec2(log(max(d, 1e-3)), 1).mul(exp(t.mul(t).mul(-34)).mul(step(1e-6, d)).mul(step(0, q.y)).mul(step(q.y, 1)))); }
+      });
+      return vec4(sum.div(40), 0, 1);
+    })();
   }
   /** Distance in km to what the mirror shows at a screen position, 0 for sky. `ray` has unit depth along the view axis. */
   private depthAt(suv: N): N {
@@ -45,10 +60,11 @@ export class Mirror {
     return select(depthMode.reversed ? d.lessThanEqual(1e-6) : d.greaterThanEqual(1 - 1e-6), float(0), min(w, 400));
   }
   /** The same, extended beyond the outline of things so that waves near it are displaced alike on both sides. */
-  distance(suv: N): N {
-    const a = this.e.atm, up = vec2(a.camRight.y, a.camUp.y.negate()).toVar(), dir = up.div(max(length(up), 1e-4)), d = this.depthAt(suv).toVar();
-    for (const k of [0.02, 0.045, 0.08, 0.13, 0.2, 0.3]) If(d.lessThanEqual(0), () => { const q = suv.add(dir.mul(k)); If(q.x.greaterThan(0).and(q.x.lessThan(1)).and(q.y.greaterThan(0)).and(q.y.lessThan(1)), () => { d.assign(this.depthAt(q)); }); });
-    return d;
+  distance(suv: N): N { const d = this.depthAt(suv).toVar(), n = texture(this.around.texture, suv).level(0).toVar(); return select(d.greaterThan(0), d, select(n.y.greaterThan(2e-4), exp(n.x.div(max(n.y, 2e-4))), float(0))); }
+  /** The picture itself, softened a little along the smear: single lines of pixels would show up once per sample. */
+  colour(suv: N): N {
+    const s = this.smear().toVar(), at = vec2(suv.x, suv.y.oneMinus()).toVar(), o = vec2(s.x, s.y.negate()).div(this.size).toVar(), t = (k: number) => texture(this.target.texture, at.add(o.mul(k))).level(0);
+    return t(0).mul(0.3).add(t(1.4).add(t(-1.4)).mul(0.26)).add(t(3.1).add(t(-3.1)).mul(0.09));
   }
   /** Replace sky by reflected scenery. `p` surface point, `r` reflected direction, `sig` slope spread of waves too small to see. */
   reflect(p: N, r: N, sig: N, sky: N, suv: N, dist: N): N {
@@ -56,10 +72,8 @@ export class Mirror {
     If(d0.greaterThan(0).and(this.on.mul(level).greaterThan(0)), () => {
       // how far away the reflected thing is decides how much waves displace it
       const P = makeCurve(F)(p).toVar(), t = max(d0.mul(1000).sub(dist), 8).toVar(), sum = vec4(0).toVar(), N2 = 4, step = sig.mul(1.9 / N2).toVar();
-      // samples shifted from pixel to pixel and frame to frame, else a thin bridge deck would show as a row of copies
-      const shift = fract(fract(dot(floor(screenCoordinate.xy), vec2(0.06711056, 0.00583715))).mul(52.9829189).add(fract(F.time.mul(37)))).sub(0.5).toVar();
       for (let i = -N2; i <= N2; i++) {
-        const q = normalize(vec3(r.x, max(r.y.add(step.mul(shift.add(i))), 0.0015), r.z)), c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(P.add(vec3(q.x, q.y.negate(), q.z).mul(t)), 1))).toVar(), u = vec2(c.x.div(c.w).mul(0.5).add(0.5), c.y.div(c.w).mul(-0.5).add(0.5)).toVar();
+        const q = normalize(vec3(r.x, max(r.y.add(step.mul(i)), 0.0015), r.z)), c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(P.add(vec3(q.x, q.y.negate(), q.z).mul(t)), 1))).toVar(), u = vec2(c.x.div(c.w).mul(0.5).add(0.5), c.y.div(c.w).mul(-0.5).add(0.5)).toVar();
         const edge = smoothstep(0, 0.03, u.x).mul(smoothstep(1, 0.97, u.x)).mul(smoothstep(1.02, 0.98, u.y)).mul(smoothstep(-0.02, 0.02, u.y)); sum.addAssign(this.read!(saturate(u), 2).mul(edge.mul(GAUSS[Math.abs(i)])));
       }
       sum.mulAssign(this.on.mul(level)); out.assign(out.mul(saturate(sum.a).oneMinus()).add(sum.rgb));

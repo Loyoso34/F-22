@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, attribute, cameraProjectionMatrix, cameraViewMatrix, cross, dot, exp, float, instanceIndex, int, ivec2, length, max, min, mix, pow, saturate, screenUV, smoothstep, step, texture, textureLoad, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, attribute, cameraProjectionMatrix, cameraViewMatrix, cross, dot, exp, float, instanceIndex, int, ivec2, length, max, min, pow, saturate, screenUV, smoothstep, step, texture, textureLoad, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { V3 } from '../core/math';
 import { rawMaterial } from '../render/gpu';
@@ -29,7 +29,8 @@ export class Trails {
       const P = p.add(side.mul(q.y.mul(vis)).mul(step(1e-3, L))).toVar(); vP.assign(P); const fade = smoothstep(s.onset * 0.4, s.onset * 1.3, age).mul(smoothstep(1, 0.45, age.div(max(b.y, 0.05)))).mul(b.x);
       // seen along its length a trail is much deeper than across
       const along = min(float(1).div(max(L.div(max(length(T).mul(dist), 1e-3)), 0.12)), 6); vQ.assign(vec4(q.y, b.z, fade.mul(wide.div(vis)).mul(along).mul(float(s.w0).div(wide).pow(0.62)), wide));
-      const c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(curve(P), 1))).toVar(); return vec4(c.xyz, mix(c.w, float(-1), step(b.x, 0).mul(step(fade, 0))));
+      // points never written lie on top of each other; moving them behind the camera would drag the last segment across the sky
+      return cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(curve(P), 1)));
     })();
     const fragment = Fn(() => {
       const d = vP.sub(F.camPos).toVar(), dist = length(d).toVar(), V = d.div(dist), v = vQ.x, u = vQ.y, rope = s.twist > 0 ? u.mul(s.twist * 6.283).sin().mul(0.22) : float(0), m = v.mul(vQ.w).div(s.w0).toVar(), l = u.div(s.w0).toVar(), nz = texture(noise, vec2(l.div(74), m.div(41).add(l.div(911)))).r.sub(0.5).toVar(), nf = texture(noise, vec2(l.div(17), m.div(13).add(0.4))).g.sub(0.5);

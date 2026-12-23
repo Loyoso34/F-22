@@ -253,6 +253,29 @@ def draw_atlas(path):
         text(S, 0, .113, t, 9)
     text(GEARP, -.036, .078, 'UP', 8); text(GEARP, -.036, -.006, 'DOWN', 8)
     text(GEARP, 0, -.034, 'N', 7); text(GEARP, -.031, -.072, 'L', 7); text(GEARP, .031, -.072, 'R', 7)
+    T = Surface('tag', [0, 0, 0], [0, 1, 0], [0, 0, 1], .062, .030, TAG_AT)
+    rect(T, 0, 0, T.w + .003, T.h + .003, (30, 27, 24))
+    gold = (196, 164, 92)
+    for sg in (-1, 1):                                  # wings
+        for k in range(3):
+            line(T, [(sg * .0035, .0075 - k * .0014), (sg * (.017 - k * .003), .0092 - k * .0022)], 1.6, False, gold)
+    X, Y = mk(T)(0, .0072); d.ellipse([X - 6 * ss, Y - 6 * ss, X + 6 * ss, Y + 6 * ss], outline=gold, width=2 * ss)
+    text(T, 0, -.0010, 'OSPREY 01', 11, 'mm', False, gold); text(T, 0, -.0095, '1st HALCYON FS', 7.5, 'mm', False, gold)
+    # flight card on the kneeboard
+    C = Surface('kbd', [0, 0, 0], [0, 1, 0], [0, 0, 1], .128, .196, KBD_AT)
+    ink, pale = (26, 28, 34), (150, 152, 156)
+    rect(C, 0, 0, C.w + .004, C.h + .004, (222, 221, 212))
+    say = lambda x, y, t, px, col=ink, anchor='lm': text(C, x, y, t, px, anchor, False, col)
+    rect(C, 0, .0775, .118, .0105, (40, 44, 52)); say(0, .0775, 'FLIGHT CARD', 13, (222, 221, 212), 'mm')
+    y = .066
+    for head, rows in (('KHLC  CAPE HALCYON', (('09R / 27L', '12 000 FT  CONC'), ('09L / 27R', '10 000 FT  ASPH'), ('ELEV', '11 FT'))),
+                       ('TAKEOFF', (('PARK BRK', 'OFF'), ('CANOPY', 'LOCKED'), ('THROTTLE', 'MIL / MAX'), ('ROTATE', '140 KT'), ('GEAR', 'UP < 250 KT'))),
+                       ('APPROACH', (('GEAR', 'DOWN 3 GREEN'), ('FINAL', '150 - 160 KT'), ('PAPI', '2 WHITE 2 RED'), ('SPD BRK', 'AFTER TOUCHDOWN'))),
+                       ('FUEL', (('JOKER', '6.0'), ('BINGO', '4.0')))):
+        say(-.057, y, head, 10); line(C, [(-.058, y - .0050), (.058, y - .0050)], 1.4, False, ink); y -= .0098
+        for a, b in rows:
+            say(-.055, y, a, 8.5); say(.055, y, b, 8.5, ink, 'rm'); y -= .0078
+        y -= .0032
     img = img.resize((ATLAS, ATLAS), Image.LANCZOS)
     leg = leg.resize((ATLAS, ATLAS), Image.LANCZOS)
     a = np.asarray(img).astype(float)            # wear is added procedurally in the shader
@@ -339,7 +362,10 @@ def tub():
         # rounded edge rail
         tube(B, np.array([(s, yi, zt - .004) for s in np.linspace(x0, 4.95, 6)]), .0055, K['ck_black'], 8, 0)
     # floor, front bulkhead, foot wells
-    B.grid(np.array([[(s, y, .115 + .10 * smoothstep(3.35, 2.9, s) if s < 3.35 else .115) for y in (-.300, 0, .300)] for s in np.linspace(2.95, 5.0, 8)]), K['ck_black'])
+    fl = lambda s: .115 + .10 * smoothstep(3.35, 2.9, s) if s < 3.35 else .115
+    B.grid(np.array([[(s, y, fl(s)) for y in (-.300, 0, .300)] for s in np.linspace(2.95, 5.0, 8)]), K['ck_black'])
+    for sg in (-1, 1):
+        B.grid(np.array([[(s, y, fl(s)) for y in (sg * .300, sg * .458)] for s in np.r_[np.linspace(2.95, 5.0, 8)[:3], 3.737]]), K['ck_black'])
     B.grid(np.array([[(2.95, y, z_) for y in (-.48, .48)] for z_ in (.10, .80)]), K['ck_black'])
     for sg in (-1, 1):
         B.grid(np.array([[(s, sg * .455, z_) for z_ in (.10, .80)] for s in (2.95, 3.74)]), K['ck_black'])
@@ -418,7 +444,13 @@ def glareshield():
         i = 0 if sg < 0 else n - 1
         side = P[:, i]
         low = side.copy(); low[:, 2] = np.minimum(low[:, 2], .80) - .12
-        B.grid(np.stack([side, low]), K['ck_black'])
+        d = np.array([0, sg * .004, 0])
+        B.grid(np.stack([side, low]), K['ck_black'], flip=sg < 0)
+        B.grid(np.stack([side + d, low + d]), K['ck_black'], flip=sg > 0)
+        B.grid(np.array([[side[-1], side[-1] + d], [low[-1], low[-1] + d]]), K['ck_black'], flip=sg < 0)
+        # the underside shows through the gap beside the quarter panels
+        e = P[8:, :5] if sg < 0 else P[8:, -5:]
+        B.grid(e - [0, 0, .004], K['ck_glare'], flip=True)
     return B
 
 
@@ -462,6 +494,7 @@ def hud():
             rows.append([p + [-hw, 0, .004], p + [-hw, sg * .004, .004], p + [hw, sg * .004, -.004], p + [hw, 0, -.004]])
         rows = np.array(rows)
         B.grid(np.concatenate([rows, rows[:, :1]], 1), K['ck_black'])
+        B.poly(rows[-1], K['ck_black'])
         box(B, [3.478, sg * .168, 1.092], [.024, .016, .024], K['ck_black'], None, .004)
     box(B, [3.462, 0, 1.083], [.012, .160, .029], K['ck_black'], None, .003)
     return B, G
@@ -502,7 +535,7 @@ def cushion(B, c, h, R, mat, puff=.012, n=9, seams=()):
                     for s0, dep in seams:
                         q[ax] -= sg * dep * np.exp(-((q[1] - s0) / .006) ** 2) * (1 - u ** 8) if ax == 2 else 0
                     P[i, j] = np.asarray(c, float) + R @ q
-            B.grid(P, mat)
+            B.grid(P, mat, flip=sg * np.linalg.det(R) < 0)
 
 
 def seat():
@@ -620,6 +653,11 @@ def gear_handle():
 
 GEARP = Surface('gearp', [3.628, -.405, .845], [-.36, .933, 0], [-np.sin(TILT), 0, np.cos(TILT)], .112, .262, (1420, 4))
 AUXP = Surface('auxp', [3.628, .405, .845], [.36, .933, 0], [-np.sin(TILT), 0, np.cos(TILT)], .112, .262, (1420, 540))
+
+
+# pilot's kneeboard and name tag: placed in parts_pilot, printed with the panel artwork
+KBD_AT = (4, 1600)
+TAG_AT = (300, 1600)        # name tag on the vest
 
 
 def lamps():

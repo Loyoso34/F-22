@@ -1,6 +1,7 @@
 /** Blocks and lots of the street grids, in block coordinates: p along the lots, q across them. The ground shader mirrors these rules. */
 import { FLAG, K, rowW, toWorld } from './lattice';
 import type { BlockMap, Grid } from './lattice';
+import { fbm2 } from '../world/noise';
 import type { WorldShape } from '../world/shape';
 
 export interface Block {
@@ -29,6 +30,8 @@ export const LOTS: Record<number, [n: number, rows: number]> = {
   [K.SUBURB]: [7, 2], [K.VILLAGE]: [7, 2], [K.RESORT]: [4, 2], [K.DESERT]: [5, 2], [K.FARM]: [4, 2], [K.MIXED]: [4, 2], [K.BAYSIDE]: [3, 1], [K.DECO]: [5, 2], [K.STRIP]: [1, 1], [K.INDUSTRIAL]: [2, 1], [K.CAMPUS]: [2, 1], [K.BEACH]: [2, 1], [K.CORE]: [2, 1], [K.FINANCE]: [2, 1], [K.MIDTOWN]: [2, 1],
 };
 export const isHouses = (k: number) => k === K.SUBURB || k === K.VILLAGE || k === K.RESORT || k === K.DESERT || k === K.FARM;
+/** Where trees stand close together in parks and on golf courses: small groves within larger woods and clearings. */
+export const grove = (x: number, z: number) => fbm2(x / 190, z / 190, 3, 162) * 0.85 + fbm2(x / 820, z / 820, 2, 165) * 0.75 + 0.03;
 /** Per-lot random byte. The shader computes the same number. */
 export const lotHash = (seed: number, lot: number, row: number) => (seed + lot * 37 + row * 101) & 255;
 

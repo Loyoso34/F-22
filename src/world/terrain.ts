@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, dFdx, dFdy, dot, float, floor, fract, length, max, min, mix, normalize, pow, reflect, saturate, sign, smoothstep, sqrt, step, texture, varyingProperty, vec2, vec3, vec4, screenUV } from '../render/tsl';
+import { Fn, If, abs, dFdx, dFdy, dot, float, floor, fract, length, max, min, mix, normalize, pow, reflect, saturate, select, sign, smoothstep, sqrt, step, texture, varyingProperty, vec2, vec3, vec4, screenUV } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { dataTexture, rawMaterial } from '../render/gpu';
 import type { Mirror } from '../render/mirror';
@@ -62,10 +62,17 @@ export class Terrain {
         const k = 97 / T, litter = smoothstep(0.36, 0.60, texture(noise, W.xz.mul(k)).grad(dPx.mul(k), dPy.mul(k)).r.mul(0.65).add(d2.r.mul(0.35))).mul(rock.oneMinus());
         alb.assign(mix(alb, vec3(0.080, 0.058, 0.035).mul(d1.b.sub(0.5).mul(1.9).add(d1.r.sub(0.5).mul(0.9)).mul(near).add(d2.b.sub(0.5).mul(1.2)).add(1).max(0.25)), litter.mul(under).mul(0.8)));
       });
-      // woods seen from afar: groups of crowns with a lit and a shaded side, older and younger stands
+      // Woods seen from afar. Single crowns, lit on one side: white noise with a texel per crown, which fades by itself through the mip
+      // levels once a crown gets smaller than a pixel. Over that groups of trees, laid out at two of four sizes by the ground one pixel
+      // covers, so that no repeat ever gets small enough to form a weave, and stands of different age.
       If(wood.greaterThan(0.01).and(dist.greaterThan(300)), () => {
-        const at = (p: N, k: number) => texture(noise, p.mul(k / T)).grad(dPx.mul(k / T), dPy.mul(k / T)), h = at(W.xz, 43).r.toVar(), stand = at(W.xz, 11).g.sub(0.5).toVar(), slope = h.sub(at(W.xz.add(light.dir.xz.mul(11)), 43).r);
-        alb.mulAssign(mix(vec3(1), vec3(1.35, 1, 0.8), stand.mul(1.6)).mul(max(h.sub(0.5).mul(0.7).add(slope.mul(2.6)).add(stand.mul(0.8)).add(1), 0.3)).sub(1).mul(wood).mul(smoothstep(300, 1400, dist)).add(1));
+        // turned lattices with whole numbers: they close where positions start again
+        const turned = (x: N, y: N) => (v: N) => vec2(v.x.mul(x).add(v.y.mul(y)), v.y.mul(x).sub(v.x.mul(y))).div(T), at = (r: (v: N) => N, off = vec2(0)) => texture(noise, r(W.xz.add(off))).grad(r(dPx), r(dPy));
+        const one = turned(float(2), float(1)), g1 = at(one).a.sub(0.5).toVar(), g2 = at(one, light.dir.xz.mul(7.5)).a.sub(0.5), stand = at(turned(float(3), float(2))).g.sub(0.5).toVar();
+        const lv = max(length(dPx), length(dPy)).div(0.6).max(1).log2().mul(0.5).min(2.999).toVar(), i = floor(lv).toVar(), size = (k: N) => select(k.lessThan(0.5), vec2(39, -18), select(k.lessThan(1.5), vec2(10, 5), select(k.lessThan(2.5), vec2(3, -1), vec2(1, 1)))).toVar(), s0 = size(i), s1b = size(i.add(1).min(3));
+        const group = mix(at(turned(s0.x, s0.y)).r, at(turned(s1b.x, s1b.y)).r, smoothstep(0.15, 0.85, fract(lv))).sub(0.5);
+        const tone = max(g1.mul(0.75).add(g1.sub(g2).mul(0.80)).add(group.mul(0.9)).add(stand.mul(0.75)).add(1), 0.25);
+        alb.mulAssign(mix(vec3(1), vec3(1.35, 1, 0.8), stand.mul(1.5).add(g1.mul(0.5))).mul(tone).sub(1).mul(wood).mul(smoothstep(300, 1400, dist)).add(1));
       });
       // desert floor: creosote bushes with their shadows, stones, and washes of paler sand
       If(dry.greaterThan(0.01), () => {
