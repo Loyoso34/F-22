@@ -1,5 +1,34 @@
 import * as THREE from 'three/webgpu';
-import { Fn, abs, attribute, cameraProjectionMatrix, clamp, dot, exp, float, floor, fract, length, max, min, mix, modelWorldMatrix, normalize, pow, saturate, select, sin, smoothstep, sqrt, step, uniform, varyingProperty, vec2, vec3, vec4 } from './tsl';
+import {
+  Fn,
+  abs,
+  attribute,
+  cameraProjectionMatrix,
+  clamp,
+  dot,
+  exp,
+  float,
+  floor,
+  fract,
+  length,
+  max,
+  min,
+  mix,
+  modelWorldMatrix,
+  normalize,
+  pow,
+  saturate,
+  select,
+  sin,
+  smoothstep,
+  sqrt,
+  step,
+  uniform,
+  varyingProperty,
+  vec2,
+  vec3,
+  vec4,
+} from './tsl';
 import { rawMaterial } from './gpu';
 import type { FrameUniforms } from './lighting';
 import { LAYER } from './shadows';
@@ -12,47 +41,214 @@ export const LM = { STEADY: 0, RED_BLINK: 1, STROBE: 2, SEQUENCE: 3, FLICKER: 4,
 export const LIGHT_STRIDE = 12;
 export class LightList {
   d: number[] = [];
-  add(x: number, y: number, z: number, c: readonly [number, number, number], cd: number, o: { mode?: number; phase?: number; hdg?: number; elev?: number; beam?: number } = {}) {
-    const h = o.hdg ?? 0; this.d.push(x, y, z, c[0], c[1], c[2], cd, (o.mode ?? 0) + Math.min(0.999, o.phase ?? 0), Math.sin(h), -Math.cos(h), o.elev ?? 0, o.beam ?? 0);
+  add(
+    x: number,
+    y: number,
+    z: number,
+    c: readonly [number, number, number],
+    cd: number,
+    o: { mode?: number; phase?: number; hdg?: number; elev?: number; beam?: number } = {},
+  ) {
+    const h = o.hdg ?? 0;
+    this.d.push(
+      x,
+      y,
+      z,
+      c[0],
+      c[1],
+      c[2],
+      cd,
+      (o.mode ?? 0) + Math.min(0.999, o.phase ?? 0),
+      Math.sin(h),
+      -Math.cos(h),
+      o.elev ?? 0,
+      o.beam ?? 0,
+    );
   }
-  get count() { return this.d.length / LIGHT_STRIDE; }
-  done() { return new Float32Array(this.d); }
+  get count() {
+    return this.d.length / LIGHT_STRIDE;
+  }
+  done() {
+    return new Float32Array(this.d);
+  }
 }
-export const LC = { white: [1, 0.90, 0.72], cool: [0.85, 0.93, 1], amber: [1, 0.62, 0.16], sodium: [1, 0.55, 0.19], red: [1, 0.045, 0.02], green: [0.04, 1, 0.32], blue: [0.05, 0.17, 1], yellow: [1, 0.72, 0.12] } as const satisfies Record<string, readonly [number, number, number]>;
+export const LC = {
+  white: [1, 0.9, 0.72],
+  cool: [0.85, 0.93, 1],
+  amber: [1, 0.62, 0.16],
+  sodium: [1, 0.55, 0.19],
+  red: [1, 0.045, 0.02],
+  green: [0.04, 1, 0.32],
+  blue: [0.05, 0.17, 1],
+  yellow: [1, 0.72, 0.12],
+} as const satisfies Record<string, readonly [number, number, number]>;
 
 /** Point lights seen as light sources: physically scaled sprites that stay at least about a pixel wide and dim with distance squared. */
 export class LightSprites {
-  /** for lamps that stay in place on their mesh, and for lamps rewritten every frame */ readonly material: THREE.NodeMaterial; readonly live: THREE.NodeMaterial; readonly gain = uniform(1); readonly haze = uniform(0.00006); /** position in the traffic signal cycle, 0..8 */ readonly signal = uniform(0);
+  /** for lamps that stay in place on their mesh, and for lamps rewritten every frame */ readonly material: THREE.NodeMaterial;
+  readonly live: THREE.NodeMaterial;
+  readonly gain = uniform(1);
+  readonly haze = uniform(0.00006);
+  /** position in the traffic signal cycle, 0..8 */ readonly signal = uniform(0);
   private readonly quad: THREE.BufferGeometry;
   constructor(readonly F: FrameUniforms) {
-    const g = (this.quad = new THREE.BufferGeometry()); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
-    this.material = this.build(true); this.live = this.build(false);
+    const g = (this.quad = new THREE.BufferGeometry());
+    g.setAttribute(
+      'position',
+      new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3),
+    );
+    g.setIndex([0, 1, 2, 0, 2, 3]);
+    this.material = this.build(true);
+    this.live = this.build(false);
   }
-  /** share of light that passes the clouds between a point and the camera: (distance, screen position) */ through?: (dist: N, suv: N) => N;
+  /** share of light that passes the clouds between a point and the camera: (distance, screen position) */ through?: (
+    dist: N,
+    suv: N,
+  ) => N;
   private build(still: boolean) {
-    const F = this.F, curve = makeCurve(F), vQ = varyingProperty('vec4', 'lQ'), vC = varyingProperty('vec3', 'lC');
+    const F = this.F,
+      curve = makeCurve(F),
+      vQ = varyingProperty('vec4', 'lQ'),
+      vC = varyingProperty('vec3', 'lC');
     const vertex = Fn(() => {
-      const a = attribute('l0', 'vec4'), b = attribute('l1', 'vec4'), c = attribute('l2', 'vec4'), q = attribute('position', 'vec3').xy;
-      const m = floor(b.w).toVar(), ph = fract(b.w), t = F.time;
+      const a = attribute('l0', 'vec4'),
+        b = attribute('l1', 'vec4'),
+        c = attribute('l2', 'vec4'),
+        q = attribute('position', 'vec3').xy;
+      const m = floor(b.w).toVar(),
+        ph = fract(b.w),
+        t = F.time;
       // traffic signals: red, amber and green follow the cycle, each lens at its own height
-      const sx = fract(ph.sub(this.signal.div(8)).add(2)).mul(8).toVar(), green = sx.greaterThan(7.65).or(sx.lessThan(2.6)), amber = sx.greaterThan(7.0), sig = select(green, vec3(0.08, 1, 0.55), select(amber, vec3(1, 0.62, 0.10), vec3(1, 0.05, 0.02))), lens = select(m.equal(6), select(green, float(-0.36), select(amber, float(0), float(0.36))), float(0));
-      const p = curve(modelWorldMatrix.mul(vec4(a.x, a.y.add(lens), a.z, 1)).xyz).toVar(), dv = p.sub(F.camPos).toVar(), d = max(length(dv), 0.5).toVar();
-      const blink = select(m.equal(1), mix(float(0.12), float(1), step(0.5, fract(t.mul(0.5).add(ph)))), select(m.equal(2), step(0.955, fract(t.mul(0.9).add(ph))).mul(1), select(m.equal(3), step(0.93, fract(t.mul(2).add(ph))), select(m.equal(4), sin(t.mul(9).add(ph.mul(40))).mul(0.15).add(0.9), float(1)))));
+      const sx = fract(ph.sub(this.signal.div(8)).add(2))
+          .mul(8)
+          .toVar(),
+        green = sx.greaterThan(7.65).or(sx.lessThan(2.6)),
+        amber = sx.greaterThan(7.0),
+        sig = select(green, vec3(0.08, 1, 0.55), select(amber, vec3(1, 0.62, 0.1), vec3(1, 0.05, 0.02))),
+        lens = select(m.equal(6), select(green, float(-0.36), select(amber, float(0), float(0.36))), float(0));
+      const p = curve(modelWorldMatrix.mul(vec4(a.x, a.y.add(lens), a.z, 1)).xyz).toVar(),
+        dv = p.sub(F.camPos).toVar(),
+        d = max(length(dv), 0.5).toVar();
+      const blink = select(
+        m.equal(1),
+        mix(float(0.12), float(1), step(0.5, fract(t.mul(0.5).add(ph)))),
+        select(
+          m.equal(2),
+          step(0.955, fract(t.mul(0.9).add(ph))).mul(1),
+          select(
+            m.equal(3),
+            step(0.93, fract(t.mul(2).add(ph))),
+            select(
+              m.equal(4),
+              sin(t.mul(9).add(ph.mul(40)))
+                .mul(0.15)
+                .add(0.9),
+              float(1),
+            ),
+          ),
+        ),
+      );
       // directional fixtures: a soft lobe in heading and elevation
-      const to = dv.div(d.negate()), hz = normalize(to.xz.add(1e-5)), ca = dot(hz, c.xy), be = c.w, lobe = select(be.greaterThan(0), pow(saturate(ca.mul(0.5).add(0.5)), float(2.77).div(max(be.mul(be), 1e-3))).mul(exp(to.y.asin().sub(select(m.equal(5), float(0.06), c.z)).div(max(be, 0.02)).pow(2).negate())), float(1));
-      const e = b.z.mul(lobe).mul(blink).div(d.mul(d)).mul(2.0e-4).mul(exp(d.mul(this.haze).negate())).mul(this.gain).toVar();      // illuminance at the eye, in radiance units
+      const to = dv.div(d.negate()),
+        hz = normalize(to.xz.add(1e-5)),
+        ca = dot(hz, c.xy),
+        be = c.w,
+        lobe = select(
+          be.greaterThan(0),
+          pow(saturate(ca.mul(0.5).add(0.5)), float(2.77).div(max(be.mul(be), 1e-3))).mul(
+            exp(
+              to.y
+                .asin()
+                .sub(select(m.equal(5), float(0.06), c.z))
+                .div(max(be, 0.02))
+                .pow(2)
+                .negate(),
+            ),
+          ),
+          float(1),
+        );
+      const e = b.z
+        .mul(lobe)
+        .mul(blink)
+        .div(d.mul(d))
+        .mul(2.0e-4)
+        .mul(exp(d.mul(this.haze).negate()))
+        .mul(this.gain)
+        .toVar(); // illuminance at the eye, in radiance units
       // the lamp itself, never smaller than about a pixel, and the light it scatters in the eye: a veil that falls with the square of the angle (CIE disability glare, 10 E / angle^2)
-      const px = F.pixel, el = e.mul(F.pre).toVar(), sz = max(float(0.05).div(d), px.mul(1.25)).toVar(), L = el.div(sz.mul(sz).mul(1.6)).toVar(), grow = clamp(min(sqrt(el).mul(0.25), 0.03).div(sz), 1.35, 16).toVar();
-      const col = select(m.equal(6), sig, select(m.equal(5), mix(vec3(1, 0.05, 0.02), vec3(1, 0.93, 0.8), smoothstep(-0.0009, 0.0009, to.y.asin().sub(c.z))), vec3(a.w, b.x, b.y))); vC.assign(col.mul(min(L, 60)).mul(step(0.002, L))); vQ.assign(vec4(q.mul(grow), float(1).div(grow.mul(grow)), max(L.div(60), 1).mul(0.0049)));
-      const cp = toClipNear(p, 0.0012).toVar(), sc = cp.xy.div(max(cp.w, 1e-3)).toVar(); if (this.through) vC.mulAssign(mix(this.through(d, vec2(sc.x.mul(0.5).add(0.5), sc.y.mul(-0.5).add(0.5))), float(1), mirrored)); return vec4(cp.xy.add(q.mul(sz).mul(grow).mul(d).mul(vec2(cameraProjectionMatrix.element(0).x, abs(cameraProjectionMatrix.element(1).y)))), cp.z, select(L.lessThan(0.002), float(-1), cp.w));
+      const px = F.pixel,
+        el = e.mul(F.pre).toVar(),
+        sz = max(float(0.05).div(d), px.mul(1.25)).toVar(),
+        L = el.div(sz.mul(sz).mul(1.6)).toVar(),
+        grow = clamp(min(sqrt(el).mul(0.25), 0.03).div(sz), 1.35, 16).toVar();
+      const col = select(
+        m.equal(6),
+        sig,
+        select(
+          m.equal(5),
+          mix(vec3(1, 0.05, 0.02), vec3(1, 0.93, 0.8), smoothstep(-0.0009, 0.0009, to.y.asin().sub(c.z))),
+          vec3(a.w, b.x, b.y),
+        ),
+      );
+      vC.assign(col.mul(min(L, 60)).mul(step(0.002, L)));
+      vQ.assign(vec4(q.mul(grow), float(1).div(grow.mul(grow)), max(L.div(60), 1).mul(0.0049)));
+      const cp = toClipNear(p, 0.0012).toVar(),
+        sc = cp.xy.div(max(cp.w, 1e-3)).toVar();
+      if (this.through)
+        vC.mulAssign(mix(this.through(d, vec2(sc.x.mul(0.5).add(0.5), sc.y.mul(-0.5).add(0.5))), float(1), mirrored));
+      return vec4(
+        cp.xy.add(
+          q
+            .mul(sz)
+            .mul(grow)
+            .mul(d)
+            .mul(vec2(cameraProjectionMatrix.element(0).x, abs(cameraProjectionMatrix.element(1).y))),
+        ),
+        cp.z,
+        select(L.lessThan(0.002), float(-1), cp.w),
+      );
     })();
-    const fragment = Fn(() => { const r = dot(vQ.xy, vQ.xy).toVar(), rim = r.mul(vQ.z); /* glow ends in a circle inside the square */ return vec4(vC.mul(exp(r.mul(-3.2)).add(vQ.w.div(r.add(0.35)))).mul(saturate(rim.oneMinus()).pow(2)), 0); })();
-    const m = rawMaterial('lights', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, still }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendEquation = THREE.AddEquation; return m;
+    const fragment = Fn(() => {
+      const r = dot(vQ.xy, vQ.xy).toVar(),
+        rim = r.mul(vQ.z);
+      /* glow ends in a circle inside the square */ return vec4(
+        vC.mul(exp(r.mul(-3.2)).add(vQ.w.div(r.add(0.35)))).mul(saturate(rim.oneMinus()).pow(2)),
+        0,
+      );
+    })();
+    const m = rawMaterial('lights', vertex, fragment, {
+      transparent: true,
+      blending: THREE.CustomBlending,
+      depthWrite: false,
+      still,
+    });
+    m.blendSrc = THREE.OneFactor;
+    m.blendDst = THREE.OneFactor;
+    m.blendEquation = THREE.AddEquation;
+    return m;
   }
   /** Sprites positioned relative to the returned mesh's position. `live`: the data will be rewritten later. */
   make(data: Float32Array, radius: number, live = false): THREE.Mesh {
-    const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', this.quad.getAttribute('position')); g.setIndex(this.quad.getIndex()); const b = new THREE.InstancedInterleavedBuffer(data, LIGHT_STRIDE, 1);
-    g.setAttribute('l0', new THREE.InterleavedBufferAttribute(b, 4, 0)); g.setAttribute('l1', new THREE.InterleavedBufferAttribute(b, 4, 4)); g.setAttribute('l2', new THREE.InterleavedBufferAttribute(b, 4, 8));
-    g.instanceCount = data.length / LIGHT_STRIDE; let lo = 1e9, hi = -1e9; for (let i = 1; i < data.length; i += LIGHT_STRIDE) { lo = Math.min(lo, data[i]); hi = Math.max(hi, data[i]); } g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, live ? 0 : (lo + hi) / 2, 0), radius); const m = new THREE.Mesh(g, live ? this.live : this.material); m.layers.set(LAYER.MAIN); m.layers.enable(LAYER.MIRROR); m.renderOrder = 55; m.name = 'lights'; return m;
+    const g = new THREE.InstancedBufferGeometry();
+    g.setAttribute('position', this.quad.getAttribute('position'));
+    g.setIndex(this.quad.getIndex());
+    const b = new THREE.InstancedInterleavedBuffer(data, LIGHT_STRIDE, 1);
+    g.setAttribute('l0', new THREE.InterleavedBufferAttribute(b, 4, 0));
+    g.setAttribute('l1', new THREE.InterleavedBufferAttribute(b, 4, 4));
+    g.setAttribute('l2', new THREE.InterleavedBufferAttribute(b, 4, 8));
+    g.instanceCount = data.length / LIGHT_STRIDE;
+    let lo = 1e9,
+      hi = -1e9;
+    for (let i = 1; i < data.length; i += LIGHT_STRIDE) {
+      lo = Math.min(lo, data[i]);
+      hi = Math.max(hi, data[i]);
+    }
+    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, live ? 0 : (lo + hi) / 2, 0), radius);
+    const m = new THREE.Mesh(g, live ? this.live : this.material);
+    m.layers.set(LAYER.MAIN);
+    m.layers.enable(LAYER.MIRROR);
+    m.renderOrder = 55;
+    m.name = 'lights';
+    return m;
   }
 }

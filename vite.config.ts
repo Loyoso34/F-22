@@ -4,8 +4,15 @@ import { defineConfig } from 'vitest/config';
 
 /** Byte sizes of everything loaded at start, so the loading bar can report true progress. */
 const root = join(import.meta.dirname, 'public/assets');
-const files = (d: string): string[] => readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)]));
-const sizes = Object.fromEntries(files(root).filter((f) => /\.(glb|rdt|bin|json)$/.test(f)).map((f) => [relative(root, f).replaceAll('\\', '/'), statSync(f).size]));
+const files = (d: string): string[] =>
+  readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+    e.isDirectory() ? files(join(d, e.name)) : [join(d, e.name)],
+  );
+const sizes = Object.fromEntries(
+  files(root)
+    .filter((f) => /\.(glb|rdt|bin|json)$/.test(f))
+    .map((f) => [relative(root, f).replaceAll('\\', '/'), statSync(f).size]),
+);
 
 // Relative base: the build works from any GitHub Pages sub-path without configuration.
 export default defineConfig({

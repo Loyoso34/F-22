@@ -22,30 +22,43 @@ export class Simulator {
   private acc = 0;
   /** time scale for replays and photo pauses; simulation step size never changes */
   rate = 1;
-  steps = 0; lastSteps = 0; stepMs = 0;
+  steps = 0;
+  lastSteps = 0;
+  stepMs = 0;
   onStep?: (dt: number) => void;
   onEvent?: (e: SimEvent) => void;
   constructor(public world: SimWorld) {}
 
   /** Call after placing the aircraft so the first frame shows a settled state. */
   sync() {
-    this.acc = 0; this.ac.measureGround(this.world);
-    capture(this.ac, this.input, this.cur); this.prev.set(this.cur); this.view.set(this.cur);
+    this.acc = 0;
+    this.ac.measureGround(this.world);
+    capture(this.ac, this.input, this.cur);
+    this.prev.set(this.cur);
+    this.view.set(this.cur);
   }
   advance(frameDt: number) {
     this.acc += Math.min(frameDt, 0.1) * this.rate;
     let n = 0;
     const t0 = performance.now();
     while (this.acc >= STEP && n < MAX_STEPS) {
-      const sw = this.cur; this.cur = this.prev; this.prev = sw;
+      const sw = this.cur;
+      this.cur = this.prev;
+      this.prev = sw;
       this.onStep?.(STEP);
-      const u = this.input, a = this.ac;
+      const u = this.input,
+        a = this.ac;
       this.ap.update(a, Math.max(Math.abs(u.pitch), Math.abs(u.roll)));
       a.step(STEP, u, this.world, this.wind);
       a.updateReaction(STEP);
       capture(a, u, this.cur);
-      if (a.events.length) { for (const e of a.events) this.onEvent?.(e); a.events.length = 0; }
-      this.acc -= STEP; n++; this.steps++;
+      if (a.events.length) {
+        for (const e of a.events) this.onEvent?.(e);
+        a.events.length = 0;
+      }
+      this.acc -= STEP;
+      n++;
+      this.steps++;
     }
     if (n >= MAX_STEPS) this.acc = 0;
     this.lastSteps = n;

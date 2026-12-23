@@ -17,11 +17,27 @@ import { holes } from './holes';
 type T = { mid: number[]; geo: number[]; area: number; nrm: number[]; vol: number };
 /** Triangles of a mesh with their geometric normal (counter-clockwise front) and the normal stored for shading. */
 function tris(f: (b: MeshBuf) => void): T[] {
-  const b = new MeshBuf(1); b.frame(0, 0, 0, 0); b.use(MAT.GLOSS, 0, 1); f(b); const m = b.done(), o: T[] = [];
+  const b = new MeshBuf(1);
+  b.frame(0, 0, 0, 0);
+  b.use(MAT.GLOSS, 0, 1);
+  f(b);
+  const m = b.done(),
+    o: T[] = [];
   for (let t = 0; t < m.tris; t++) {
-    const v = [0, 1, 2].map((k) => [0, 1, 2].map((c) => m.pos[m.idx[t * 3 + k] * 4 + c] / POS_K)), nrm = [0, 1, 2].map((c) => [0, 1, 2].reduce((s, k) => s + m.nrm[m.idx[t * 3 + k] * 4 + c], 0) / 381), e = v[1].map((x, c) => x - v[0][c]), g = v[2].map((x, c) => x - v[0][c]);
-    const n = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]], l = Math.hypot(...n); if (l < 1e-3) continue;      // slivers created by rounding to 1/64 m have no meaningful direction
-    o.push({ mid: [0, 1, 2].map((c) => (v[0][c] + v[1][c] + v[2][c]) / 3), geo: n.map((x) => x / l), area: l / 2, nrm, vol: (v[0][0] * n[0] + v[0][1] * n[1] + v[0][2] * n[2]) / 6 });
+    const v = [0, 1, 2].map((k) => [0, 1, 2].map((c) => m.pos[m.idx[t * 3 + k] * 4 + c] / POS_K)),
+      nrm = [0, 1, 2].map((c) => [0, 1, 2].reduce((s, k) => s + m.nrm[m.idx[t * 3 + k] * 4 + c], 0) / 381),
+      e = v[1].map((x, c) => x - v[0][c]),
+      g = v[2].map((x, c) => x - v[0][c]);
+    const n = [e[1] * g[2] - e[2] * g[1], e[2] * g[0] - e[0] * g[2], e[0] * g[1] - e[1] * g[0]],
+      l = Math.hypot(...n);
+    if (l < 1e-3) continue; // slivers created by rounding to 1/64 m have no meaningful direction
+    o.push({
+      mid: [0, 1, 2].map((c) => (v[0][c] + v[1][c] + v[2][c]) / 3),
+      geo: n.map((x) => x / l),
+      area: l / 2,
+      nrm,
+      vol: (v[0][0] * n[0] + v[0][1] * n[1] + v[0][2] * n[2]) / 6,
+    });
   }
   return o;
 }
@@ -29,32 +45,168 @@ const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2
 
 describe('mesh primitives face outwards', () => {
   const solids: Record<string, [(b: MeshBuf) => void, number[]]> = {
-    box: [(b) => b.box(0, 0, 2, 3, 0, 1, true, true), [0, 0.5, 0]], cylinder: [(b) => b.cyl(0, 0, 1, 0.7, 0, 2, 12), [0, 1, 0]], hip: [(b) => b.hip(0, 0, 8, 5, 0, 0.5), [0, 0.2, 0]], beam: [(b) => b.beam([0, 0, 0], [3, 1, 2], 0.5), [1.5, 0.5, 1]],
-    fuselage: [(b) => fuselage(b, [[0, 0.1, 0.1, 2], [1, 1, 1, 2], [6, 1, 1, 2], [8, 0.1, 0.1, 2]], -4), [0, 2, 0]], wheel: [(b) => wheel(b, 0, 1, 0, 1, 0.5), [0, 1, 0]], loft: [(b) => loft(b, [[-2, 0.4, 0.9, 0.8, 0.7], [-1, 0.3, 1.4, 0.9, 0.8], [2, 0.4, 1.2, 0.9, 0.8]]), [0, 0.8, 0]],
-    disc: [(b) => { disc(b, 1, 0, 0, 0.5, 1, 10); disc(b, -1, 0, 0, 0.5, -1, 10); }, [0, 0, 0]],
+    box: [(b) => b.box(0, 0, 2, 3, 0, 1, true, true), [0, 0.5, 0]],
+    cylinder: [(b) => b.cyl(0, 0, 1, 0.7, 0, 2, 12), [0, 1, 0]],
+    hip: [(b) => b.hip(0, 0, 8, 5, 0, 0.5), [0, 0.2, 0]],
+    beam: [(b) => b.beam([0, 0, 0], [3, 1, 2], 0.5), [1.5, 0.5, 1]],
+    fuselage: [
+      (b) =>
+        fuselage(
+          b,
+          [
+            [0, 0.1, 0.1, 2],
+            [1, 1, 1, 2],
+            [6, 1, 1, 2],
+            [8, 0.1, 0.1, 2],
+          ],
+          -4,
+        ),
+      [0, 2, 0],
+    ],
+    wheel: [(b) => wheel(b, 0, 1, 0, 1, 0.5), [0, 1, 0]],
+    loft: [
+      (b) =>
+        loft(b, [
+          [-2, 0.4, 0.9, 0.8, 0.7],
+          [-1, 0.3, 1.4, 0.9, 0.8],
+          [2, 0.4, 1.2, 0.9, 0.8],
+        ]),
+      [0, 0.8, 0],
+    ],
+    disc: [
+      (b) => {
+        disc(b, 1, 0, 0, 0.5, 1, 10);
+        disc(b, -1, 0, 0, 0.5, -1, 10);
+      },
+      [0, 0, 0],
+    ],
   };
-  for (const [name, [f, c]] of Object.entries(solids)) it(name, () => { const t = tris(f); expect(t.length).toBeGreaterThan(5); for (const q of t) { expect(dot(q.geo, q.mid.map((x, i) => x - c[i]))).toBeGreaterThan(0); expect(dot(q.geo, q.nrm)).toBeGreaterThan(0.35); } });
+  for (const [name, [f, c]] of Object.entries(solids))
+    it(name, () => {
+      const t = tris(f);
+      expect(t.length).toBeGreaterThan(5);
+      for (const q of t) {
+        expect(
+          dot(
+            q.geo,
+            q.mid.map((x, i) => x - c[i]),
+          ),
+        ).toBeGreaterThan(0);
+        expect(dot(q.geo, q.nrm)).toBeGreaterThan(0.35);
+      }
+    });
 });
 describe('vehicles are closed the right way round', () => {
   const kinds: Vehicle[] = ['car', 'suv', 'pickup', 'van', 'fuel', 'tug', 'bus', 'truck', 'fire'];
-  for (const k of kinds) it(k, () => { const t = tris((b) => vehicle(b, k, 0, 0, 0, 0, 3, 1, true)); expect(t.reduce((s, q) => s + q.vol, 0)).toBeGreaterThan(1); const bad = t.filter((q) => dot(q.geo, q.nrm) < 0.2); if (bad.length) console.log(k, t.length, bad.length, bad.slice(0, 12).map((q) => [q.mid, q.geo, q.nrm, [q.area]].map((v) => v.map((x) => x.toFixed(2)).join(' ')).join(' | ')).join('\n')); expect(bad.length / t.length).toBeLessThan(0.02); });
-  it('power cart and airliner', () => { for (const f of [(b: MeshBuf) => powerCart(b, 0, 0, 0, 0, 28, 1, [1.4, 1.3, -6]), (b: MeshBuf) => airliner(b, 0, 0, 0, 0, 1, 25)]) { const t = tris(f), bad = t.filter((q) => dot(q.geo, q.nrm) < 0.1); if (bad.length) console.log(t.length, bad.length, bad.slice(0, 12).map((q) => [q.mid, q.geo, q.nrm, [q.area]].map((v) => v.map((x) => x.toFixed(2)).join(' ')).join(' | ')).join('\n')); expect(bad.length / t.length).toBeLessThan(0.01); } });
+  for (const k of kinds)
+    it(k, () => {
+      const t = tris((b) => vehicle(b, k, 0, 0, 0, 0, 3, 1, true));
+      expect(t.reduce((s, q) => s + q.vol, 0)).toBeGreaterThan(1);
+      const bad = t.filter((q) => dot(q.geo, q.nrm) < 0.2);
+      if (bad.length)
+        console.log(
+          k,
+          t.length,
+          bad.length,
+          bad
+            .slice(0, 12)
+            .map((q) => [q.mid, q.geo, q.nrm, [q.area]].map((v) => v.map((x) => x.toFixed(2)).join(' ')).join(' | '))
+            .join('\n'),
+        );
+      expect(bad.length / t.length).toBeLessThan(0.02);
+    });
+  it('power cart and airliner', () => {
+    for (const f of [
+      (b: MeshBuf) => powerCart(b, 0, 0, 0, 0, 28, 1, [1.4, 1.3, -6]),
+      (b: MeshBuf) => airliner(b, 0, 0, 0, 0, 1, 25),
+    ]) {
+      const t = tris(f),
+        bad = t.filter((q) => dot(q.geo, q.nrm) < 0.1);
+      if (bad.length)
+        console.log(
+          t.length,
+          bad.length,
+          bad
+            .slice(0, 12)
+            .map((q) => [q.mid, q.geo, q.nrm, [q.area]].map((v) => v.map((x) => x.toFixed(2)).join(' ')).join(' | '))
+            .join('\n'),
+        );
+      expect(bad.length / t.length).toBeLessThan(0.01);
+    }
+  });
 });
 describe('nobody can look into a model from outside', () => {
-  const stub = (b: MeshBuf): Build => ({ b, lod: 0, lights: new LightList(), solid() {}, light() {} }), field = { at: () => 3, inland: false, fields: [], fills: [], water: 0 } as unknown as WorldShape;
-  const seen = (f: (b: MeshBuf) => void, limit = 2.6) => { const b = new MeshBuf(1); b.frame(0, 0, 0, 0); f(b); expect(holes(b.done(), 1, 700).share).toBeLessThan(limit); };
+  const stub = (b: MeshBuf): Build => ({ b, lod: 0, lights: new LightList(), solid() {}, light() {} }),
+    field = { at: () => 3, inland: false, fields: [], fills: [], water: 0 } as unknown as WorldShape;
+  const seen = (f: (b: MeshBuf) => void, limit = 2.6) => {
+    const b = new MeshBuf(1);
+    b.frame(0, 0, 0, 0);
+    f(b);
+    expect(holes(b.done(), 1, 700).share).toBeLessThan(limit);
+  };
   for (const l of LANDMARKS) it(l.kind, () => seen((b) => landmark(stub(b), l.kind, 77 + l.x)));
-  it('ships and boats', () => { for (const f of [cruiseShip, carCarrier, bulker, containerShip, (b: MeshBuf, s: number, lod: number) => sailboat(b, 13, s, lod), (b: MeshBuf, s: number, lod: number) => boat(b, 0, 0, 0, 22, s, lod)]) seen((b) => f(b, 5, 0)); });
-  it('towers, blocks of flats, shops and sheds', () => { for (let s = 0; s < 8; s++) { seen((b) => { tower(stub(b), s * 977 + 13, 44, 40, 110, s % 2 === 0); }); seen((b) => { midrise(stub(b), s * 577 + 3, 34, 20, 3 + s, { deco: s % 3 === 1 }); }); seen((b) => shops(stub(b), s, 40, 24, s % 2 === 0)); seen((b) => warehouse(stub(b), s, 60, 44)); seen((b) => { villa(b, 40, 48, s * 331 + 7, 0, { water: s % 3 === 0, big: s % 2 === 0 }); }); } });
-  it('airport halls, hangars and control towers', () => { for (const a of AIRFIELDS) for (const p of buildField(a, field).parts.filter((q) => !q.r0 && q.m.tris > 100).slice(0, 18)) expect(holes(p.m, 1, 250).share).toBeLessThan(5); });
+  it('ships and boats', () => {
+    for (const f of [
+      cruiseShip,
+      carCarrier,
+      bulker,
+      containerShip,
+      (b: MeshBuf, s: number, lod: number) => sailboat(b, 13, s, lod),
+      (b: MeshBuf, s: number, lod: number) => boat(b, 0, 0, 0, 22, s, lod),
+    ])
+      seen((b) => f(b, 5, 0));
+  });
+  it('towers, blocks of flats, shops and sheds', () => {
+    for (let s = 0; s < 8; s++) {
+      seen((b) => {
+        tower(stub(b), s * 977 + 13, 44, 40, 110, s % 2 === 0);
+      });
+      seen((b) => {
+        midrise(stub(b), s * 577 + 3, 34, 20, 3 + s, { deco: s % 3 === 1 });
+      });
+      seen((b) => shops(stub(b), s, 40, 24, s % 2 === 0));
+      seen((b) => warehouse(stub(b), s, 60, 44));
+      seen((b) => {
+        villa(b, 40, 48, s * 331 + 7, 0, { water: s % 3 === 0, big: s % 2 === 0 });
+      });
+    }
+  });
+  it('airport halls, hangars and control towers', () => {
+    for (const a of AIRFIELDS)
+      for (const p of buildField(a, field)
+        .parts.filter((q) => !q.r0 && q.m.tris > 100)
+        .slice(0, 18))
+        expect(holes(p.m, 1, 250).share).toBeLessThan(5);
+  });
   it('distant versions of airfields keep the large surfaces and lose the small parts', () => {
     // surface made of large triangles, which parked cars, lamps and railings do not have
-    const area = (m: MeshData) => { let s = 0; const p = (i: number, k: number) => m.pos[m.idx[i] * 4 + k] / 64; for (let i = 0; i < m.idx.length; i += 3) { const e = [0, 1, 2].map((k) => p(i + 1, k) - p(i, k)), f = [0, 1, 2].map((k) => p(i + 2, k) - p(i, k)); const t = Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) / 2; if (t > 6) s += t; } return s; };
+    const area = (m: MeshData) => {
+      let s = 0;
+      const p = (i: number, k: number) => m.pos[m.idx[i] * 4 + k] / 64;
+      for (let i = 0; i < m.idx.length; i += 3) {
+        const e = [0, 1, 2].map((k) => p(i + 1, k) - p(i, k)),
+          f = [0, 1, 2].map((k) => p(i + 2, k) - p(i, k));
+        const t = Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) / 2;
+        if (t > 6) s += t;
+      }
+      return s;
+    };
     for (const a of AIRFIELDS) {
-      const parts = buildField(a, field).parts, near = parts.filter((q) => !q.r0 && q.r === 2200), sum = (l: typeof parts) => l.reduce((s, p) => s + p.m.tris, 0);
-      for (const [from, tris, share] of [[2200, 0.2, 0.65], [5500, 0.08, 0.65]] as const) {
-        const far = parts.filter((q) => q.r0 === from); expect(sum(far)).toBeLessThan(sum(near) * tris + 1200);
-        for (const n of near) { const all = area(n.m), m = far.find((q) => q.x === n.x && q.z === n.z); if (all > 300) expect(m ? area(m.m) / all : 0, `${a.id} ${n.x} ${n.z}`).toBeGreaterThan(share); if (m && m.m.tris > 60) expect(holes(m.m, 1, 250).share).toBeLessThan(6.5); }
+      const parts = buildField(a, field).parts,
+        near = parts.filter((q) => !q.r0 && q.r === 2200),
+        sum = (l: typeof parts) => l.reduce((s, p) => s + p.m.tris, 0);
+      for (const [from, tris, share] of [
+        [2200, 0.2, 0.65],
+        [5500, 0.08, 0.65],
+      ] as const) {
+        const far = parts.filter((q) => q.r0 === from);
+        expect(sum(far)).toBeLessThan(sum(near) * tris + 1200);
+        for (const n of near) {
+          const all = area(n.m),
+            m = far.find((q) => q.x === n.x && q.z === n.z);
+          if (all > 300) expect(m ? area(m.m) / all : 0, `${a.id} ${n.x} ${n.z}`).toBeGreaterThan(share);
+          if (m && m.m.tris > 60) expect(holes(m.m, 1, 250).share).toBeLessThan(6.5);
+        }
       }
     }
   });

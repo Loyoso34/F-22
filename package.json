@@ -10,6 +10,7 @@
     "check": "node tools/check-dist.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.node.json",
+    "format": "prettier --write \"{src,tests,tools}/**/*.{ts,mjs,css,html}\" \"*.{ts,json,html}\"",
     "test": "vitest run",
     "test:watch": "vitest"
   },
@@ -24,6 +25,7 @@
     "@types/node": "^26.6.12",
     "@types/three": "^0.188.0",
     "@webgpu/types": "^0.1.74",
+    "prettier": "^3.10.3",
     "typescript": "^7.1.2",
     "vite": "^8.4.5",
     "vitest": "^5.1.2"

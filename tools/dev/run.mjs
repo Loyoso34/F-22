@@ -10,4 +10,8 @@ const f = path.join(dir, 'out.mjs');
 await b.write({ file: f, format: 'es', codeSplitting: false });
 await b.close();
 process.argv.splice(1, 2, f);
-try { await import(pathToFileURL(f)); } finally { fs.rmSync(dir, { recursive: true }); }
+try {
+  await import(pathToFileURL(f));
+} finally {
+  fs.rmSync(dir, { recursive: true });
+}

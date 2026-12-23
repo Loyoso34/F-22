@@ -1,13 +1,24 @@
 /** International Standard Atmosphere (1976) to 32 km, with temperature offset. */
-export interface Air { T: number; p: number; rho: number; a: number; mu: number; }
-const G = 9.80665, R = 287.05287, GAMMA = 1.4;
+export interface Air {
+  T: number;
+  p: number;
+  rho: number;
+  a: number;
+  mu: number;
+}
+const G = 9.80665,
+  R = 287.05287,
+  GAMMA = 1.4;
 const BASE = [
   { h: 0, T: 288.15, L: -0.0065, p: 101325 },
   { h: 11000, T: 216.65, L: 0, p: 22632.06 },
   { h: 20000, T: 216.65, L: 0.001, p: 5474.889 },
   { h: 32000, T: 228.65, L: 0.0028, p: 868.0187 },
 ];
-export const RHO0 = 1.225, P0 = 101325, T0 = 288.15, A0 = 340.294;
+export const RHO0 = 1.225,
+  P0 = 101325,
+  T0 = 288.15,
+  A0 = 340.294;
 
 export function isa(alt: number, out: Air = { T: 0, p: 0, rho: 0, a: 0, mu: 0 }, dT = 0): Air {
   const h = Math.max(-500, Math.min(45000, (6356766 * alt) / (6356766 + alt)));
@@ -42,10 +53,12 @@ export function casFromQc(qc: number): number {
 /** Indicated Mach / TAS for a calibrated airspeed at altitude, by bisection. */
 export function machFromCas(cas: number, p: number): number {
   const qc = impactPressure(cas / A0, P0);
-  let lo = 0, hi = 4;
+  let lo = 0,
+    hi = 4;
   for (let i = 0; i < 40; i++) {
     const m = 0.5 * (lo + hi);
-    if (impactPressure(m, p) < qc) lo = m; else hi = m;
+    if (impactPressure(m, p) < qc) lo = m;
+    else hi = m;
   }
   return 0.5 * (lo + hi);
 }

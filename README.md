@@ -34,6 +34,7 @@ npm run dev        # development server on port 5173
 npm test           # flight model, world, atmosphere, audio and occlusion tests
 npm run build      # type check and production bundle in dist/
 npm run preview    # serve the production bundle
+npm run format     # Prettier, 120 columns
 ```
 
 The tests in `tools/dev` drive the running application in a headless Chromium, with touch events and the simulator's own controls. Start `npm run dev` first; `<out>` is a folder for pictures.
