@@ -4,7 +4,7 @@
  * Nothing is drawn (`blind`), so it is quick on a machine without a GPU.
  * Usage: node tools/dev/app.mjs <outDir> tools/dev/life.mjs [--gl] [--base url]      (the lost GPU needs --gl)
  */
-export default async ({ page, cdp, shot, tap, wait, log, open, W, H }) => {
+export default async ({ page, cdp, shot, tap, wait, log, open, expect, W, H }) => {
   const gl = process.argv.includes('--gl'),
     bad = [],
     ok = (name, pass, info = '') => {
@@ -234,6 +234,7 @@ export default async ({ page, cdp, shot, tap, wait, log, open, W, H }) => {
     await until('flight');
     await wait(1500);
     const was = await ev(() => raptor.s.sim.ac.pos.slice());
+    expect(/WebGL Device Lost/);
     await Promise.all([
       page.waitForNavigation({ timeout: 30000 }),
       ev(() => {

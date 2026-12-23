@@ -42,11 +42,13 @@ const cx = await b.newContext({
   page = await cx.newPage(),
   cdp = await cx.newCDPSession(page);
 let bad = 0;
+const expected = [];
 page.on('pageerror', (e) => {
   bad++;
   log('PAGEERROR', e.message, (e.stack ?? '').split('\n').slice(1, 4).join(' | '));
 });
 page.on('console', (m) => {
+  if (expected.some((e) => e.test(m.text()))) return log('as expected:', m.text().split('\n')[0]);
   if (m.type() === 'error' || (m.type() === 'warning' && !/swiftshader|GPU stall|powerPreference/i.test(m.text()))) {
     if (m.type() === 'error') bad++;
     log(m.type().toUpperCase(), m.text().slice(0, 500));
@@ -96,6 +98,8 @@ const api = {
     await page.waitForTimeout(40);
     await touch.up(9);
   },
+  /** Messages a script provokes on purpose do not count as errors. */
+  expect: (e) => expected.push(e),
   open: async (q = 'dev') => {
     await page.goto(base + (q ? '?' + q + (a.includes('--gl') ? '&gl' : '') : a.includes('--gl') ? '?gl' : ''));
   },

@@ -698,12 +698,12 @@ export class Clouds {
         .add(w1.mul(vec2(0.2, 0.11)))
         .toVar(),
       f1 = soft(nz, r.mul(vec2(1, 4)), 128, max(L(4), 1)).r.toVar(),
-      q2 = vec2(r.x, r.y.add(f1.sub(0.5).mul(0.02))).toVar();
+      q2 = vec2(r.x, r.y.add(f1.sub(0.5).mul(0.011))).toVar();
     const f2 = texture(nz, q2.mul(vec2(2, 13)).add(0.37)).level(L(13)).g,
       f3 = texture(nz, q2.mul(vec2(3, 32)).add(0.11)).level(L(32)).r,
       f4 = texture(nz, q2.mul(vec2(6, 85)).add(0.63)).level(L(85)).g,
       patch = smoothstep(-0.16, 0.2, w1.x.add(w1.y.mul(0.5)).add(this.cirrus.sub(0.5).mul(0.42)));
-    const o = smoothstep(0.42, 0.98, f1.mul(0.42).add(f2.mul(0.26)).add(f3.mul(0.24)).add(f4.mul(0.14)))
+    const o = smoothstep(0.42, 0.98, f1.mul(0.38).add(f2.mul(0.22)).add(f3.mul(0.25)).add(f4.mul(0.21)))
       .mul(patch)
       .mul(this.cirrus.mul(1.1).add(0.1))
       .mul(smoothstep(0, 0.08, this.cirrus));
