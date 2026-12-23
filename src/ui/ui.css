@@ -159,6 +159,8 @@
 
 /* ---------- sheets: flight selection, settings, about */
 .sheet {
+  /* below a browser bar there is less height: the pictures give way, not the controls */
+  --card: clamp(92px, 100dvh - 246px, 146px);
   background: linear-gradient(180deg, rgb(6 9 14 / 0.82), rgb(6 9 14 / 0.66));
 }
 .sheet > header {
@@ -196,7 +198,7 @@
   left: 0;
   right: 0;
   top: calc(var(--st) + 54px);
-  height: 150px;
+  height: calc(var(--card) + 4px);
   padding: 0 var(--sr) 0 calc(var(--sl) + 8px);
   display: flex;
   gap: 10px;
@@ -213,7 +215,7 @@
 #ui .card {
   position: relative;
   flex: 0 0 212px;
-  height: 146px;
+  height: var(--card);
   border-radius: 10px;
   overflow: hidden;
   scroll-snap-align: start;
@@ -259,7 +261,7 @@
   position: absolute;
   left: calc(var(--sl) + 8px);
   right: calc(var(--sr) + 8px);
-  top: calc(var(--st) + 214px);
+  top: calc(var(--st) + 68px + var(--card));
   bottom: calc(var(--sb) + 4px);
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1.55fr) auto;
@@ -545,6 +547,11 @@
   position: absolute;
   left: calc(var(--sl) + 2px);
   top: calc(var(--st) + 56px);
+  max-height: calc(100% - var(--st) - 56px - var(--sb));
+  overflow-y: auto;
+  touch-action: pan-y;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
   width: 352px;
   padding: 12px;
   border-radius: 16px;
@@ -646,7 +653,8 @@
 .hint {
   position: absolute;
   left: 50%;
-  top: calc(var(--st) + 92px);
+  /* between the heading scale and the head-up display, also when the screen is low */
+  top: calc(var(--st) + clamp(50px, 50px + (100dvh - 342px) * 0.43, 92px));
   transform: translate(-50%, -8px);
   max-width: 44ch;
   padding: 9px 16px;

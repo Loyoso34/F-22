@@ -52,8 +52,11 @@ World
 - River network: 122 courses with 9,947 points. No course ends in nothing, no level rises downstream, no kink between segments (9,825 checked), no open edge around the three lakes (about 50,000 points each).
 
 Application
-- Production bundle served below `/F-22/` and driven with real touch events: loads, starts, flies, pauses, no errors.
-- The showcase flight of the brief is flown in one piece by a scripted pilot that moves only the player's controls (`tools/dev/bench.mjs`): airborne after 536 m, shallows at 390 kt, past the suspension bridge at 68 m, islands, downtown, an 8.4 g pull into a vertical climb through cloud, Mach 1.37 at 10,470 m; no errors.
+- Production bundle served below `/F-22/`: the life-cycle test, the showcase flight and the reduced adapter all pass on the bundle itself, not only on the development server.
+- A fresh clone goes through the steps of the workflow (`npm ci`, tests, build, check) and gives the same bundle.
+- A copy with the data maps as text (`tools/text-host.mjs`) runs in the sandboxed viewer of claude.ai: loads, menu, flight. Tilt and the screen lock are not permitted there.
+- A flight starts only when terrain, mountain shadows, city, roads and trees around the start point are there, after 25 s at the latest; the screen shown meanwhile names what it is waiting for.
+- The showcase flight of the brief is flown in one piece by a scripted pilot that moves only the player's controls (`tools/dev/bench.mjs`): airborne after 536 m, shallows at 390 kt, past the suspension bridge at 68 m, islands, downtown, an 8.6 g pull into a vertical climb through cloud, Mach 1.37 at 10,470 m; no errors.
 - Life cycle and input (`tools/dev/life.mjs`, real touch events): all 29 cockpit controls react to a finger; turning the phone pauses and asks to turn it back; going to the background pauses, releases the stick, silences the sound and saves the flight; the flight comes back after the page was closed by the system and, in WebGL2, after the GPU was lost (9 m from where it was); a reload by the player opens the menu.
 - The device test runs through its eight scenes and shows its report. On the build machine this was done without drawing, so its numbers there mean nothing.
 - Impact, loss screen, replay, scrubbing, restart, saved state and restored flight run in sequence without errors.
