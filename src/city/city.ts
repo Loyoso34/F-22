@@ -1,5 +1,6 @@
 import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
+import { discard } from '../render/gpu';
 import type { LightSprites } from '../render/lights';
 import type { World } from '../world/world';
 import { CELL, MESH_K, SOLID_N } from './chunk';
@@ -46,6 +47,8 @@ export class City {
   ) {
     w.e.scene.add(this.root);
     this.root.name = 'city';
+    w.e.keep(kit.specimen());
+    w.e.keep(sprites.specimen());
     w.e.onOrigin.push(() => {
       for (const n of this.nodes.values()) this.place(n);
     });
@@ -225,11 +228,7 @@ export class City {
   }
   private drop(n: Node) {
     this.nodes.delete(n.key);
-    for (const m of [n.o, n.lamps])
-      if (m) {
-        this.root.remove(m);
-        m.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-      }
+    for (const m of [n.o, n.lamps]) if (m) discard(m);
   }
   /** Nothing built in a cell reaches higher than this. */
   private top(n: Node) {

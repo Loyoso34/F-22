@@ -1,6 +1,7 @@
 /** Streams main roads and bridges around the camera and answers collision queries for them. */
 import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
+import { discard } from '../render/gpu';
 import type { LightSprites } from '../render/lights';
 import { makeWires, wireMaterial } from '../render/wires';
 import { SEC } from '../world/roads';
@@ -86,6 +87,7 @@ export class Highways {
       });
     }
     this.wire = wireMaterial(w.deps);
+    w.e.keep(makeWires(Float32Array.of(0, 0, 0, 1, 0, 0, 0.01, 1), this.wire, 1));
     this.root.name = 'roads';
     w.e.scene.add(this.root);
     w.e.onOrigin.push(() => {
@@ -172,11 +174,7 @@ export class Highways {
       for (const i of this.items)
         for (const p of i.lods)
           if (p.state === 2 && this.tick - p.used > 900) {
-            for (const m of [p.o, p.lamps])
-              if (m) {
-                this.root.remove(m);
-                m.traverse((o) => (o as THREE.Mesh).geometry?.dispose());
-              }
+            for (const m of [p.o, p.lamps]) if (m) discard(m);
             p.o = p.lamps = null;
             p.solids = p.cars = null;
             p.state = 0;

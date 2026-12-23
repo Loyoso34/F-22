@@ -193,6 +193,20 @@ export class StructureKit {
     }
     return o;
   }
+  /** Smallest piece there is, see `RenderEngine.keep`. */
+  specimen(): THREE.Group {
+    const m: MeshData = {
+      pos: new Int16Array(12),
+      nrm: new Int8Array(12),
+      uv: new Uint16Array(6),
+      ids: new Uint8Array(12),
+      idx: new Uint16Array(3),
+      count: 3,
+      tris: 1,
+      y: 0,
+    };
+    return this.make(m, 1, 'specimen', 1);
+  }
   /** Painted lines laid over pavement. */
   makePaint(m: MeshData, scale: number, name: string, radius: number): THREE.Mesh {
     const g = StructureKit.geometry(m),

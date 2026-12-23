@@ -51,16 +51,21 @@ export class RenderEngine {
   height = 0;
   outW = 0;
   outH = 0;
+  private readonly specimens = new THREE.Group();
+  /** Hold on to the shaders of something that streams in and out, with a specimen that is compiled but never shown. */
+  keep(o: THREE.Object3D) {
+    this.specimens.add(o);
+  }
   /** hooks run each frame, in order, before the main pass */
   readonly prePasses: ((r: THREE.WebGPURenderer, dt: number) => void)[] = [];
-  /** scenes of their own that effects draw into some target; listed here so that their pipelines are prepared too */ readonly extras: {
+  /** scenes of their own that effects draw into some target; listed here so that their pipelines are prepared too */
+  readonly extras: {
     scene: THREE.Scene;
     target: THREE.RenderTarget | null;
     camera: THREE.Camera;
   }[] = [];
-  /** hooks run after shadows, right before the main pass */ readonly beforeMain: ((
-    r: THREE.WebGPURenderer,
-  ) => void)[] = [];
+  /** hooks run after shadows, right before the main pass */
+  readonly beforeMain: ((r: THREE.WebGPURenderer) => void)[] = [];
   readonly onOrigin: ((o: V3) => void)[] = [];
   moonLight = 0;
   overcast = 0;
@@ -91,10 +96,14 @@ export class RenderEngine {
     this.scene.matrixWorldAutoUpdate = false;
     this.overlay.matrixWorldAutoUpdate = false;
     this.camera.matrixAutoUpdate = false;
+    this.specimens.name = 'specimens';
+    this.specimens.visible = false;
+    this.scene.add(this.specimens);
   }
   post!: Post;
   readonly mirror = new Mirror(this);
-  /** passes of the current frame */ private readonly sending: Submission;
+  /** passes of the current frame */
+  private readonly sending: Submission;
   private readonly seen = new Views();
   /** Every pass that draws scene objects, as target and camera; materials need a pipeline for each. */
   get views(): { target: THREE.RenderTarget; camera: THREE.Camera }[] {
@@ -106,6 +115,18 @@ export class RenderEngine {
   }
   get maxLayers() {
     return this.info.maxLayers;
+  }
+  /** Part of the last picture that holds light, read back from the GPU: about 1 unless drawing fails without a message. */
+  async lit(): Promise<number> {
+    const t = this.post.coarse,
+      a = (await this.renderer.readRenderTargetPixelsAsync(t, 0, 0, t.width, t.height)) as ArrayLike<number>;
+    let n = 0;
+    for (let i = 0; i < a.length; i += 4) {
+      const [r, g, b] = [a[i], a[i + 1], a[i + 2]].map(THREE.DataUtils.fromHalfFloat);
+      // damaged values come out as not a number or at the limit of the first bloom pass
+      if (r + g + b > 1e-5 && Math.min(r, g, b) < 2900) n++;
+    }
+    return n / (a.length / 4);
   }
 
   static async create(canvas: HTMLCanvasElement, o: EngineOptions): Promise<RenderEngine> {

@@ -42,7 +42,7 @@ import {
   vec4,
 } from '../render/tsl';
 import type { N } from '../render/tsl';
-import { rawMaterial } from '../render/gpu';
+import { discard, rawMaterial, squares } from '../render/gpu';
 import { TOWN_COLOR, townLux } from '../render/atmosphere/towns';
 import { NIT } from '../render/units';
 import { LAYER } from '../render/shadows';
@@ -89,7 +89,6 @@ export class Forest {
   private readonly root = new THREE.Group();
   private readonly nearRoot = new THREE.Group();
   private readonly near: Near[] = [];
-  private readonly quad: THREE.BufferGeometry;
   private tick = 0;
   private dirty = true;
   private readonly last: V3 = [1e9, 0, 0];
@@ -118,14 +117,9 @@ export class Forest {
     leaves: Uint8Array,
   ) {
     this.atlas = new TreeAtlas(leaves);
-    this.quad = new THREE.BufferGeometry();
-    this.quad.setAttribute(
-      'position',
-      new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3),
-    );
-    this.quad.setIndex([0, 1, 2, 0, 2, 3]);
     this.card = this.cardMaterial(false);
     this.cardCast = this.cardMaterial(true);
+    for (const o of this.cards(new Float32Array(4), new Uint8Array(4))) w.e.keep(o);
     this.root.name = 'trees';
     this.nearRoot.name = 'treesNear';
     w.e.scene.add(this.root, this.nearRoot);
@@ -493,8 +487,7 @@ export class Forest {
   private build(c: Cell, t: TreeCell) {
     c.state = 2;
     c.t = t;
-    const n = t.pos.length / 4;
-    if (!n) return;
+    if (!t.pos.length) return;
     let lo = 1e9,
       hi = -1e9;
     for (let k = 1; k < t.pos.length; k += 4) {
@@ -503,28 +496,30 @@ export class Forest {
     }
     c.lo = lo;
     c.hi = hi + 24;
-    const g = new THREE.InstancedBufferGeometry();
-    g.setAttribute('position', this.quad.getAttribute('position'));
-    g.setIndex(this.quad.getIndex());
-    g.setAttribute('tPos', new THREE.InstancedBufferAttribute(t.pos, 4));
-    g.setAttribute('tAux', new THREE.InstancedBufferAttribute(t.aux, 4, true));
-    g.instanceCount = n;
-    g.boundingSphere = new THREE.Sphere(
+    [c.o, c.cast] = this.cards(t.pos, t.aux);
+    c.o.geometry.boundingSphere = new THREE.Sphere(
       new THREE.Vector3(0, (c.lo + c.hi) / 2, 0),
       hyp(S * 0.72, (c.hi - c.lo) / 2) + 12,
     );
-    c.o = new THREE.Mesh(g, this.card);
-    c.o.layers.set(LAYER.MAIN);
-    c.o.layers.enable(LAYER.MIRROR);
-    c.o.renderOrder = 4;
-    c.o.visible = false;
-    c.cast = new THREE.Mesh(g, this.cardCast);
-    c.cast.layers.set(LAYER.SHADOW_MID);
-    c.cast.layers.enable(LAYER.SHADOW_FAR);
-    c.cast.visible = false;
+    c.o.visible = c.cast.visible = false;
     this.root.add(c.o, c.cast);
     this.place(c);
     this.dirty = true;
+  }
+  /** Cards for a group of trees, and what casts their shadows. */
+  private cards(pos: Float32Array, aux: Uint8Array): [THREE.Mesh, THREE.Mesh] {
+    const g = squares();
+    g.setAttribute('tPos', new THREE.InstancedBufferAttribute(pos, 4));
+    g.setAttribute('tAux', new THREE.InstancedBufferAttribute(aux, 4, true));
+    g.instanceCount = pos.length / 4;
+    const o = new THREE.Mesh(g, this.card),
+      cast = new THREE.Mesh(g, this.cardCast);
+    o.layers.set(LAYER.MAIN);
+    o.layers.enable(LAYER.MIRROR);
+    o.renderOrder = 4;
+    cast.layers.set(LAYER.SHADOW_MID);
+    cast.layers.enable(LAYER.SHADOW_FAR);
+    return [o, cast];
   }
   private update(cam: V3) {
     this.tick++;
@@ -648,10 +643,7 @@ export class Forest {
   }
   private drop(c: Cell) {
     this.cells.delete(c.key);
-    if (c.o) {
-      this.root.remove(c.o, c.cast!);
-      c.o.geometry.dispose();
-    }
+    for (const m of [c.o, c.cast]) if (m) discard(m);
   }
   dispose() {
     for (const c of [...this.cells.values()]) this.drop(c);

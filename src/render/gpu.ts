@@ -222,6 +222,31 @@ export class Pass {
     return r.compileAsync(this.mesh, this.mesh.camera);
   }
 }
+const CORNERS = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]),
+  ORDER = new Uint16Array([0, 1, 2, 0, 2, 3]);
+/**
+ * A square for every instance, corners at -1 and 1. Each geometry gets buffers of its own: three.js destroys them together
+ * with the first geometry that goes, and WebGPU throws away a frame that still draws with them.
+ */
+export function squares(): THREE.InstancedBufferGeometry {
+  const g = new THREE.InstancedBufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(CORNERS, 3));
+  g.setIndex(new THREE.BufferAttribute(ORDER, 1));
+  return g;
+}
+/**
+ * Takes something that was streamed in out of the scene and gives back all it occupies. three.js keeps a record for every mesh
+ * it has drawn in every view; it hangs on the material, which goes on living, and is only let go when the mesh itself says so.
+ * The last record of a kind takes the shaders with it, see `RenderEngine.keep`.
+ */
+export function discard(o: THREE.Object3D) {
+  o.removeFromParent();
+  o.traverse((m) => {
+    m.dispatchEvent({ type: 'dispose' } as never);
+    (m as THREE.Mesh).geometry?.dispose();
+  });
+}
+
 /** What three.js should look at again before a draw. */
 const NOTHING = 0,
   SHARED = 1,

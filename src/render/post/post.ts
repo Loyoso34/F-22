@@ -49,23 +49,25 @@ export class Post {
   readonly redout = uniform(0);
   readonly fade = uniform(1);
   readonly saturation = uniform(1.04);
-  /** strength of the lower end of the tone curve by day: the film curve's own 0.0246 turns everything in shade black, cameras and eyes open it up */ lift = 0.05;
+  /** strength of the lower end of the tone curve by day: the film curve's own 0.0246 turns everything in shade black, cameras and eyes open it up */
+  lift = 0.05;
   private readonly toe = uniform(0.0246);
-  /** what the camera travels while the shutter is open, as a part of its height above the ground, in its own axes */ readonly flow =
-    uniform(new THREE.Vector3());
-  /** direction to the ground in the same axes */ readonly down = uniform(new THREE.Vector3(0, -1, 0));
-  /** the camera's own turning in the same time: shift in uv, roll angle; w is the aspect ratio */ readonly pan =
-    uniform(new THREE.Vector4(0, 0, 0, 2));
-  /** any of it at work */ moving = false;
+  /** what the camera travels while the shutter is open, as a part of its height above the ground, in its own axes */
+  readonly flow = uniform(new THREE.Vector3());
+  /** direction to the ground in the same axes */
+  readonly down = uniform(new THREE.Vector3(0, -1, 0));
+  /** the camera's own turning in the same time: shift in uv, roll angle; w is the aspect ratio */
+  readonly pan = uniform(new THREE.Vector4(0, 0, 0, 2));
+  /** any of it at work */
+  moving = false;
   /** position of the sun on screen (uv, 1 when it can be seen), its disc radius in uv, its colour, and tangents of the half field of view */
   readonly sunUv = uniform(new THREE.Vector3(0, 0, 0));
   readonly sunR = uniform(new THREE.Vector2(0.01, 0.01));
   readonly sunCol = uniform(new THREE.Color(0, 0, 0));
   readonly tan = uniform(new THREE.Vector2(1, 0.5));
   readonly glare = uniform(1);
-  /** partial adaptation of the eye to the colour of the light */ readonly balance = uniform(
-    new THREE.Vector3(1, 1, 1),
-  );
+  /** partial adaptation of the eye to the colour of the light */
+  readonly balance = uniform(new THREE.Vector3(1, 1, 1));
   private readonly dark = uniform(0);
   readonly sharpen = uniform(0.35);
   private levels: THREE.RenderTarget[] = [];
@@ -84,7 +86,8 @@ export class Post {
   private meter!: Pass;
   private composite!: Pass;
   private readonly ldrTex: N;
-  /** the finished picture at native resolution, to be drawn first in the scene that goes to the screen */ screen!: THREE.QuadMesh;
+  /** the finished picture at native resolution, to be drawn first in the scene that goes to the screen */
+  screen!: THREE.QuadMesh;
   private ldr: THREE.RenderTarget;
   private readonly texel = uniform(new THREE.Vector2());
   private readonly outTexel = uniform(new THREE.Vector2());
@@ -108,6 +111,10 @@ export class Post {
     this.key.value = 0.235 + (0.1 - 0.235) * k;
     this.toe.value = this.lift + (0.0246 - this.lift) * k;
     (this.limits.value as THREE.Vector2).set(0.3, 5 + (1.7 - 5) * k);
+  }
+  /** The picture at 1/32 of its size, before exposure. */
+  get coarse(): THREE.RenderTarget {
+    return this.levels[4];
   }
   /** Current exposure multiplier, for materials that must hold a constant screen brightness. */
   get exposure(): N {
