@@ -61,19 +61,24 @@ export class Mirror {
   }
   /** The same, extended beyond the outline of things so that waves near it are displaced alike on both sides. */
   distance(suv: N): N { const d = this.depthAt(suv).toVar(), n = texture(this.around.texture, suv).level(0).toVar(); return select(d.greaterThan(0), d, select(n.y.greaterThan(2e-4), exp(n.x.div(max(n.y, 2e-4))), float(0))); }
-  /** The picture itself, softened a little along the smear: single lines of pixels would show up once per sample. */
+  /**
+   * The picture itself, softened along the smear as far as the samples of `reflect` will lie apart for the water seen here: a low coast or
+   * a single line of pixels would otherwise show up once per sample.
+   */
   colour(suv: N): N {
-    const s = this.smear().toVar(), at = vec2(suv.x, suv.y.oneMinus()).toVar(), o = vec2(s.x, s.y.negate()).div(this.size).toVar(), t = (k: number) => texture(this.target.texture, at.add(o.mul(k))).level(0);
-    return t(0).mul(0.3).add(t(1.4).add(t(-1.4)).mul(0.26)).add(t(3.1).add(t(-3.1)).mul(0.09));
+    const F = this.e.frame, s = this.smear().toVar(), at = vec2(suv.x, suv.y.oneMinus()).toVar(), ray = this.e.atm.viewRay(vec2(suv.x.mul(2).sub(1), suv.y.mul(-2).add(1))).toVar();
+    const away = F.camAlt.sub(mirrorY).mul(length(ray)).div(max(ray.y.negate(), 1e-4)), gap = smoothstep(60, 1500, away).mul(0.13 * SPREAD).div(F.pixel.mul(3)).clamp(3, 14), o = vec2(s.x, s.y.negate()).div(this.size).mul(gap.div(4)).toVar();
+    let sum: N = texture(this.target.texture, at).level(0).mul(TENT[0]); for (let k = 1; k < 5; k++) for (const e of [-k, k]) sum = sum.add(texture(this.target.texture, at.add(o.mul(e))).level(0).mul(TENT[k])); return sum;
   }
   /** Replace sky by reflected scenery. `p` surface point, `r` reflected direction, `sig` slope spread of waves too small to see. */
   reflect(p: N, r: N, sig: N, sky: N, suv: N, dist: N): N {
     const F = this.e.frame, out = vec3(sky).toVar(), d0 = this.read!(suv, 1).a.toVar(), level = smoothstep(9, 4.5, abs(p.y.sub(mirrorY))).toVar();        // the picture only suits water at the height of the plane
     If(d0.greaterThan(0).and(this.on.mul(level).greaterThan(0)), () => {
       // how far away the reflected thing is decides how much waves displace it
-      const P = makeCurve(F)(p).toVar(), t = max(d0.mul(1000).sub(dist), 8).toVar(), sum = vec4(0).toVar(), N2 = 4, step = sig.mul(1.9 / N2).toVar();
+      const P = makeCurve(F)(p).toVar(), t = max(d0.mul(1000).sub(dist), 8).toVar(), sum = vec4(0).toVar(), N2 = 4, step = sig.mul(SPREAD).toVar();
+      // a ray that would go down meets the next wave and leaves upwards; piling such rays up at the horizon would make a dark band of any low coast there
       for (let i = -N2; i <= N2; i++) {
-        const q = normalize(vec3(r.x, max(r.y.add(step.mul(i)), 0.0015), r.z)), c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(P.add(vec3(q.x, q.y.negate(), q.z).mul(t)), 1))).toVar(), u = vec2(c.x.div(c.w).mul(0.5).add(0.5), c.y.div(c.w).mul(-0.5).add(0.5)).toVar();
+        const q = normalize(vec3(r.x, max(abs(r.y.add(step.mul(i))), 0.0015), r.z)), c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(P.add(vec3(q.x, q.y.negate(), q.z).mul(t)), 1))).toVar(), u = vec2(c.x.div(c.w).mul(0.5).add(0.5), c.y.div(c.w).mul(-0.5).add(0.5)).toVar();
         const edge = smoothstep(0, 0.03, u.x).mul(smoothstep(1, 0.97, u.x)).mul(smoothstep(1.02, 0.98, u.y)).mul(smoothstep(-0.02, 0.02, u.y)); sum.addAssign(this.read!(saturate(u), 2).mul(edge.mul(GAUSS[Math.abs(i)])));
       }
       sum.mulAssign(this.on.mul(level)); out.assign(out.mul(saturate(sum.a).oneMinus()).add(sum.rgb));
@@ -81,5 +86,9 @@ export class Mirror {
     return out;
   }
 }
+/** Slope between two samples of a reflection, in standard deviations of the slope of the waves. */
+const SPREAD = 1.9 / 4;
+/** Weights of nine samples that fill the gap from one sample of a reflection to the next. */
+const TENT = [5, 4, 3, 2, 1].map((v) => v / 25);
 /** Weights of nine samples spread over almost two standard deviations. */
 const GAUSS = [0, 1, 2, 3, 4].map((k) => Math.exp(-((k * 0.475) ** 2) / 2) / [0, 1, 2, 3, 4].reduce((s, j) => s + Math.exp(-((j * 0.475) ** 2) / 2) * (j ? 2 : 1), 0));

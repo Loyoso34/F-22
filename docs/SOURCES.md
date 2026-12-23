@@ -64,7 +64,7 @@ Results of the automated tests and probes, for comparison with the public statem
 
 - Sky: S. Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique*, 2020.
 - Clouds: ray marching with multiple-scattering octaves after M. Wrenninge and others; layered noise shaping in the style of A. Schneider's published talks.
-- Sea: FFT synthesis after J. Tessendorf; mean reflectance after E. Bruneton and others, 2010.
+- Sea: JONSWAP spectrum with fetch-limited growth; FFT synthesis after J. Tessendorf; mean reflectance after E. Bruneton and others, 2010; share of whitecaps after E. C. Monahan and I. O'Muircheartaigh, 1980.
 - Terrain gullies: cellular erosion noise after an idea by C. John.
 - Tone curve: fitted ACES RRT and ODT by S. Hill.
 - Atmosphere: International Standard Atmosphere 1976. Turbulence: Dryden forms of MIL-F-8785C.
