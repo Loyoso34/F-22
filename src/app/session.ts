@@ -112,6 +112,9 @@ export class Session {
     const { w, e } = this, n = (this.city?.loading ?? 0) + (this.roads?.loading ?? 0) + (this.forest?.loading ?? 0); if (w.tree.loading) return w.tree.progress; return n || w.shade.pending(e.camAbs, e.light.dir.value) ? 0.99 : 1;
   }
 
+  /** What the surroundings still wait for. */
+  get stage(): 'terrain' | 'city' | 'woods' | 'shade' | null { return this.w.tree.loading ? 'terrain' : (this.city?.loading ?? 0) + (this.roads?.loading ?? 0) ? 'city' : this.forest?.loading ? 'woods' : this.ready < 1 ? 'shade' : null; }
+
   /** Advance and draw one frame. */
   frame(dt: number, draw = true) {
     const { sim, e, w, rig, ac, env, data } = this, live = !this.replay.playing, run = this.paused && live ? 0 : dt; this.time += run;

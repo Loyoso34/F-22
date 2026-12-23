@@ -12,7 +12,7 @@ Living document: what works, what is left, decisions, measurements, known issues
 | 11-12 | Cockpit, displays, HUD, touch controls | done |
 | 13-14 | Atmosphere, clouds, weather, effects | done |
 | 15-16 | Sound, cameras, replay | done; sound has been measured, not judged by ear |
-| 17 | Loading screen, menu, settings, 13 flights, two languages | done except for the preview pictures of the flights |
+| 17 | Loading screen, menu, settings, 13 flights, two languages | done |
 | 18 | Optimisation | script time, passes and memory traffic reduced and measured on a desktop CPU; GPU time on the phone unknown |
 | 19 | QA | automated tests and scripted runs pass; phone test open |
 | 20 | Documentation, final production check | in progress |
@@ -47,7 +47,7 @@ Flight
 - One physics step: 0.05 ms in Node on the build machine.
 
 World
-- 134 tests in 19 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
+- 140 tests in 20 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
 - A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
 - River network: 122 courses with 9,947 points. No course ends in nothing, no level rises downstream, no kink between segments (9,825 checked), no open edge around the three lakes (about 50,000 points each).
 
@@ -77,7 +77,6 @@ The seconds in the last three rows only compare versions of the same shader with
 No physical device has been used. Frame rates, heat and memory on the phone are unknown until the device test (Settings, Graphics) is run there.
 
 ## Remaining
-- Preview pictures of the 13 flights (`public/assets/ui/presets`), to be taken last because they show the final look.
 - Phone: device test, 20-minute session, listening test, tilt control, legibility of the displays at arm's length.
 
 ## Known issues

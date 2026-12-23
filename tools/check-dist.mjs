@@ -17,6 +17,6 @@ for (const f of text) {
   if (f.endsWith('.webmanifest')) for (const i of JSON.parse(s).icons ?? []) need(i.src, dirname(f));
   if (f.endsWith('.js')) for (const m of s.matchAll(/["'`](\.\/)?(assets\/[\w./-]+\.(?:webp|png|glb|rdt|bin|json|woff2))["'`]/g)) need(m[2], root);
 }
-const presets = readFileSync(join(root, '../src/app/presets.ts'), 'utf8').matchAll(/\bid: '(\w+)'/g); for (const [, id] of presets) if (!existsSync(join(root, `assets/ui/presets/${id}.webp`))) bad.push(`missing preview picture ${id}`);
+const presets = readFileSync(join(root, '../src/app/presets.ts'), 'utf8').matchAll(/\bid: '(\w+)'/g); for (const [, id] of presets) for (const n of [id, id + '-wide']) if (!existsSync(join(root, `assets/ui/presets/${n}.webp`))) bad.push(`missing preview picture ${n}`);
 if (bad.length) { console.error(bad.join('\n')); process.exit(1); }
 console.log(`dist is complete: ${all.length} files, ${text.length} checked`);

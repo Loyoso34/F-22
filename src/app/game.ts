@@ -66,7 +66,7 @@ export class Game {
     await this.stream(job, 25000); if (job !== this.job) return; this.begin(); const h: Key | null = p.id === 'cold' ? 'h.cold' : p.id === 'takeoff' ? 'h.takeoff' : p.id === 'landing' ? 'h.landing' : 'h.look'; await wait(900); if (job === this.job && (this.state as State) === 'flight') panels.hint(t(h), 9);
   }
   private async stream(job: number, limit: number) {
-    const { w } = this.s, t0 = performance.now(), keep = w.uploadsPerFrame; w.uploadsPerFrame = 24; let calm = 0, best = 0; while (job === this.job && calm < 4 && performance.now() - t0 < limit) { await raf(); if (this.manual) await wait(12); const f = this.s.ready; best = Math.max(best, f); this.panels.travelProgress(best); this.onStream?.(best); calm = f >= 1 ? calm + 1 : 0; } w.uploadsPerFrame = keep; this.panels.travelProgress(1);
+    const { w } = this.s, t0 = performance.now(), keep = w.uploadsPerFrame; w.uploadsPerFrame = 24; let calm = 0, best = 0; while (job === this.job && calm < 4 && performance.now() - t0 < limit) { await raf(); if (this.manual) await wait(12); const f = this.s.ready; best = Math.max(best, f); this.panels.travelProgress(best, this.s.stage); this.onStream?.(best); calm = f >= 1 ? calm + 1 : 0; } w.uploadsPerFrame = keep; this.panels.travelProgress(1, null);
   }
   onStream?: (f: number) => void;
   private begin() { this.state = 'flight'; this.s.paused = false; show(this.panels.travel, false); this.deck.mode('flight'); this.lookT = 9; void this.wake(); }

@@ -1,5 +1,5 @@
 import type { Key } from '../app/i18n';
-import { t } from '../app/i18n';
+import { pct, t } from '../app/i18n';
 import type { Settings, SettingsStore } from '../app/settings';
 import { h } from './dom';
 import { icon } from './icons';
@@ -16,7 +16,7 @@ export class SettingsSheet {
   }
   draw() {
     const s = this.s, v = s.v, R = this.rows; R.replaceChildren(); R.scrollTop = 0; for (const b of this.tabs.children) b.classList.toggle('sel', (b as HTMLElement).dataset.k === this.tab);
-    const num = (k: Num, key: Key, a: number, b: number, st: number, f: (x: number) => string) => { const o = h('output', null, f(v[k])); R.append(h('div', { class: 'row' }, label(key), slider(a, b, st, v[k], (x) => { s.set(k, x); o.textContent = f(x); }).el, o)); }, bool = (k: Bool, key: Key) => R.append(h('div', { class: 'row two' }, label(key), toggle(v[k], (x) => s.set(k, x)))), pct = (x: number) => Math.round(x * 100) + '%';
+    const num = (k: Num, key: Key, a: number, b: number, st: number, f: (x: number) => string) => { const o = h('output', null, f(v[k])); R.append(h('div', { class: 'row' }, label(key), slider(a, b, st, v[k], (x) => { s.set(k, x); o.textContent = f(x); }).el, o)); }, bool = (k: Bool, key: Key) => R.append(h('div', { class: 'row two' }, label(key), toggle(v[k], (x) => s.set(k, x))));
     if (this.tab === 'controls') {
       num('sensitivity', 'sensitivity', 0.4, 1.6, 0.05, pct); num('deadzone', 'deadzone', 0, 0.25, 0.01, pct); num('curve', 'curve', 0, 1, 0.05, pct); R.append(h('div', { class: 'row two' }, label('stickmode'), segments([['float', 's.float'], ['fixed', 's.fixed']], v.stick, (x) => s.set('stick', x)).el)); num('size', 'size', 0.8, 1.3, 0.05, pct); bool('invert', 'invert'); bool('lookReturn', 'lookReturn');
       const g = toggle(v.tilt, async (x) => { const ok = await this.onTilt?.(x); if (x && !ok) { g.classList.remove('sel'); s.set('tilt', false); this.onNotice?.('tiltDenied'); } else s.set('tilt', x); }); R.append(h('div', { class: 'row two' }, label('tilt'), g)); num('tiltGain', 'tiltGain', 0.4, 1.8, 0.05, pct); R.append(h('div', { class: 'row two' }, h('span'), h('button', { class: 'text', 'data-t': 'recentre', onclick: () => this.onRecentre?.() }, t('recentre'))));

@@ -1,5 +1,5 @@
 import { clamp } from '../core/math';
-import { t } from './i18n';
+import { pct, t } from './i18n';
 import type { Key } from './i18n';
 
 const $ = (id: string) => document.getElementById(id)!;
@@ -15,7 +15,7 @@ export class BootScreen {
   text(k: Key = 'st.boot') { $('st').textContent = t(k); }
   /** Report a stage as `f` complete. */
   set(s: Stage, f: number) {
-    this.part[s] = Math.max(this.part[s], clamp(f, 0, 1)); let sum = 0; for (const k of ORDER) sum += STAGES[k] * this.part[k]; this.shown = Math.max(this.shown, sum); $('pc').textContent = Math.floor(this.shown * 100) + '%'; $('pb').style.transform = `scaleX(${this.shown})`; const cur = ORDER.find((k) => this.part[k] < 1); this.text(cur ? (('st.' + cur) as Key) : 'st.ready');
+    this.part[s] = Math.max(this.part[s], clamp(f, 0, 1)); let sum = 0; for (const k of ORDER) sum += STAGES[k] * this.part[k]; this.shown = Math.max(this.shown, sum); $('pc').textContent = pct(Math.floor(this.shown * 100) / 100); $('pb').style.transform = `scaleX(${this.shown})`; const cur = ORDER.find((k) => this.part[k] < 1); this.text(cur ? (('st.' + cur) as Key) : 'st.ready');
   }
   /** Browsers only allow sound after a tap, so the last step belongs to the player. */
   ready(): Promise<void> { $('tp').textContent = t('tapstart'); this.root.classList.add('ready'); return new Promise((r) => (this.root.querySelector('.tap') as HTMLElement).addEventListener('click', () => r(), { once: true })); }

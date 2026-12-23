@@ -3,7 +3,7 @@
 :root { --ink: #eaf1f6; --dim: rgb(234 241 246 / .64); --faint: rgb(234 241 246 / .38); --line: rgb(234 241 246 / .18); --plate: rgb(8 13 19 / .44); --plate2: rgb(8 13 19 / .72); --gold: #ffb873; --go: #7ff0b0; --warn: #ff6a4d;
   --sl: max(env(safe-area-inset-left), 16px); --sr: max(env(safe-area-inset-right), 16px); --st: max(env(safe-area-inset-top), 12px); --sb: max(env(safe-area-inset-bottom), 12px); --ease: cubic-bezier(.2, .7, .2, 1); }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
-#ui { position: fixed; inset: 0; color: var(--ink); font: 400 14px/1.35 Saira, system-ui, sans-serif; overflow: hidden; }
+#ui { position: fixed; inset: 0; color: var(--ink); font: 400 14px/1.35 Saira, system-ui, sans-serif; overflow: hidden; overflow: clip; }
 #ui button { font: inherit; color: inherit; background: none; border: 0; padding: 0; touch-action: manipulation; text-align: left; }
 .ic { width: 24px; height: 24px; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; display: block; }
 .layer { position: absolute; inset: 0; opacity: 0; visibility: hidden; transition: opacity .38s var(--ease), visibility 0s .38s; }
@@ -108,9 +108,10 @@
 .travel { background: #05080c; }
 .travel img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: .55; animation: drift 14s linear both; }
 .travel::after { content: ''; position: absolute; inset: 0; background: linear-gradient(0deg, rgb(5 8 12 / .86), rgb(5 8 12 / .12) 60%); }
-.travel div { position: absolute; z-index: 1; left: calc(var(--sl) + 14px); right: calc(var(--sr) + 14px); bottom: calc(var(--sb) + 26px); }
+.travel > div { position: absolute; z-index: 1; left: calc(var(--sl) + 14px); right: calc(var(--sr) + 14px); bottom: calc(var(--sb) + 26px); }
 .travel h2 { margin: 0 0 4px; font-size: 32px; font-weight: 550; font-stretch: 118%; }
-.travel p { margin: 0 0 20px; color: var(--dim); max-width: 60ch; }
+.travel p { margin: 0 0 22px; color: var(--dim); max-width: 60ch; }
+.travel footer { display: flex; justify-content: space-between; margin: 0 0 8px; font-size: 13px; color: var(--dim); font-variant-numeric: tabular-nums; }
 .line { height: 2px; background: rgb(255 255 255 / .18); }
 .line i { display: block; height: 100%; background: var(--ink); transform-origin: 0 50%; transform: scaleX(0); transition: transform .3s linear; }
 @keyframes drift { from { transform: scale(1.09) translateX(1.4%); } to { transform: scale(1.02) translateX(-.6%); } }

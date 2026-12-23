@@ -135,7 +135,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 - [x] Live menu at the coastal hangar in golden light, settings for graphics, controls and sound, stored preferences
 - [x] English and Turkish throughout
 - [x] 13 flights with time, weather and fuel; pause, resume, restart, return
-- [ ] Preview pictures of the 13 flights
+- [x] Preview pictures of the 13 flights: taken in the simulator, one size for the cards, one for the screen shown while a flight loads
 
 ## 24 Performance
 - [x] Quality governor that never reduces the aircraft, cockpit, physics or nearby ground
