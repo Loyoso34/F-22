@@ -6,25 +6,36 @@ const L = (scale: number, clouds: number, every: number, city: number, trees: nu
 export const LEVELS: Quality[] = [L(0.40, 0.45, 4, 0.70, 0.55), L(0.46, 0.55, 3, 0.80, 0.7), L(0.52, 0.7, 3, 0.9, 0.85), L(0.58, 0.85, 2, 1, 1), L(0.64, 1, 2, 1, 1), L(0.70, 1, 2, 1, 1), L(0.77, 1, 1, 1.1, 1.15)];
 const RANGE = { auto: [0, 6, 3], high: [4, 6, 5], balanced: [1, 5, 3], performance: [0, 2, 1] } as const;
 
+const FAST = 1000 / 60, SLOW = 1000 / 30;
+
 /**
  * Watches real frame times and moves between quality levels. It steps down quickly when frames are missed and
  * back up slowly, only when the GPU has shown clear headroom, so quality does not oscillate.
+ *
+ * Phones in low-power mode show 30 pictures a second however little there is to do. Then, and where even the lowest level
+ * needs two refreshes, 1/30 s becomes the target and the picture gets its quality back.
  */
 export class Governor {
-  level = 3; private lo = 0; private hi = 6; private bad = 0; private good = 0; private hold = 2; private failed = new Array<number>(LEVELS.length).fill(0); private t = 0; onChange?: (q: Quality, level: number) => void;
+  level = 3; private lo = 0; private hi = 6; private start = 3; private bad = 0; private good = 0; private hold = 2; private failed = new Array<number>(LEVELS.length).fill(0); private t = 0; onChange?: (q: Quality, level: number) => void;
   /** smoothed GPU completion time in ms, NaN when the browser cannot tell */
   gpu = NaN;
+  /** time per picture that is aimed at, ms */
+  target = FAST; /** share of recent frames that took two refreshes, and that took one */ private twice = 0; private once = 0;
   get q() { return LEVELS[this.level]; }
-  mode(m: keyof typeof RANGE) { const [a, b, s] = RANGE[m]; this.lo = a; this.hi = b; this.failed.fill(0); this.to(clamp(m === 'auto' ? s : clamp(this.level, a, b), a, b)); }
+  mode(m: keyof typeof RANGE) { const [a, b, s] = RANGE[m]; this.lo = a; this.hi = b; this.start = s; this.failed.fill(0); this.to(clamp(m === 'auto' ? s : clamp(this.level, a, b), a, b)); }
   private to(n: number) { n = clamp(n, this.lo, this.hi); this.bad = this.good = 0; this.hold = 1.5; if (n === this.level) { this.onChange?.(this.q, n); return; } this.level = n; this.onChange?.(this.q, n); }
   gpuSample(ms: number) { this.gpu = Number.isNaN(this.gpu) ? ms : this.gpu + (ms - this.gpu) * 0.08; }
-  /** `ms` is the time between displayed frames. */
-  frame(ms: number) {
-    this.t += ms / 1000; if (this.hold > 0) { this.hold -= ms / 1000; return; } if (ms > 250) return;
-    if (ms > 19.5) { this.bad += ms > 30 ? 2 : 1; this.good = 0; } else { this.bad = Math.max(0, this.bad - 0.12); this.good += ms / 1000; }
+  private aim(ms: number) { this.target = ms; this.twice = this.once = 0; this.failed.fill(0); this.bad = this.good = 0; if (ms === SLOW && this.level < this.start) this.to(this.start); }
+  /** `ms` is the time between displayed frames, `cpu` the part of it spent in scripts. */
+  frame(ms: number, cpu = 0) {
+    this.t += ms / 1000; if (ms > 250) return; const { target } = this, idle = this.gpu < 13 && cpu < 10;          // neither processor needs a second refresh
+    this.twice += ((Math.abs(ms - SLOW) < 2.5 ? 1 : 0) - this.twice) * 0.02; this.once += ((ms < 20 ? 1 : 0) - this.once) * 0.04;
+    if (target === FAST ? this.twice > 0.9 && (idle || this.level === this.lo) : this.once > 0.85) { this.aim(target === FAST ? SLOW : FAST); return; }
+    if (this.hold > 0) { this.hold -= ms / 1000; return; }
+    if (ms > target * 1.17) { if (!idle) this.bad += ms > target * 1.8 ? 2 : 1; this.good = 0; } else { this.bad = Math.max(0, this.bad - 0.12); this.good += ms / 1000; }
     if (this.bad > 9 && this.level > this.lo) { this.failed[this.level] = this.t; this.to(this.level - 1); return; }
     // a level that failed recently is not retried for two minutes: keeps the picture steady and the phone cool
-    const room = Number.isNaN(this.gpu) ? 14 : this.gpu < 10.5 ? 5 : 1e9; if (this.good > room && this.level < this.hi && (this.failed[this.level + 1] === 0 || this.t - this.failed[this.level + 1] > 120)) this.to(this.level + 1);
+    const room = Number.isNaN(this.gpu) ? 14 : this.gpu < target * 0.63 ? 5 : 1e9; if (this.good > room && this.level < this.hi && (this.failed[this.level + 1] === 0 || this.t - this.failed[this.level + 1] > 120)) this.to(this.level + 1);
   }
 }
 

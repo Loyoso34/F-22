@@ -94,7 +94,7 @@ export class Game {
     if (!this.last) { this.last = now; return; } const ms = now - this.last; this.last = now; if (ms <= 0) return;
     // display intervals are whole refresh periods; removing timer noise keeps motion even, while the drift keeps true time
     let dt = ms / 1000; const n = Math.round(dt * 120) / 120; this.drift += dt; if (Math.abs(dt - n) < 0.0035 && n > 0) dt = n; this.drift -= dt; if (Math.abs(this.drift) > 0.02) { dt += this.drift; this.drift = 0; } dt = clamp(dt, 0.001, 0.1); const t0 = performance.now(); this.step(dt, !this.blind && !this.hold); if (this.onDrawn && !this.hold && ++this.drawn > 2) { this.onDrawn(); this.onDrawn = null; } const cpu = performance.now() - t0;
-    if (ms < 250) this.stats.add(ms, cpu); if (!this.hold && (this.state === 'flight' || this.state === 'menu' || this.state === 'replay')) this.governor.frame(ms); this.measureGpu(); this.overlay.update(dt);
+    if (ms < 250) this.stats.add(ms, cpu); if (!this.hold && (this.state === 'flight' || this.state === 'menu' || this.state === 'replay')) this.governor.frame(ms, cpu); this.measureGpu(); this.overlay.update(dt);
   }
   /** Resolves once a few complete frames have been drawn and the GPU has finished them. */
   async firstFrames() { this.hold = false; this.resize(); if (this.blind) return; await new Promise<void>((r) => { this.drawn = 0; this.onDrawn = r; }); await (this.s.e.renderer.backend as unknown as { device?: GPUDevice }).device?.queue.onSubmittedWorkDone(); }

@@ -101,7 +101,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 - [x] Cape Halcyon air base: two runways, taxiways, holding positions, PAPI, approach and taxi lights, hangars, shelters, aprons, tower, windsocks, vehicles, fence, patrol road
 - [x] Solana International: two runways, terminals, jet bridges, stands, remote stands, tower, garages, maintenance hangars
 - [x] Mirage Flats: dry lake runway
-- [x] All six runways usable in both directions for take-off and landing
+- [x] All five runways usable in both directions for take-off and landing
 
 ## 17 Weather
 - [x] Ray-marched clouds with inner light, shadows on the ground, flight through them

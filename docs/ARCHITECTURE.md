@@ -50,7 +50,8 @@ The snapshot (`src/sim/snapshot.ts`) is a flat list of numbers. Everything outsi
 - Buildings, trees and roads are generated per cell in workers at several levels of detail. Traffic and boats follow the same road and sea-lane geometry.
 - **Rules shared by processor and shader.** Streets, lots, houses and parked cars are not stored but follow from a block map (`public/assets/world/blocks.rdt`) and a few rules. The ground shader paints them (`src/city/ground.ts`), the generators build them (`src/city/chunk.ts`, `parking.ts`), so a painted car turns into a modelled one where it stands. Both sides use the same integer hash, because floating-point hashes differ between processors. Change such a rule in both places; `tests/parking.test.ts` compares them.
 - **Keeping things apart.** A lot whose building would reach over a main road is given up (`Out.onRoad` in `src/city/chunk.ts`), trees know the footprints of the buildings on their block, and woods leave the roadsides free. `tests/placement.test.ts` checks all of it.
-- **Airfields** are built in three versions, near, middle and far; the middle and far ones drop every part too small to see from there (`coarse` in `src/city/mesh.ts`). The terrain below pavement is drawn 0.25 m lower so that the two never compete for a pixel; physics keeps the exact height.
+- **Airfields** are built in three versions, near, middle and far; the middle and far ones drop every part too small to see from there (`coarse` in `src/city/mesh.ts`), and parked airliners change to a shape of about 80 triangles. The terrain below pavement is drawn 0.25 m lower so that the two never compete for a pixel; physics keeps the exact height.
+- **Heights in meshes.** Vertex positions are 16-bit numbers in steps of 1/64 m, which reach 512 m. Cells on higher ground store heights relative to `MeshBuf.base`; whoever places such a mesh has to add it again.
 - **Signs** take their lettering from one distance-field map with 64 names (`tools/city/signs.py`).
 - **Culling**: view frustum, earth curvature and terrain occlusion. For the last one a worker sweeps 160 sight lines around the camera; what lies behind the skyline is not drawn (`src/world/horizon.ts`).
 - **Floating origin**: the scene origin snaps to 1024 m near the camera; shaders get positions modulo 4096 m, so detail stays sharp anywhere on the map.
@@ -60,9 +61,15 @@ The snapshot (`src/sim/snapshot.ts`) is a flat list of numbers. Everything outsi
 
 Physical units with pre-exposure: sun, sky, moon, lamps and displays share one scale from noon to starlight. Every material ends with the same two calls: light with shadows from cascades, terrain, clouds and buildings, then aerial perspective including the clouds in front.
 
+- **Shadows.** One map for the aircraft and three cascades (55, 330 and 2400 m). A lookup steps off the surface by the size of a shadow pixel and the slant of the light, which avoids both self-shadow stripes and detached shadows. Roads that lie on the ground cast none.
+- **Clouds** are described by the distance to their surface in metres. The same function runs in the shader and on the processor (`cpu` in `src/weather/clouds.ts`), where it drives turbulence, humidity and the light on the aircraft. At the start of a flight the field is shifted so that the view shows as much cloud as the weather promises.
+- **Closed decks.** The cloud shadow map knows the clouds near the camera only. Under an overcast sky a low sun would still shine in from the side, so `under` in `src/render/atmosphere/sky.ts` takes direct light away below the deck, from haze, clouds and ground alike, and the light that filters through replaces it.
+
 ## Adaptation
 
 `src/perf/governor.ts` watches frame time and moves through seven levels: internal resolution, cloud ray steps, how often the wide shadow maps and the water mirror are redrawn, and view distances of buildings, traffic, boats and trees. Aircraft geometry, cockpit, physics and nearby ground are never reduced.
+
+Where the browser shows 30 pictures a second however little there is to do (low-power mode), or where even the lowest level needs two refreshes, 1/30 s becomes the target and the levels are chosen for that. `tests/governor.test.ts` runs the governor against a simple model of a phone.
 
 ## Life cycle
 

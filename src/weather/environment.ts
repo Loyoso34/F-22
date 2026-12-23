@@ -22,7 +22,7 @@ export const WEATHER: Record<WeatherId, Weather> = {
   fair: { cover: 0.27, base: 1150, top: 2700, density: 1, cirrus: 0.30, mie: 7, fog: 0, fogH: 0.12, wind: 5.5, from: 105, turb: 0.20, gust: 0.12, rain: 0, wet: 0, swell: 1.2, dT: 8, humid: 0.72 },
   broken: { cover: 0.55, base: 1000, top: 3600, density: 1.15, cirrus: 0.45, mie: 8, fog: 0.002, fogH: 0.4, wind: 8, from: 130, turb: 0.38, gust: 0.28, rain: 0, wet: 0, swell: 1.8, dT: 5, humid: 0.82 },
   overcast: { cover: 0.86, base: 850, top: 2500, density: 1.3, cirrus: 0.6, mie: 11, fog: 0.012, fogH: 0.5, wind: 7, from: 160, turb: 0.30, gust: 0.2, rain: 0, wet: 0.15, swell: 1.7, dT: 0, humid: 0.90 },
-  rain: { cover: 0.92, base: 520, top: 4200, density: 1.7, cirrus: 0.7, mie: 14, fog: 0.07, fogH: 0.7, wind: 11, from: 175, turb: 0.62, gust: 0.55, rain: 1, wet: 1, swell: 2.6, dT: -3, humid: 0.98 },
+  rain: { cover: 0.92, base: 520, top: 4200, density: 1.7, cirrus: 0.7, mie: 14, fog: 0.20, fogH: 0.8, wind: 11, from: 175, turb: 0.62, gust: 0.55, rain: 1, wet: 1, swell: 2.6, dT: -3, humid: 0.98 },
   haze: { cover: 0.06, base: 1500, top: 2300, density: 0.8, cirrus: 0.25, mie: 26, fog: 0.05, fogH: 0.35, wind: 2, from: 240, turb: 0.06, gust: 0, rain: 0, wet: 0, swell: 0.6, dT: 11, humid: 0.86 },
 };
 const now0 = (e: Environment) => e.now.wet;
@@ -64,7 +64,7 @@ export class Environment {
     if (!this.holdWet && now0(this) < this.soaked) this.soaked = Math.max(now0(this), this.soaked - dt / 500); this.wait -= dt; this.apply(false);
   }
   private apply(force: boolean) {
-    const { e, w, now } = this; sunDirection(this.hours, e.sun); e.sun.normalize(); sunDirection(this.hours + 13.4, e.moon, 12 * DEG); e.moon.normalize(); e.moonLight = 0.85; const q = this.sky, above = smooth(q.base + (q.top - q.base) * 0.25, q.top, e.camAbs[1]); e.overcast = this.overcast * (1 - above); e.deck.cover = q.cover; e.deck.above = above; e.deck.cirrus = q.cirrus * smooth(12800, 12000, e.camAbs[1]); if (!this.holdWet) this.soaked = Math.max(now.wet, this.soaked); e.frame.wet.value = sat(Math.max(now.wet, this.soaked));
+    const { e, w, now } = this; sunDirection(this.hours, e.sun); e.sun.normalize(); sunDirection(this.hours + 13.4, e.moon, 12 * DEG); e.moon.normalize(); e.moonLight = 0.85; const q = this.sky, above = smooth(q.base + (q.top - q.base) * 0.25, q.top, e.camAbs[1]); e.overcast = this.overcast * (1 - above); e.deck.cover = q.cover; e.deck.above = above; e.deck.cirrus = q.cirrus * smooth(12800, 12000, e.camAbs[1]); e.deck.closed = smooth(0.5, 0.9, q.cover); (e.atm.deck.value as { set(a: number, b: number, c: number, d: number): void }).set(q.base / 1000, (q.base + (q.top - q.base) * 0.45) / 1000, e.deck.closed * (q.density - 0.3) * 1.7, 0); if (!this.holdWet) this.soaked = Math.max(now.wet, this.soaked); e.frame.wet.value = sat(Math.max(now.wet, this.soaked));
     this.wind.settings = { speed: now.wind, from: now.from, turbulence: now.turb, gust: now.gust };
     if (this.wait > 0 && !force) return; this.wait = 1.0;
     // the scattering tables and the wave spectrum are rebuilt only when conditions have really changed

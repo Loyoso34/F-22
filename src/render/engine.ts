@@ -44,7 +44,7 @@ export class RenderEngine {
   /** scenes of their own that effects draw into some target; listed here so that their pipelines are prepared too */ readonly extras: { scene: THREE.Scene; target: THREE.RenderTarget | null; camera: THREE.Camera }[] = [];
   /** hooks run after shadows, right before the main pass */ readonly beforeMain: ((r: THREE.WebGPURenderer) => void)[] = [];
   readonly onOrigin: ((o: V3) => void)[] = [];
-  moonLight = 0; overcast = 0; readonly deck: CloudDeck = { cover: 0, above: 0, cirrus: 0 }; groundAlbedo: RGB = [0.07, 0.09, 0.10];
+  moonLight = 0; overcast = 0; readonly deck: CloudDeck = { cover: 0, above: 0, cirrus: 0, closed: 0 }; groundAlbedo: RGB = [0.07, 0.09, 0.10];
   shadowTarget: THREE.Vector3 | null = null; worldShadows = true;
   private frameNo = 0; private resized = 0; private lastAmb = new THREE.Vector4(9, 9, 9, 9); private lastTown = 0;
   private readonly sunE = new THREE.Color(); private readonly moonE = new THREE.Color();
@@ -127,7 +127,7 @@ export class RenderEngine {
     const c = this.camera, d = _f.copy(this.sun).transformDirection(c.matrixWorldInverse), ty = Math.tan((c.fov * Math.PI) / 360) / c.zoom, tx = ty * c.aspect, p = this.post, z = -d.z, x = d.x / Math.max(z, 1e-3) / tx, y = d.y / Math.max(z, 1e-3) / ty, T = this.light.sunAtCam, sun = this.light.dir.value.dot(this.sun) > 0.99;
     p.tan.value.set(tx, ty); p.sunR.value.set(0.00475 / tx / 2, 0.00475 / ty / 2); p.sunUv.value.set(x * 0.5 + 0.5, 0.5 - y * 0.5, sun && z > 0.05 ? smooth(1.06, 0.97, Math.max(Math.abs(x), Math.abs(y))) : 0); p.sunCol.value.setRGB(this.sunE.r * T[0], this.sunE.g * T[1], this.sunE.b * T[2]);
     // eyes and cameras adapt to a low, orange sun, but only partly: evening light should still look like evening light
-    const L = T[0] * 0.2126 + T[1] * 0.7152 + T[2] * 0.0722 + 0.02, k = (0.26 + 0.5 * smooth(0.35, 0.8, L)) * (sun ? 1 : 0) * smooth(0.0, 0.10, L), g = (x: number) => Math.min(1.5, ((x + 0.02) / L) ** -k); p.balance.value.set(g(T[0]), g(T[1]), g(T[2]));
+    const L = T[0] * 0.2126 + T[1] * 0.7152 + T[2] * 0.0722 + 0.02, k = (0.26 + 0.5 * smooth(0.35, 0.8, L)) * (sun ? 1 : 0) * smooth(0.0, 0.10, L) * (1 - this.deck.closed * (1 - this.deck.above)), g = (x: number) => Math.min(1.5, ((x + 0.02) / L) ** -k); p.balance.value.set(g(T[0]), g(T[1]), g(T[2]));
   }
   /** Skip temporal exposure adaptation for a few frames, after a cut or teleport. */
   cut() { this.exposureInstant = 6; this.lastAmb.set(9, 9, 9, 9); }

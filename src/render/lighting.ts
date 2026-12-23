@@ -23,8 +23,9 @@ export class FrameUniforms {
 
 const ENV_W = 256, ENV_H = 128;
 /** Clouds as a light source: share of the sky they cover, 0..1 how far the camera has climbed above them, and the veil of cirrus. */
-export interface CloudDeck { cover: number; above: number; cirrus: number; }
-const NO_DECK: CloudDeck = { cover: 0, above: 0, cirrus: 0 };
+/** `closed` 0..1: how far the deck shuts out direct light from places below it, however far away the sun would have to slip through. */
+export interface CloudDeck { cover: number; above: number; cirrus: number; closed: number; }
+const NO_DECK: CloudDeck = { cover: 0, above: 0, cirrus: 0, closed: 0 };
 
 /** What a rough matt surface sends back towards the light beyond the cosine law (Oren-Nayar, slope spread 0.35 rad). `lv` is the cosine between light and view. */
 export const retro = (lv: N, nl: N, nv: N): N => max(lv.sub(nl.mul(nv)), 0).mul(nl).div(max(max(nl, nv), 1e-3)).mul(0.26);
@@ -139,7 +140,7 @@ export class Lighting {
     // light falling on the ground, for bounce
     m.sunColor(Math.max(0, hKm * 0.2), sun.y, T);
     const S = [sunE.r, sunE.g, sunE.b], Tc: RGB = [0, 0, 0], sy = Math.max(0, sun.y), cu = deck.cover * (1 - deck.above) * (1 - overcast); m.sunColor(2, sun.y, Tc);
-    const up = [0, 0, 0], L: number[][] = [], flank = 0.3 * Math.sqrt(1 - sy * sy) + 0.7 * sy;
+    const up = [0, 0, 0], L: number[][] = [], open = 1 - deck.closed * (1 - deck.above), flank = (0.3 * Math.sqrt(1 - sy * sy) + 0.7 * sy) * open;
     for (const d of this.dirs) {
       const l = [0, 0, 0];
       if (d.y > -0.02) {
@@ -147,7 +148,7 @@ export class Lighting {
         m.sky(hKm, y, d.dot(sun), sun.y, 14, o); l[0] = o[0] * sunE.r; l[1] = o[1] * sunE.g; l[2] = o[2] * sunE.b;
         if (moonE.g > 0) { m.sky(hKm, y, d.dot(moon), moon.y, 8, o); l[0] += o[0] * moonE.r; l[1] += o[1] * moonE.g; l[2] += o[2] * moonE.b; }
         l[0] += floor * 0.35; l[1] += floor * 0.5; l[2] += floor;
-        if (overcast > 0) { const g = (l[0] + l[1] + l[2]) / 3 * (1 - 0.25 * overcast); for (let k = 0; k < 3; k++) l[k] += (g * 1.15 - l[k]) * overcast * 0.8; }
+        if (overcast > 0) { const g = (l[0] + l[1] + l[2]) / 3 * (1 - 0.25 * overcast); for (let k = 0; k < 3; k++) l[k] += (g * 1.15 - l[k]) * overcast * (0.8 + 0.28 * deck.closed); }
         // three wavelengths stand in for the spectrum, which makes scattered light too blue by about this much
         const grey = l[0] * 0.2126 + l[1] * 0.7152 + l[2] * 0.0722; for (let k = 0; k < 3; k++) { l[k] += (grey - l[k]) * 0.2; up[k] += l[k] * Math.max(0, d.y) * w; }
       }
@@ -155,11 +156,11 @@ export class Lighting {
     }
     if (cu > 0 || deck.cirrus > 0) {
       const clear = [...up]; up.fill(0); this.dirs.forEach((d, i) => {
-        if (d.y <= -0.02) return; const l = L[i], y = Math.max(0, d.y), toSun = d.dot(sun), hide = 1 - (1 - cu) ** (1 + (0.5 * (1 - y)) / (y + 0.2)), veil = deck.cirrus * 0.1 * (0.6 + 1.2 * Math.max(0, toSun) ** 4);
+        if (d.y <= -0.02) return; const l = L[i], y = Math.max(0, d.y), toSun = d.dot(sun), hide = 1 - (1 - cu) ** (1 + (0.5 * (1 - y)) / (y + 0.2)), veil = deck.cirrus * open * 0.1 * (0.6 + 1.2 * Math.max(0, toSun) ** 4);
         for (let k = 0; k < 3; k++) { l[k] += (Tc[k] * S[k] * veil) / Math.PI; l[k] += ((0.5 / Math.PI) * (1 - 0.25 * toSun) * (Tc[k] * S[k] * flank + clear[k]) - l[k]) * hide; up[k] += l[k] * y * w; }
       });
     }
-    const sunK = sy * (1 - 0.85 * overcast) * (1 - 0.6 * cu), below = deck.above * deck.cover * 0.9;
+    const sunK = sy * (1 - 0.85 * overcast) * (1 - 0.6 * cu) * (0.1 + 0.9 * open), below = deck.above * deck.cover * 0.9;
     const gr = [0, 1, 2].map((k) => { const g = (groundAlbedo[k] / Math.PI) * (up[k] + T[k] * S[k] * sunK) + town * TOWN_COLOR[k]; return g + ((0.6 / Math.PI) * (up[k] + Tc[k] * S[k] * sy) - g) * below; });
     this.ground.value.setRGB(gr[0], gr[1], gr[2]);
     this.dirs.forEach((d, i) => {

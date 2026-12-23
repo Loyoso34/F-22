@@ -21,6 +21,8 @@ export class Atmosphere {
   readonly moonE = uniform(new THREE.Color(0, 0, 0)); /** luminance of the lunar disc */ readonly moonL = uniform(0);
   readonly camH = uniform(0.1);
   private readonly mie = uniform(1); private readonly fog = uniform(0); private readonly fogH = uniform(0.1);
+  /** closed cloud deck: height of its base and of its general roof in km, optical depth between them for light from straight above */
+  readonly deck = uniform(new THREE.Vector4(1, 2, 0, 0));
   readonly apRange = uniform(120);            // km covered by the froxels
   readonly camRight = uniform(new THREE.Vector3()); readonly camUp = uniform(new THREE.Vector3()); private readonly camFwd = uniform(new THREE.Vector3());
   readonly nightSky = uniform(0);
@@ -67,6 +69,11 @@ export class Atmosphere {
     const v = saturate(mu.sub(this.horizonMu(h)).add(0.0046).div(0.0092));
     return this.transmittance(h, mu).mul(v.mul(v).mul(v.mul(-2).add(3)));
   });
+  /**
+   * Share of direct light left below a closed deck of cloud. Its shadow map follows single clouds near the camera; this stands for
+   * the rest of the deck, which a low sun would have to pass far away on its way in underneath.
+   */
+  readonly under = fn(([h, mu]) => exp(saturate(this.deck.y.sub(h).div(max(this.deck.y.sub(this.deck.x), 0.05))).mul(this.deck.z).negate().div(max(mu, 0.045))));
   private multi(h: N, mu: N) {
     const k = (MS_N - 1) / MS_N, o = 0.5 / MS_N;
     return texture(this.mTex, vec2(saturate(mu.mul(0.5).add(0.5)).mul(k).add(o), saturate(h.div(RT - RG)).mul(k).add(o))).level(0).rgb;
@@ -91,10 +98,11 @@ export class Atmosphere {
       const ray = exp(h.div(-H_RAY)), mie = exp(h.div(-H_MIE)).mul(this.mie), fog = this.fog.mul(exp(h.div(this.fogH).negate())), oz = max(float(1).sub(abs(h.sub(25)).div(15)), 0);
       const sR = vec3(...RAY).mul(ray).toVar(), sM = mie.mul(MIE_S).add(fog).toVar();
       const ext = sR.add(mie.mul(MIE_S + MIE_A)).add(fog).add(vec3(...OZ).mul(oz)).toVar();
-      const S = vec3(0).toVar();
+      const S = vec3(0).toVar(), shut = this.under(h, float(1)).oneMinus().toVar();
       for (const p of ph) {
         const mu = r0.mul(p.l.dir.y).add(t.mul(p.c)).div(rr).toVar();
-        S.addAssign(p.l.E.mul(this.lightT(h, mu).mul(sR.mul(p.r).add(sM.mul(p.m))).add(this.multi(h, mu).mul(sR.add(sM)))));
+        const ms = this.multi(h, mu).toVar(); ms.assign(mix(ms, vec3(dot(ms, vec3(0.2126, 0.7152, 0.0722))), shut).mul(shut.mul(-0.45).add(1)));
+        S.addAssign(p.l.E.mul(this.lightT(h, mu).mul(this.under(h, mu)).mul(sR.mul(p.r).add(sM.mul(p.m))).add(ms.mul(sR.add(sM)))));
       }
       const st = exp(ext.mul(dt).negate()).toVar();
       L.addAssign(T.mul(S).mul(st.oneMinus()).div(max(ext, 1e-7)));

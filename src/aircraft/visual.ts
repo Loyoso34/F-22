@@ -276,11 +276,12 @@ export class AircraftVisual {
       const c = mix(mix(cCan, cHud, isHud), cR, rim).toVar(), t = mix(mix(tCan, tHud, isHud), vec3(0), rim).toVar();
       If(this.drops.x.greaterThan(0.02).and(isHud.add(rim).add(front).lessThan(0.5)), () => {
         const D = this.drops, aft = this.rot.mul(vec3(0, 0, 1)), lat = normalize(cross(n, aft)), arc = atan(v.raw.x, v.raw.y.sub(0.72)).mul(0.6).toVar(), look = s.V.negate();
-        for (const [cw, cl, sp, sd] of [[0.017, 0.020, 1, 0], [0.034, 0.040, 0.7, 0.37]]) {
-          // each cell of the canopy holds at most one bead with its own size, place and lifetime; a bead shows the scene upside down
+        for (const [cw, cl, sp, sd] of [[0.017, 0.020, 1, 0], [0.034, 0.040, 0.75, 0.37]]) {
+          // each cell of the canopy holds at most one bead with its own size, place and lifetime; a bead shows the scene upside down.
+          // The airflow draws it out into a thin rivulet, which bends light only sideways
           const p = vec2(arc.div(cw), v.raw.z.sub(D.y.mul(sp)).div(mix(float(cl), float(cl * 5), D.z))).add(sd * 31).toVar(), id = floor(p), f = fract(p).sub(0.5), h = texture(noise, id.add(0.5).div(256)).level(0).a.toVar(), h2 = fract(h.mul(91.7)), h3 = fract(h.mul(57.3)), ph = fract(h2.mul(7).add(D.w.mul(mix(float(0.10), float(0.42), h3))));
-          const r = mix(float(0.12), float(0.40), h3.mul(h3)).mul(D.z.mul(-0.42).add(1)).mul(smoothstep(0, 0.10, ph)).mul(smoothstep(1, 0.75, ph)).mul(step(D.x.mul(0.62).oneMinus(), h)), q2 = f.sub(vec2(h2, h3).sub(0.5).mul(0.30)).div(max(r, 0.001)).toVar(), m = smoothstep(1, 0.72, length(q2)).toVar();
-          const dir = normalize(look.mul(0.55).sub(lat.mul(q2.x).add(aft.mul(q2.y.mul(mix(float(1), float(0.35), D.z)))).mul(1.15))), bead = light.env(dir, float(0.02)).mul(q2.dot(q2).mul(0.45).oneMinus().max(0.2)); const o = m.mul(D.z.mul(-0.27).add(0.82)); c.assign(mix(c, bead, o)); t.mulAssign(o.oneMinus());
+          const r = mix(float(0.12), float(0.40), h3.mul(h3)).mul(smoothstep(0, 0.10, ph)).mul(smoothstep(1, 0.75, ph)).mul(step(D.x.mul(0.62).oneMinus(), h)), q2 = f.sub(vec2(h2, h3).sub(0.5).mul(0.30)).div(max(r, 0.001).mul(vec2(D.z.mul(-0.80).add(1), D.z.mul(0.35).add(1)))).toVar(), m = smoothstep(1, mix(float(0.72), float(0.25), D.z), length(q2)).toVar();
+          const dir = normalize(look.mul(0.55).sub(lat.mul(q2.x).add(aft.mul(q2.y.mul(D.z.oneMinus()))).mul(1.15))), bead = light.env(dir, D.z.mul(0.16).add(0.02)).mul(mix(q2.dot(q2), q2.x.mul(q2.x), D.z).mul(0.45).oneMinus().max(0.2)); const o = m.mul(D.z.mul(-0.40).add(0.82)); c.assign(mix(c, bead, o)); t.mulAssign(o.oneMinus());
         }
       });
       // the picture behind keeps its weights (see `toned`), so the light added here has to carry about the same: sky from inside, cockpit from outside
