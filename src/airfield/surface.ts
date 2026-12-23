@@ -130,7 +130,7 @@ export class AirfieldSurface {
       out.addAssign(alb.mul(light.local(P, N0))); const flood = texture(glowMap, vU).r, lit = alb.div(Math.PI).mul(glow.mul(160 * Math.PI).add(vec3(1, 0.90, 0.74).mul(flood.mul(flood).mul(64)))); out.addAssign(lit.mul(F.pre.mul(NIT)).mul(this.lights));
       return vec4(atm.aerial(out, dist, screenUV).mul(cov), cov);
     })();
-    return rawMaterial('airfield', vertex, fragment, { alphaToCoverage: true });
+    return rawMaterial('airfield', vertex, fragment, { alphaToCoverage: true, still: true });
   }
 }
 export const AIRFIELD_BY_ID = Object.fromEntries(AIRFIELDS.map((a) => [a.id, a]));

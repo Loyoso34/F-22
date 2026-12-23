@@ -21,6 +21,7 @@ import { Displays } from '../hud/mfd';
 import { setFont } from '../hud/vector';
 import { RenderEngine } from '../render/engine';
 import type { EngineOptions } from '../render/engine';
+import { draw } from '../render/gpu';
 import { LightSprites } from '../render/lights';
 import { Simulator } from '../sim/simulator';
 import type { SimEvent } from '../sim/aircraft';
@@ -83,8 +84,8 @@ export class Session {
       const was = r.getRenderTarget(), depth = r.depth; r.setRenderTarget(target); r.depth = target ? target.depthBuffer : depth; const job = r.compileAsync(scene, camera); r.depth = depth; r.setRenderTarget(was);
       for (const [o, vis, cull] of keep) { o.visible = vis; o.frustumCulled = cull; } for (const [k, vis] of hidden) k.visible = vis; await job;
     };
-    // clearing creates the attachments, whose formats the pipelines are built for
-    for (const { target: t } of [...e.views, ...e.extras]) if (t) { r.setRenderTarget(t); r.clear(true, t.depthBuffer, false); } r.setRenderTarget(null);
+    // drawing nothing creates the attachments, whose formats the pipelines are built for
+    const none = new THREE.Scene(); for (const { target, camera } of [...e.views, ...e.extras]) if (target) draw(r, target, none, camera); r.setRenderTarget(null);
     for (const k of all) { await compile(e.scene, [k], main.target, main.camera); progress(++n / total); }
     for (const v of rest) { await compile(e.scene, all, v.target, v.camera); progress((n += (all.length * 0.5) / rest.length) / total); }
     for (const x of e.extras) { await compile(x.scene, [...x.scene.children], x.target, x.camera); progress(++n / total); }

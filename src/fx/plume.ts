@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, Loop, abs, attribute, cameraProjectionMatrix, cameraViewMatrix, exp, float, floor, fract, instanceIndex, int, length, max, min, mix, normalize, pow, saturate, screenCoordinate, dot, smoothstep, texture, uniform, uniformArray, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { clamp, lerp, sat, smooth } from '../core/math';
-import { rawMaterial } from '../render/gpu';
+import { draw, rawMaterial } from '../render/gpu';
 import type { RenderEngine } from '../render/engine';
 import { LC, LIGHT_STRIDE, LightList } from '../render/lights';
 import type { LightSprites } from '../render/lights';
@@ -19,12 +19,12 @@ export class Plumes {
   readonly root = new THREE.Group(); readonly haze = new THREE.Scene(); private readonly hazeMesh: THREE.Mesh; private readonly mesh: THREE.Mesh; private readonly halo: THREE.Mesh; private readonly haloBuf: THREE.InstancedInterleavedBuffer;
   /** per engine: origin and length | axis and half height | up and shock cell length | lateral and fire | camera in local axes and heat */
   private readonly d = Array.from({ length: 10 }, () => new THREE.Vector4()); private readonly u = uniformArray(this.d, 'vec4'); private readonly cam = uniform(new THREE.Vector3());
-  private readonly flick = uniform(new THREE.Vector4(1, 1, 0, 0)); private t = 0; private hot = 0;
+  private readonly flick = uniform(new THREE.Vector4(1, 1, 0, 0)); private t = 0; private hot = 0; private shown = false;
   constructor(private readonly e: RenderEngine, private readonly ac: AircraftVisual, sprites: LightSprites) {
     const box = new THREE.BoxGeometry(2, 2, 1).translate(0, 0, 0.5), g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', box.getAttribute('position')); g.setIndex(box.getIndex()); g.instanceCount = 2;
     this.mesh = new THREE.Mesh(g, this.fire()); this.mesh.name = 'plume'; this.mesh.renderOrder = 44; this.hazeMesh = new THREE.Mesh(g, this.shimmer()); this.hazeMesh.name = 'shimmer'; this.haze.matrixWorldAutoUpdate = false; this.haze.add(this.hazeMesh); e.extras.push({ scene: this.haze, target: e.distortion, camera: e.camera });
     for (const m of [this.mesh, this.hazeMesh]) { m.frustumCulled = false; m.layers.set(LAYER.MAIN); m.matrixAutoUpdate = false; } const L = new LightList(); L.add(0, 0, 0, LC.sodium, 0); L.add(0, 0, 0, LC.sodium, 0);
-    this.halo = sprites.make(L.done(), 60); this.haloBuf = (this.halo.geometry.getAttribute('l0') as unknown as THREE.InterleavedBufferAttribute).data as THREE.InstancedInterleavedBuffer; this.haloBuf.setUsage(THREE.DynamicDrawUsage); this.halo.frustumCulled = false;
+    this.halo = sprites.make(L.done(), 60, true); this.haloBuf = (this.halo.geometry.getAttribute('l0') as unknown as THREE.InterleavedBufferAttribute).data as THREE.InstancedInterleavedBuffer; this.halo.frustumCulled = false;
     this.root.add(this.mesh, this.halo); this.root.name = 'exhaust'; e.scene.add(this.root); this.mesh.visible = this.halo.visible = false;
   }
   private row(k: number): N { return this.u.element(instanceIndex.mul(5).add(k)); }
@@ -90,7 +90,7 @@ export class Plumes {
     const c = glow * f * 22000 * NIT * Math.min(pre, 20); (e.light.glowE.value as THREE.Color).setRGB(c, c * 0.46, c * 0.13); (ac.spill.value as THREE.Color).setRGB(c, c * 0.46, c * 0.13);
   }
   /** Draw the refraction offsets that the final image uses. Runs before the main pass. */
-  distort(r: THREE.WebGPURenderer) { const D = this.e.distortion; this.hazeMesh.visible = this.hot > 0.02; r.setRenderTarget(D); r.setClearColor(0x000000, 0); r.clear(true, false, false); if (this.hazeMesh.visible) r.render(this.haze, this.e.camera); }
+  distort(r: THREE.WebGPURenderer) { const on = this.hot > 0.02; if (on || this.shown) { this.hazeMesh.visible = on; r.setClearColor(0x000000, 0); draw(r, this.e.distortion, this.haze, this.e.camera); } this.shown = on; }
   /** The jet's shimmer is subtle next to its glare. */ get heat() { return this.hot; }
 }
 const _r = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _o = new THREE.Vector3();

@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, atan, attribute, cameraProjectionMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, length, max, min, mix, modelViewMatrix, modelWorldMatrix, normalize, normalGeometry, positionGeometry, pow, reflect, saturate, screenUV, select, sin, smoothstep, step, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, If, abs, atan, attribute, cameraProjectionMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, length, max, min, mix, modelViewMatrix, modelWorldMatrix, normalize, objectUniform, normalGeometry, positionGeometry, pow, reflect, saturate, screenUV, select, sin, smoothstep, step, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { AssetLoader } from '../core/assets';
 import { readGlb } from '../core/assets';
@@ -67,7 +67,7 @@ export class AircraftVisual {
     this.glowData = Array.from({ length: n }, () => new THREE.Vector4(0, 0, 0, 0)); this.glow = uniformArray(this.glowData, 'vec4');
     const vtx = this.vertex();
     const ext = rawMaterial('aircraft', vtx.clip, this.exterior(vtx)), ck = rawMaterial('cockpit', vtx.clip, this.interior(vtx));
-    this.glassMaterial = rawMaterial('canopy', vtx.clip, this.canopyGlass(vtx), { transparent: true, blending: THREE.CustomBlending, side: THREE.DoubleSide, depthWrite: false });
+    this.glassMaterial = rawMaterial('canopy', vtx.clip, this.canopyGlass(vtx), { transparent: true, blending: THREE.CustomBlending, side: THREE.DoubleSide, depthWrite: false, twoPass: true });
     const gm = this.glassMaterial; gm.blendSrc = THREE.OneFactor; gm.blendDst = THREE.SrcAlphaFactor; gm.blendEquation = THREE.AddEquation; gm.blendSrcAlpha = THREE.ZeroFactor; gm.blendDstAlpha = THREE.OneFactor;
     const shadow = rawMaterial('aircraft-shadow', vtx.clip, vec4(0), { side: THREE.DoubleSide });
     shadow.colorWrite = false;
@@ -94,9 +94,9 @@ export class AircraftVisual {
   /** Material for further aircraft standing in the world: the same paint and markings, one fixed pose, placed by the object's matrix. */
   standing(pose: Float32Array, deps: SurfaceDeps) {
     const rows = uniformArray(Array.from({ length: pose.length / 4 }, (_, i) => new THREE.Vector4(...pose.subarray(i * 4, i * 4 + 4))), 'vec4'), F = this.ctx.frame, curve = makeCurve(F), place = (l: N) => modelWorldMatrix.mul(vec4(l, 1)).xyz;
-    const st: Stand = { turn: (v) => modelWorldMatrix.mul(vec4(v, 0)).xyz, rel: (l) => place(l).sub(F.camPos), alt: (rel) => F.camAlt.add(rel.y), deps, indoor: uniform(0).onObjectUpdate(({ object }: { object: THREE.Object3D }) => object.userData.indoor ?? 0) };
-    const vtx = this.vertex(rows, vec2(1)), clip = Fn(() => toClip(curve(place(vtx.local))))(), shadow = rawMaterial('standing-shadow', clip, vec4(0), { side: THREE.DoubleSide }); shadow.colorWrite = false;
-    return { skin: rawMaterial('standing', clip, this.exterior(vtx, st)), glass: rawMaterial('standing-glass', clip, this.goldGlass(vtx, st)), shadow };
+    const st: Stand = { turn: (v) => modelWorldMatrix.mul(vec4(v, 0)).xyz, rel: (l) => place(l).sub(F.camPos), alt: (rel) => F.camAlt.add(rel.y), deps, indoor: objectUniform(0).onObjectUpdate(({ object }: { object: THREE.Object3D }) => object.userData.indoor ?? 0) };
+    const vtx = this.vertex(rows, vec2(1)), clip = Fn(() => toClip(curve(place(vtx.local))))(), shadow = rawMaterial('standing-shadow', clip, vec4(0), { side: THREE.DoubleSide, still: true }); shadow.colorWrite = false;
+    return { skin: rawMaterial('standing', clip, this.exterior(vtx, st), { still: true }), glass: rawMaterial('standing-glass', clip, this.goldGlass(vtx, st), { still: true }), shadow };
   }
   private vertex(rows: N = this.rows, gear: N = this.gearOpen) {
     const ids = attribute('ids', 'uvec4'), pid = int(ids.x), at = pid.mul(3);

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, Loop, clamp, dot, exp, float, floor, fract, int, length, log, max, min, mix, pow, saturate, screenCoordinate, select, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4, mat3, fn } from '../tsl';
+import { Fn, If, Loop, clamp, dot, exp, float, floor, fract, int, length, log, max, min, mix, positionGeometry, pow, saturate, screenCoordinate, select, smoothstep, step, texture, uniform, uv, vec2, vec3, vec4, mat3, fn } from '../tsl';
 import type { N } from '../tsl';
-import { Pass, makeTarget } from '../gpu';
+import { Pass, makeTarget, rawMaterial } from '../gpu';
 
 const LUMA = vec3(0.2126, 0.7152, 0.0722);
 
@@ -19,14 +19,14 @@ export class Post {
   readonly sunUv = uniform(new THREE.Vector3(0, 0, 0)); readonly sunR = uniform(new THREE.Vector2(0.01, 0.01)); readonly sunCol = uniform(new THREE.Color(0, 0, 0)); readonly tan = uniform(new THREE.Vector2(1, 0.5)); readonly glare = uniform(1);
   /** partial adaptation of the eye to the colour of the light */ readonly balance = uniform(new THREE.Vector3(1, 1, 1)); private readonly dark = uniform(0);
   readonly sharpen = uniform(0.35);
-  readonly passes: Pass[] = [];
   private levels: THREE.RenderTarget[] = []; private ups: THREE.RenderTarget[] = [];
   private downPass: Pass[] = []; private upPass: Pass[] = [];
   private readonly exp = [makeTarget(1, 1, { filter: THREE.NearestFilter, name: 'expA' }), makeTarget(1, 1, { filter: THREE.NearestFilter, name: 'expB' })];
   private flip = 0;
   private readonly expPrev = texture(this.exp[0].texture); private readonly expCur = texture(this.exp[1].texture);
   private readonly src: N; private readonly distort: N;
-  private meter!: Pass; private composite!: Pass; private upscale!: Pass; private readonly ldrTex: N;
+  private meter!: Pass; private composite!: Pass; private readonly ldrTex: N;
+  /** the finished picture at native resolution, to be drawn first in the scene that goes to the screen */ screen!: THREE.QuadMesh;
   private ldr: THREE.RenderTarget; private readonly texel = uniform(new THREE.Vector2()); private readonly outTexel = uniform(new THREE.Vector2());
   private w = 0; private h = 0;
 
@@ -125,7 +125,7 @@ export class Post {
     })(), 'composite');
 
     // --- reconstruction to native resolution: Catmull-Rom with clamped overshoot and light sharpening
-    this.upscale = new Pass(Fn(() => {
+    this.screen = new THREE.QuadMesh(rawMaterial('upscale', vec4(positionGeometry.xy, 0, 1), Fn(() => {
       const T = this.texel, pos = uv().div(T), c = floor(pos.sub(0.5)).add(0.5), f = pos.sub(c).toVar();
       const w0 = f.mul(f.mul(f.mul(-0.5).add(1)).sub(0.5)), w1 = f.mul(f).mul(f.mul(1.5).sub(2.5)).add(1), w2 = f.mul(f.mul(f.mul(-1.5).add(2)).add(0.5)), w3 = f.mul(f).mul(f.mul(0.5).sub(0.5));
       const w12 = w1.add(w2), t0 = c.sub(1).mul(T), t3 = c.add(2).mul(T), t12 = c.add(w2.div(w12)).mul(T), s = (x: N, y: N) => this.ldrTex.sample(vec2(x, y)).level(0).rgb;
@@ -136,8 +136,7 @@ export class Post {
       const lo = min(mid, min(min(a, b), min(d, e))), hi = max(mid, max(max(a, b), max(d, e)));
       const sh = sum.add(sum.sub(a.add(b).add(d).add(e).mul(0.25)).mul(this.sharpen));
       return vec4(clamp(sh, lo.sub(0.015), hi.add(0.015)), 1);
-    })(), 'upscale');
-    this.passes.push(...this.downPass, ...this.upPass, this.meter, this.composite, this.upscale);
+    })(), { depthTest: false, depthWrite: false })); this.screen.name = 'upscale'; this.screen.renderOrder = -1000; this.screen.frustumCulled = false;
   }
   private px: N[] = [];
 
@@ -155,7 +154,6 @@ export class Post {
     const cur = this.exp[1 - this.flip], prev = this.exp[this.flip];
     this.expPrev.value = prev.texture; this.meter.render(r, cur); this.expCur.value = cur.texture; this.flip = 1 - this.flip;
     this.composite.render(r, this.ldr);
-    this.upscale.render(r, null);
   }
   dispose() { for (const t of [...this.levels, ...this.ups, ...this.exp, this.ldr]) t.dispose(); }
 }

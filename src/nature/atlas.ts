@@ -2,7 +2,7 @@
 import * as THREE from 'three/webgpu';
 import { Discard, Fn, If, attribute, cos, float, floor, max, mix, mod, normalize, sin, sqrt, step, texture, uv, varyingProperty, vec2, vec3, vec4, instanceIndex } from '../render/tsl';
 import type { N } from '../render/tsl';
-import { Pass, dataTexture, makeTarget, rawMaterial } from '../render/gpu';
+import { Pass, dataTexture, draw, makeTarget, rawMaterial } from '../render/gpu';
 import { LEAF_N } from './leaves';
 import { SIZE, SPECIES, makeSpecies } from './species';
 import type { TreeGeo } from './species';
@@ -40,7 +40,7 @@ export class TreeAtlas {
     };
     for (const mode of [0, 1]) {
       const T = big[mode]; for (let s = 0; s < SPECIES; s++) { const g = new THREE.InstancedBufferGeometry(); for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, this.geo[0][s].getAttribute(k)); g.setIndex(this.geo[0][s].getIndex()); g.instanceCount = 16; const m = material(mode, s), o = new THREE.Mesh(g, m); o.frustumCulled = false; scene.add(o); made.push(m); }
-      r.setRenderTarget(T); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(scene, cam); scene.clear();
+      r.setClearColor(0x000000, 0); draw(r, T, scene, cam); scene.clear();
       // averaging down; empty texels take the colour of their surroundings so filtered edges do not darken
       const p = new Pass(Fn(() => { const q = uv(), t = (l: number) => texture(T.texture, q).level(l), a = t(1).toVar(), b = t(3), c = t(5), f = a.a.toVar(); let v: N = a.rgb.div(max(a.a, 0.01)); v = mix(b.rgb.div(max(b.a, 0.01)), v, step(0.02, a.a)); v = mix(c.rgb.div(max(c.a, 0.01)), v, step(0.02, max(a.a, b.a))); return vec4(v, mode ? 1 : f); })(), 'treeDown' + mode);
       p.render(r, mode ? this.shape : this.color); made.push(p.material);

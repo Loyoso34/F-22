@@ -58,11 +58,11 @@ export class StructureKit {
       const n1 = texture(noise, W.mul(1 / 53)).r, pud = puddle(W, n1, texture(noise, W.mul(1 / 17)).g, texture(noise, W.mul(1 / 6.3)).r, F.wet, float(0)), cov = bandAA(vS.x, vS.y.negate(), vS.y, fwidth(vS.x)).mul(dash).mul(wear).mul(pud.mul(-0.88).add(1)), N0 = vec3(0, 1, 0), alb = this.palette.element(id.y.toInt()).mul(F.wet.mul(-0.4).add(1));
       const out = alb.mul(light.lightAt(P.y).mul(groundLight(this.d, P, N0)).mul(max(light.dir.y, 0)).div(Math.PI).add(light.skyDiffuse(N0))); return vec4(atm.aerial(out, dist, screenUV), cov);
     })();
-    return rawMaterial('paint', vertex, fragment, { transparent: true, side: THREE.DoubleSide });
+    return rawMaterial('paint', vertex, fragment, { transparent: true, side: THREE.DoubleSide, still: true });
   }
   private buildShadow() {
     const curve = makeCurve(this.d.light.frame); const v = Fn(() => toClip(curve(modelWorldMatrix.mul(vec4(attribute('position', 'vec4').xyz, 1)).xyz)))();
-    return rawMaterial('structureShadow', v, vec4(1), { side: THREE.DoubleSide });
+    return rawMaterial('structureShadow', v, vec4(1), { side: THREE.DoubleSide, still: true });
   }
   /** Structure material for things that move: `pose` places a local position, `paint` colours palette index 63. */
   mover(name: string, pose: (p: N, n: N) => { p: N; n: N; keep: N; pull: N }, paint: () => N) { return this.build(name, { pose, paint }); }
@@ -188,6 +188,6 @@ export class StructureKit {
       base.addAssign(alb.mul(light.local(P, n)).mul(glass.oneMinus())); base.addAssign(emit.mul(night).add(indoor).mul(F.pre.mul(NIT)));
       return toned(atm.aerial(base, dist, screenUV));
     })();
-    return rawMaterial(name, vertex, fragment);
+    return rawMaterial(name, vertex, fragment, { still: !mv });
   }
 }

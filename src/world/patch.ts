@@ -25,7 +25,7 @@ function gridGeometry(skirt: boolean): THREE.InstancedBufferGeometry {
 export class PatchMesh {
   readonly geometry: THREE.InstancedBufferGeometry; private readonly buf: THREE.InstancedInterleavedBuffer;
   constructor(readonly list: PatchList, skirt: boolean) {
-    const g = (this.geometry = gridGeometry(skirt)); const b = (this.buf = new THREE.InstancedInterleavedBuffer(list.data, STRIDE, 1)); b.setUsage(THREE.DynamicDrawUsage);
+    const g = (this.geometry = gridGeometry(skirt)); const b = (this.buf = new THREE.InstancedInterleavedBuffer(list.data, STRIDE, 1));
     for (let i = 0; i < 4; i++) g.setAttribute('i' + i, new THREE.InterleavedBufferAttribute(b, 4, i * 4));
     g.instanceCount = 0;
   }

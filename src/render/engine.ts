@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { createRenderer, makeTarget } from './gpu';
+import { Submission, createRenderer, draw, makeTarget, recheckTextures } from './gpu';
 import type { GpuInfo } from './gpu';
 import { Atmosphere } from './atmosphere/sky';
 import { FrameUniforms, Lighting } from './lighting';
@@ -8,6 +8,7 @@ import { Shadows } from './shadows';
 import { Mirror } from './mirror';
 import { Post } from './post/post';
 import { depthMode } from './space';
+import { Views } from './graph';
 import { townLuxAt } from './atmosphere/towns';
 import { NIT } from './units';
 import { makeNoiseTexture } from './noise';
@@ -26,7 +27,7 @@ const PRE_MAX = 170;
 /** Owns the renderer, frame-wide resources and the order of GPU work. */
 export class RenderEngine {
   readonly scene = new THREE.Scene();
-  /** drawn at native resolution after tone mapping: HUD and vector overlays */
+  /** drawn at native resolution: the finished picture and, on top of it, HUD and vector overlays */
   readonly overlay = new THREE.Scene();
   readonly camera = new THREE.PerspectiveCamera(60, 2, 0.05, 900000);
   readonly frame = new FrameUniforms();
@@ -45,14 +46,14 @@ export class RenderEngine {
   readonly onOrigin: ((o: V3) => void)[] = [];
   moonLight = 0; overcast = 0; readonly deck: CloudDeck = { cover: 0, above: 0, cirrus: 0 }; groundAlbedo: RGB = [0.07, 0.09, 0.10];
   shadowTarget: THREE.Vector3 | null = null; worldShadows = true;
-  private frameNo = 0; private lastAmb = new THREE.Vector4(9, 9, 9, 9); private lastTown = 0;
+  private frameNo = 0; private resized = 0; private lastAmb = new THREE.Vector4(9, 9, 9, 9); private lastTown = 0;
   private readonly sunE = new THREE.Color(); private readonly moonE = new THREE.Color();
   private exposureInstant = 3;
 
   private constructor(readonly renderer: THREE.WebGPURenderer, readonly info: GpuInfo, readonly atm: Atmosphere, readonly light: Lighting, readonly shadows: Shadows, readonly opt: EngineOptions, frame: FrameUniforms) {
-    this.frame = frame; this.scene.matrixWorldAutoUpdate = false; this.overlay.matrixWorldAutoUpdate = false; this.camera.matrixAutoUpdate = false;
+    this.sending = new Submission(renderer); renderer.drawingPipeline = this.seen; this.frame = frame; this.scene.matrixWorldAutoUpdate = false; this.overlay.matrixWorldAutoUpdate = false; this.camera.matrixAutoUpdate = false;
   }
-  post!: Post; readonly mirror = new Mirror(this);
+  post!: Post; readonly mirror = new Mirror(this); /** passes of the current frame */ private readonly sending: Submission; private readonly seen = new Views();
   /** Every pass that draws scene objects, as target and camera; materials need a pipeline for each. */
   get views(): { target: THREE.RenderTarget; camera: THREE.Camera }[] { return [{ target: this.main, camera: this.camera }, { target: this.mirror.target, camera: this.mirror.cam }, ...[this.shadows.air, ...this.shadows.cascades].map((m) => ({ target: m.rt, camera: m.cam }))]; }
   get maxLayers() { return this.info.maxLayers; }
@@ -63,10 +64,10 @@ export class RenderEngine {
     const frame = new FrameUniforms(), atm = new Atmosphere({ mie: 7, fog: 0, fogH: 0.12 }), light = new Lighting(atm, frame);
     const e = new RenderEngine(renderer, info, atm, light, new Shadows(info.reversed, { air: o.shadowAir, world: o.shadowWorld }), o, frame);
     e.depth = new THREE.DepthTexture(4, 4, THREE.FloatType);
-    e.main = makeTarget(4, 4, { samples: o.samples, depth: e.depth, name: 'main' });
+    e.main = makeTarget(4, 4, { samples: o.samples, depth: e.depth, name: 'main' }); e.main.storeMultisampledColorBuffer = e.main.storeMultisampledDepthBuffer = false;          // only the resolved picture leaves the tile memory
     e.distortion = makeTarget(2, 2, { name: 'distort' });
     e.scene.add(atm.background(info.reversed));
-    e.post = new Post(e.main.texture, e.distortion.texture);
+    e.post = new Post(e.main.texture, e.distortion.texture); e.overlay.add(e.post.screen);
     return e;
   }
 
@@ -74,7 +75,7 @@ export class RenderEngine {
     this.outW = Math.max(2, Math.round(cssW * dpr)); this.outH = Math.max(2, Math.round(cssH * dpr)); this.scale = scale;
     const w = Math.max(16, Math.round((this.outW * scale) / 8) * 8), h = Math.max(16, Math.round((this.outH * scale) / 8) * 8);
     this.renderer.setPixelRatio(1); this.renderer.setSize(this.outW, this.outH, false);
-    if (w !== this.width || h !== this.height) { this.width = w; this.height = h; this.main.setSize(w, h); this.distortion.setSize(w >> 2, h >> 2); }
+    if (w !== this.width || h !== this.height) { this.width = w; this.height = h; this.main.setSize(w, h); this.distortion.setSize(w >> 2, h >> 2); this.resized = 3; }
     this.post.resize(w, h, this.outW, this.outH);
     this.camera.aspect = cssW / cssH; this.camera.updateProjectionMatrix();
   }
@@ -131,25 +132,27 @@ export class RenderEngine {
   /** Skip temporal exposure adaptation for a few frames, after a cut or teleport. */
   cut() { this.exposureInstant = 6; this.lastAmb.set(9, 9, 9, 9); }
 
-  render(dt: number, time: number) {
+  /** Send off the passes recorded so far, before one of them is drawn again with other values. */
+  readonly send = () => this.sending.send();
+
+  render(dt: number, time: number) { this.sending.hold(); try { this.passes(dt, time); } finally { this.seen.release(); this.sending.release(); } }
+  private passes(dt: number, time: number) {
     const r = this.renderer; this.frameNo++;
-    r.info.reset();
+    r.info.reset(); if (this.resized > 0) { this.resized--; recheckTextures(); }
     this.frame.time.value = time;
-    this.lighting();
+    this.lighting(); this.seen.gather(this.scene);
     this.atm.update(r, this.camera, this.camAbs[1]);
     const cut = this.exposureInstant > 0;
     if (cut || this.frameNo % 3 === 0) this.light.renderEnv(r);
     this.mirror.render(r);
     for (const p of this.prePasses) p(r, dt);
-    this.scene.updateMatrixWorld();
     const e = this.camera.matrixWorld.elements;
-    this.shadows.update(r, this.scene, { light: this.light.dir.value, cam: this.camera.position, fwd: _f.set(-e[8], -e[9], -e[10]), aircraft: this.shadowTarget, world: this.worldShadows, force: cut });
+    this.shadows.update(r, this.scene, { light: this.light.dir.value, cam: this.camera.position, fwd: _f.set(-e[8], -e[9], -e[10]), aircraft: this.shadowTarget, world: this.worldShadows, force: cut, send: this.send });
     for (const f of this.beforeMain) f(r);
-    r.setRenderTarget(this.main); r.clear(true, true, false);
-    r.render(this.scene, this.camera);
+    draw(r, this.main, this.scene, this.camera);
     this.sunOnScreen(); this.post.render(r, dt, cut);
     if (cut) this.exposureInstant--;
-    if (this.overlay.children.length) { r.setRenderTarget(null); this.overlay.updateMatrixWorld(); r.render(this.overlay, this.camera); }
+    this.seen.gather(this.overlay); draw(r, null, this.overlay, this.camera);
   }
 }
 const _f = new THREE.Vector3();

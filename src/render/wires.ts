@@ -16,7 +16,7 @@ export function wireMaterial(d: SurfaceDeps): THREE.NodeMaterial {
     const V = F.camPos.sub(vP).toVar(), dist = length(V).toVar(); V.divAssign(dist); const s = vS.w, n = normalize(vS.xyz.mul(s).add(V.mul(sqrt(max(float(1).sub(s.mul(s)), 0.02))))), alb = vec3(0.42, 0.42, 0.41).mul(vK.y);
     const out = alb.mul(light.lightAt(vP.y).mul(light.occlusion(vP)).mul(saturate(dot(n, light.dir))).div(Math.PI).add(light.skyDiffuse(n))); return vec4(atm.aerial(out, dist, screenUV), saturate(vK.x));
   })();
-  return rawMaterial('wire', vertex, fragment, { transparent: true, side: THREE.DoubleSide, depthWrite: false });
+  return rawMaterial('wire', vertex, fragment, { transparent: true, side: THREE.DoubleSide, depthWrite: false, still: true });
 }
 /** `w`: segments of two end points, radius and brightness; 10 + brightness makes a translucent veil such as chain link. */
 export function makeWires(w: Float32Array, m: THREE.NodeMaterial, radius: number): THREE.Mesh {

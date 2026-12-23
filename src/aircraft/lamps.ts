@@ -13,7 +13,7 @@ export class AircraftLamps {
   readonly mesh: THREE.Mesh; private readonly d = new Float32Array(LIGHT_STRIDE * 7); private readonly buf: THREE.InstancedInterleavedBuffer; private readonly v = new THREE.Vector3(); private t = 0;
   /** film light on the parked aircraft: position in its axes and intensity in candela */ flood: { at: readonly [number, number, number]; cd: number } | null = null;
   constructor(private readonly e: RenderEngine, private readonly ac: AircraftVisual, sprites: LightSprites) {
-    this.mesh = sprites.make(this.d, 60); this.buf = (this.mesh.geometry.getAttribute('l0') as THREE.InterleavedBufferAttribute).data as THREE.InstancedInterleavedBuffer; this.buf.setUsage(THREE.DynamicDrawUsage); this.mesh.frustumCulled = false; this.mesh.name = 'aircraft lamps'; e.scene.add(this.mesh);
+    this.mesh = sprites.make(this.d, 60, true); this.buf = (this.mesh.geometry.getAttribute('l0') as THREE.InterleavedBufferAttribute).data as THREE.InstancedInterleavedBuffer; this.mesh.frustumCulled = false; this.mesh.name = 'aircraft lamps'; e.scene.add(this.mesh);
   }
   update(v: Snapshot, pos: THREE.Vector3, q: THREE.Quaternion, dt: number) {
     this.t += dt; const { ac, e, d } = this, L = ac.man.lights, pre = e.frame.pre.value as number, night = e.frame.night.value as number, ess = v[CH.ess] > 0.5, nav = ess && v[CH.nav] > 0.5 ? 1 : 0, land = v[CH.main] > 0.5 && v[CH.land] > 0.5 && v[CH.legN] > 0.95 ? 1 : 0;

@@ -52,6 +52,24 @@ export function toHalf(a: Float32Array): Uint16Array {
   return o;
 }
 
+/** Clear a target and draw a scene into it, as one pass. */
+export function draw(r: THREE.WebGPURenderer, target: THREE.RenderTarget | null, scene: THREE.Object3D, camera: THREE.Camera) { r.setRenderTarget(target); r.autoClear = true; r.render(scene, camera); r.autoClear = false; }
+
+/**
+ * three.js hands every pass to the GPU on its own. Between `hold` and `release` the passes are collected and travel together. Buffers are
+ * written at once, though, so whoever draws again with a material that is already waiting, but with other values, calls `send` first.
+ */
+export class Submission {
+  private readonly waiting: GPUCommandBuffer[] = []; private on = false; private submit: ((l: GPUCommandBuffer[]) => void) | null = null;
+  constructor(r: THREE.WebGPURenderer) {
+    const q = (r as N).backend.device?.queue as GPUQueue | undefined; if (!q) return;
+    const submit = (this.submit = q.submit.bind(q)); q.submit = (l) => { if (this.on) for (const b of l) this.waiting.push(b); else submit([...l]); };
+  }
+  hold() { this.on = true; }
+  send() { if (this.waiting.length) { this.submit!(this.waiting); this.waiting.length = 0; } }
+  release() { this.send(); this.on = false; }
+}
+
 /** A full-screen fragment pass. */
 export class Pass {
   readonly mesh: THREE.QuadMesh;
@@ -62,18 +80,43 @@ export class Pass {
     m.blending = o.blending ?? THREE.NoBlending; m.transparent = o.transparent ?? false;
     this.material = m; this.mesh = new THREE.QuadMesh(m); this.mesh.name = name;
   }
-  render(r: THREE.WebGPURenderer, target: THREE.RenderTarget | null) {
-    r.setRenderTarget(target);
-    this.mesh.render(r);
+  /** `keep`: the pass covers only a part of the target and the rest has to stay. */
+  render(r: THREE.WebGPURenderer, target: THREE.RenderTarget | null, keep = false) {
+    r.setRenderTarget(target); r.autoClear = !keep;          // clearing is free on a phone, loading what gets overwritten anyway is not
+    this.mesh.render(r); r.autoClear = false;
   }
   compile(r: THREE.WebGPURenderer, target: THREE.RenderTarget | null) {
     r.setRenderTarget(target);
     return r.compileAsync(this.mesh, this.mesh.camera);
   }
 }
-/** Unlit node material whose fragment output is entirely ours. */
-export function rawMaterial(name: string, vertex: N | null, fragment: N, o: { side?: THREE.Side; transparent?: boolean; blending?: THREE.Blending; depthWrite?: boolean; depthTest?: boolean; polygonOffset?: [number, number]; alphaToCoverage?: boolean; depthFunc?: THREE.DepthModes } = {}) {
-  const m = new THREE.NodeMaterial();
+/** What three.js should look at again before a draw. */
+const NOTHING = 0, SHARED = 1, ALL = 2;
+interface Drawn { still?: { m: Float64Array; stamp: number }; object: THREE.Object3D; getNodeBuilderState(): { bindings: { bindings: { isSampledTexture?: boolean; textureNode?: { value: THREE.Texture } }[] }[] } }
+let epoch = 1;
+/** Makes every object check its textures again. Needed after render targets have changed size. */
+export const recheckTextures = () => { epoch++; };
+/**
+ * three.js compares and uploads all inputs of a custom material for every draw. A city frame has hundreds of draws that differ in nothing but
+ * their matrix, so for materials marked `still` this only happens when the matrix or a texture has changed. Parameters shared by the pass are
+ * uploaded once per pass by the first object that uses them.
+ */
+class StillObserver {
+  private pass = -1; private stamp = 0; private epoch = 0; private tex: { node: { value: THREE.Texture }; t: THREE.Texture; v: number }[] | null = null;
+  needsRefresh(o: Drawn, frame: { renderId: number }): number {
+    let kind = NOTHING;
+    if (frame.renderId !== this.pass) {
+      this.pass = frame.renderId; kind = SHARED; if (this.epoch !== epoch) { this.epoch = epoch; this.stamp++; }
+      this.tex ??= o.getNodeBuilderState().bindings.flatMap((g) => g.bindings).filter((b) => b.isSampledTexture && b.textureNode).map((b) => ({ node: b.textureNode!, t: b.textureNode!.value, v: -1 }));
+      for (const x of this.tex) { const t = x.node.value; if (t !== x.t || t.version !== x.v) { x.t = t; x.v = t.version; this.stamp++; } }
+    }
+    const e = o.object.matrixWorld.elements, s = (o.still ??= { m: new Float64Array(16).fill(NaN), stamp: -1 }); let same = s.stamp === this.stamp; for (let i = 0; same && i < 16; i++) same = e[i] === s.m[i];
+    if (same) return kind; s.m.set(e); s.stamp = this.stamp; return ALL;
+  }
+}
+/** Unlit node material whose fragment output is entirely ours. `still`: its objects have fixed geometry and at most move as a whole. `twoPass`: far sides first, then near sides. */
+export function rawMaterial(name: string, vertex: N | null, fragment: N, o: { side?: THREE.Side; transparent?: boolean; blending?: THREE.Blending; depthWrite?: boolean; depthTest?: boolean; polygonOffset?: [number, number]; alphaToCoverage?: boolean; depthFunc?: THREE.DepthModes; still?: boolean; twoPass?: boolean } = {}) {
+  const m = new THREE.NodeMaterial(); if (o.still) (m as unknown as { setupObserver: () => StillObserver }).setupObserver = () => new StillObserver();
   m.name = name; if (vertex) m.vertexNode = vertex; m.fragmentNode = fragment;
   m.lights = false; m.fog = false; m.toneMapped = false; m.side = o.side ?? THREE.FrontSide;
   m.transparent = o.transparent ?? false; m.blending = o.blending ?? (o.transparent ? THREE.NormalBlending : THREE.NoBlending);
@@ -81,5 +124,6 @@ export function rawMaterial(name: string, vertex: N | null, fragment: N, o: { si
   if (o.depthFunc !== undefined) m.depthFunc = o.depthFunc;
   if (o.polygonOffset) { m.polygonOffset = true; m.polygonOffsetFactor = o.polygonOffset[0]; m.polygonOffsetUnits = o.polygonOffset[1]; }
   if (o.alphaToCoverage) m.alphaToCoverage = true;
+  m.forceSinglePass = !o.twoPass;
   return m;
 }

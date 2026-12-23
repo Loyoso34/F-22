@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { Fn, If, abs, clamp, dot, exp2, float, floor, fn, log2, max, mix, saturate, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4 } from './tsl';
-import { Pass, makeTarget } from './gpu';
+import { Pass, draw, makeTarget } from './gpu';
 import type { N } from './tsl';
 
 /** Object layers: what the main camera draws and which shadow maps an object is drawn into. */
@@ -20,8 +20,7 @@ class ShadowMap {
     this.depth = new THREE.DepthTexture(size, size, THREE.FloatType);
     this.depth.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
     this.depth.minFilter = this.depth.magFilter = THREE.LinearFilter; this.depth.name = name;
-    this.rt = new THREE.RenderTarget(size, size, { depthTexture: this.depth, depthBuffer: true, generateMipmaps: false, format: THREE.RedFormat, type: THREE.UnsignedByteType, colorSpace: THREE.NoColorSpace });
-    this.rt.texture.name = name + 'c';
+    this.rt = new THREE.RenderTarget(size, size, { count: 0, depthTexture: this.depth, depthBuffer: true });
     this.cam.layers.set(layer); this.cam.matrixAutoUpdate = false;
   }
   /** Fit to a sphere; the centre is snapped to texels so static shadows do not crawl. */
@@ -102,21 +101,18 @@ export class Shadows {
     return mix(float(1), s, a.valid.mul(this.strength));
   });
 
-  update(r: THREE.WebGPURenderer, scene: THREE.Scene, o: { light: THREE.Vector3; cam: THREE.Vector3; fwd: THREE.Vector3; aircraft: THREE.Vector3 | null; world: boolean; force?: boolean }) {
+  update(r: THREE.WebGPURenderer, scene: THREE.Scene, o: { light: THREE.Vector3; cam: THREE.Vector3; fwd: THREE.Vector3; aircraft: THREE.Vector3 | null; world: boolean; force?: boolean; send: () => void }) {
     const f = this.frame++;
     if (o.light.y < -0.02) { this.air.valid.value = 0; for (const c of this.cascades) c.valid.value = 0; return; }
-    if (o.aircraft) { this.air.fit(o.aircraft, 11.2, 13, o.light, false); this.draw(r, scene, this.air); this.maskPass.render(r, this.mask); this.air.valid.value = 1; } else this.air.valid.value = 0;
+    if (o.aircraft) { this.air.fit(o.aircraft, 11.2, 13, o.light, false); draw(r, this.air.rt, scene, this.air.cam); this.maskPass.render(r, this.mask); this.air.valid.value = 1; } else this.air.valid.value = 0;
     if (!o.world) { for (const c of this.cascades) c.valid.value = 0; return; }
     this.cascades.forEach((c, i) => {
       const every = i * this.every;
       if (!o.force && i > 0 && f % every !== (i - 1) % every) return;
       const R = this.radii[i], ctr = _c.copy(o.cam).addScaledVector(_h.set(o.fwd.x, 0, o.fwd.z).normalize(), R * 0.62);
       ctr.y = Math.min(o.cam.y, [60, 260, 500][i]);
-      c.fit(ctr, R, R * 2.6 + 700, o.light, true); this.draw(r, scene, c); c.valid.value = 1;
+      c.fit(ctr, R, R * 2.6 + 700, o.light, true); o.send(); draw(r, c.rt, scene, c.cam); c.valid.value = 1;          // all maps are drawn with the same materials and buffers
     });
-  }
-  private draw(r: THREE.WebGPURenderer, scene: THREE.Scene, m: ShadowMap) {
-    r.setRenderTarget(m.rt); r.clear(true, true, false); r.render(scene, m.cam);
   }
   dispose() { for (const m of [this.air, ...this.cascades]) { m.rt.dispose(); m.depth.dispose(); } }
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { If, cameraProjectionMatrix, cameraViewMatrix, dot, float, length, max, min, normalize, saturate, ivec2, select, smoothstep, sqrt, textureLoad, uniform, vec2, vec3, vec4 } from './tsl';
 import type { N } from './tsl';
-import { makeTarget } from './gpu';
+import { draw, makeTarget, recheckTextures } from './gpu';
 import { LAYER } from './shadows';
 import { depthMode, makeCurve, mirrorY, mirrored, toneCap, toneWeight } from './space';
 import type { RenderEngine } from './engine';
@@ -31,9 +31,9 @@ export class Mirror {
   render(r: THREE.WebGPURenderer) {
     const { e, cam } = this, h = e.camAbs[1] - this.plane; mirrorY.value = this.plane; const k = Math.min(1, Math.max(0, (this.ceiling - h) / (this.ceiling * 0.45))); this.on.value = k; if (k <= 0) { this.n = 0; return; }
     if (this.n++ % this.every && this.target.width > 4) return;
-    const w = Math.max(32, Math.round(e.width / 3)), v = Math.max(16, Math.round(e.height / 3)); if (this.target.width !== w || this.target.height !== v) { this.target.setSize(w, v); this.size.value.set(w, v); }
-    FLIP.makeScale(1, -1, 1).setPosition(0, 2 * this.plane, 0); e.scene.updateMatrixWorld(); cam.fov = e.camera.fov; cam.near = e.camera.near; cam.far = e.camera.far; cam.updateProjectionMatrix(); cam.matrixWorld.multiplyMatrices(FLIP, e.camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
-    const px = e.frame.pixel.value as number; e.frame.pixel.value = (px * e.height) / v; mirrored.value = 1; const tw = toneWeight.value, tc = toneCap.value; toneWeight.value = 0; toneCap.value = 5; r.setRenderTarget(this.target); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(e.scene, cam); mirrored.value = 0; toneWeight.value = tw; toneCap.value = tc; e.frame.pixel.value = px;
+    const w = Math.max(32, Math.round(e.width / 3)), v = Math.max(16, Math.round(e.height / 3)); if (this.target.width !== w || this.target.height !== v) { e.send(); this.target.setSize(w, v); this.size.value.set(w, v); recheckTextures(); }
+    FLIP.makeScale(1, -1, 1).setPosition(0, 2 * this.plane, 0); cam.fov = e.camera.fov; cam.near = e.camera.near; cam.far = e.camera.far; cam.updateProjectionMatrix(); cam.matrixWorld.multiplyMatrices(FLIP, e.camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
+    const px = e.frame.pixel.value as number; e.frame.pixel.value = (px * e.height) / v; mirrored.value = 1; const tw = toneWeight.value, tc = toneCap.value; toneWeight.value = 0; toneCap.value = 5; r.setClearColor(0x000000, 0); draw(r, this.target, e.scene, cam); mirrored.value = 0; toneWeight.value = tw; toneCap.value = tc; e.frame.pixel.value = px;
   }
   /** Distance in km to what the mirror shows at a screen position, 0 for sky. `ray` has unit depth along the view axis. */
   private depthAt(suv: N): N {

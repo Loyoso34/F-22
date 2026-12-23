@@ -22,14 +22,14 @@ export const LC = { white: [1, 0.90, 0.72], cool: [0.85, 0.93, 1], amber: [1, 0.
 
 /** Point lights seen as light sources: physically scaled sprites that stay at least about a pixel wide and dim with distance squared. */
 export class LightSprites {
-  readonly material: THREE.NodeMaterial; readonly gain = uniform(1); readonly haze = uniform(0.00006); /** position in the traffic signal cycle, 0..8 */ readonly signal = uniform(0);
+  /** for lamps that stay in place on their mesh, and for lamps rewritten every frame */ readonly material: THREE.NodeMaterial; readonly live: THREE.NodeMaterial; readonly gain = uniform(1); readonly haze = uniform(0.00006); /** position in the traffic signal cycle, 0..8 */ readonly signal = uniform(0);
   private readonly quad: THREE.BufferGeometry;
   constructor(readonly F: FrameUniforms) {
     const g = (this.quad = new THREE.BufferGeometry()); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
-    this.material = this.build();
+    this.material = this.build(true); this.live = this.build(false);
   }
   /** share of light that passes the clouds between a point and the camera: (distance, screen position) */ through?: (dist: N, suv: N) => N;
-  private build() {
+  private build(still: boolean) {
     const F = this.F, curve = makeCurve(F), vQ = varyingProperty('vec4', 'lQ'), vC = varyingProperty('vec3', 'lC');
     const vertex = Fn(() => {
       const a = attribute('l0', 'vec4'), b = attribute('l1', 'vec4'), c = attribute('l2', 'vec4'), q = attribute('position', 'vec3').xy;
@@ -45,12 +45,12 @@ export class LightSprites {
       const cp = toClipNear(p, 0.0012).toVar(), sc = cp.xy.div(max(cp.w, 1e-3)).toVar(); if (this.through) vC.mulAssign(mix(this.through(d, vec2(sc.x.mul(0.5).add(0.5), sc.y.mul(-0.5).add(0.5))), float(1), mirrored)); return vec4(cp.xy.add(q.mul(sz).mul(grow).mul(d).mul(vec2(cameraProjectionMatrix.element(0).x, abs(cameraProjectionMatrix.element(1).y)))), cp.z, select(L.lessThan(0.002), float(-1), cp.w));
     })();
     const fragment = Fn(() => { const r = dot(vQ.xy, vQ.xy).toVar(), rim = r.mul(vQ.z); /* glow ends in a circle inside the square */ return vec4(vC.mul(exp(r.mul(-3.2)).add(vQ.w.div(r.add(0.35)))).mul(saturate(rim.oneMinus()).pow(2)), 0); })();
-    const m = rawMaterial('lights', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendEquation = THREE.AddEquation; return m;
+    const m = rawMaterial('lights', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, still }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendEquation = THREE.AddEquation; return m;
   }
-  /** Sprites positioned relative to the returned mesh's position. */
-  make(data: Float32Array, radius: number): THREE.Mesh {
+  /** Sprites positioned relative to the returned mesh's position. `live`: the data will be rewritten later. */
+  make(data: Float32Array, radius: number, live = false): THREE.Mesh {
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', this.quad.getAttribute('position')); g.setIndex(this.quad.getIndex()); const b = new THREE.InstancedInterleavedBuffer(data, LIGHT_STRIDE, 1);
     g.setAttribute('l0', new THREE.InterleavedBufferAttribute(b, 4, 0)); g.setAttribute('l1', new THREE.InterleavedBufferAttribute(b, 4, 4)); g.setAttribute('l2', new THREE.InterleavedBufferAttribute(b, 4, 8));
-    g.instanceCount = data.length / LIGHT_STRIDE; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius); const m = new THREE.Mesh(g, this.material); m.layers.set(LAYER.MAIN); m.layers.enable(LAYER.MIRROR); m.renderOrder = 55; m.name = 'lights'; return m;
+    g.instanceCount = data.length / LIGHT_STRIDE; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius); const m = new THREE.Mesh(g, live ? this.live : this.material); m.layers.set(LAYER.MAIN); m.layers.enable(LAYER.MIRROR); m.renderOrder = 55; m.name = 'lights'; return m;
   }
 }

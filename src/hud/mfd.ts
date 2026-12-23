@@ -6,7 +6,7 @@ import { AIRFIELDS, ROADS, TOWNS } from '../world/design';
 import { CHARTS } from '../world/chart';
 import { LAYER } from '../render/shadows';
 import { Discard, Fn, abs, max, mix, positionGeometry, smoothstep, step, texture, uniform, varying, vec2, vec3, vec4 } from '../render/tsl';
-import { dataTexture, makeTarget, rawMaterial } from '../render/gpu';
+import { dataTexture, draw, makeTarget, rawMaterial } from '../render/gpu';
 import type { FlightData } from './data';
 import { group, mmss, pad } from './data';
 import { VectorBatch, panelMaterial } from './vector';
@@ -52,7 +52,7 @@ export class Displays {
     this.t += dt; this.blink = (this.blink + dt) % 1; if (this.t < 0.05 && !force) return false; this.t = 0; const b = this.batch.begin(), ess = v[CH.ess] > 0.5, main = v[CH.main] > 0.5; this.mapMesh.visible = main;
     if (main) { b.region(0); this.nav(b, f); b.region(1); this.draw(this.page[0], b, f, v, sys); b.region(2); this.draw(this.page[1], b, f, v, sys); }
     if (ess) { b.region(3); this.draw(this.page[2], b, f, v, sys); b.region(4); this.icaws(b, f); b.region(5); this.standby(b, f); }
-    b.end(); const old = r.getRenderTarget(); r.setRenderTarget(this.target); r.clear(true, false, false); r.render(this.scene, this.cam); r.setRenderTarget(old); return true;
+    b.end(); const old = r.getRenderTarget(); draw(r, this.target, this.scene, this.cam); r.setRenderTarget(old); return true;
   }
   cycle(i: 0 | 1 | 2) { const k = PAGES.indexOf(this.page[i]); this.page[i] = PAGES[(k + 1) % PAGES.length]; }
   zoom(d: number) { this.range = clamp(this.range + d, 0, RANGES.length - 1); }

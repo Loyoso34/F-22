@@ -30,7 +30,7 @@ export class Forest {
     this.atlas = new TreeAtlas(leaves);
     this.quad = new THREE.BufferGeometry(); this.quad.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); this.quad.setIndex([0, 1, 2, 0, 2, 3]);
     this.card = this.cardMaterial(false); this.cardCast = this.cardMaterial(true); this.root.name = 'trees'; this.nearRoot.name = 'treesNear'; w.e.scene.add(this.root, this.nearRoot);
-    for (const lod of [0, 1]) { const m = this.treeMaterial(lod), c = this.treeCast(); for (let sp = 0; sp < SPECIES; sp++) { const g = new THREE.InstancedBufferGeometry(), src = this.atlas.geo[lod][sp]; for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, src.getAttribute(k)); g.setIndex(src.getIndex()); const pos = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4), aux = new THREE.InstancedBufferAttribute(new Uint8Array(CAP * 4), 4, true); pos.setUsage(THREE.DynamicDrawUsage); aux.setUsage(THREE.DynamicDrawUsage); g.setAttribute('tPos', pos); g.setAttribute('tAux', aux); g.instanceCount = 0; const mesh = new THREE.Mesh(g, m), cast = new THREE.Mesh(g, c); mesh.frustumCulled = cast.frustumCulled = false; mesh.layers.set(LAYER.MAIN); mesh.renderOrder = 2; cast.layers.set(LAYER.SHADOW_NEAR); cast.layers.enable(LAYER.SHADOW_MID); mesh.visible = cast.visible = false; this.nearRoot.add(mesh, cast); this.near.push({ sp, lod, pos, aux, n: 0, mesh, cast }); } }
+    for (const lod of [0, 1]) { const m = this.treeMaterial(lod), c = this.treeCast(); for (let sp = 0; sp < SPECIES; sp++) { const g = new THREE.InstancedBufferGeometry(), src = this.atlas.geo[lod][sp]; for (const k of ['position', 'normal', 'uv', 'color']) g.setAttribute(k, src.getAttribute(k)); g.setIndex(src.getIndex()); const pos = new THREE.InstancedBufferAttribute(new Float32Array(CAP * 4), 4), aux = new THREE.InstancedBufferAttribute(new Uint8Array(CAP * 4), 4, true); g.setAttribute('tPos', pos); g.setAttribute('tAux', aux); g.instanceCount = 0; const mesh = new THREE.Mesh(g, m), cast = new THREE.Mesh(g, c); mesh.frustumCulled = cast.frustumCulled = false; mesh.layers.set(LAYER.MAIN); mesh.renderOrder = 2; cast.layers.set(LAYER.SHADOW_NEAR); cast.layers.enable(LAYER.SHADOW_MID); mesh.visible = cast.visible = false; this.nearRoot.add(mesh, cast); this.near.push({ sp, lod, pos, aux, n: 0, mesh, cast }); } }
     w.onUpdate.push((c) => this.update(c)); w.e.onOrigin.push(() => { for (const c of this.cells.values()) this.place(c); this.dirty = true; });
   }
 
@@ -62,7 +62,7 @@ export class Forest {
       const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist); const alb = this.hue(t.rgb.mul(t.rgb).mul(0.5), vR.w);
       const out = foliage(this.w.deps, { alb, n, V, ao: s.z, leaf: float(1), sh: this.sun(P, vU.w.mul(1.15)), light: light.lightAt(P.y) }).add(alb.mul(vec3(...TOWN_COLOR)).mul(vD.w.mul(n.y.mul(-0.45).add(0.75)))); return vec4(atm.aerial(out, dist, screenUV).mul(cov), cov);
     })();
-    return rawMaterial(cast ? 'treeCardCast' : 'treeCard', vertex, fragment, { side: THREE.DoubleSide, alphaToCoverage: !cast });
+    return rawMaterial(cast ? 'treeCardCast' : 'treeCard', vertex, fragment, { side: THREE.DoubleSide, alphaToCoverage: !cast, still: true });
   }
   /** World position of a vertex of a modelled tree, swaying in the wind. */
   private bend(i: ReturnType<Forest['common']>): [N, N] {

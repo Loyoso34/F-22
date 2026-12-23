@@ -22,8 +22,8 @@ def blur(a, s):
     im = [np.asarray(Image.fromarray(q[..., c].astype(np.float32)).resize((a.shape[1], a.shape[0]), Image.BICUBIC)) for c in range(3)]; return np.maximum(np.stack(im, -1), 0)
 
 
-a = np.load(src).astype(np.float32); h, w = a.shape[:2]; a = np.minimum(a, 60); L = a.mean(); print('mean', L, 'exposure', EXP)
-glow = sum(blur(np.minimum(a, 12), w * s) * k for s, k in ((0.0022, 0.45), (0.009, 0.32), (0.035, 0.23)))
+a = np.load(src).astype(np.float32); h, w = a.shape[:2]; limit = lambda a, m: a * np.minimum(1, m / np.maximum(a.max(-1, keepdims=True), 1e-6)); a = limit(np.maximum(a, 0), 60); L = a.mean(); print('mean', L, 'exposure', EXP)
+glow = sum(blur(limit(a, 40), w * s) * k for s, k in ((0.0022, 0.45), (0.009, 0.32), (0.035, 0.23)))
 c = a * 0.945 + glow * 0.055; y, x = np.mgrid[0:h, 0:w]; d2 = ((x / w - 0.5) ** 2 + (y / h - 0.5) ** 2)[..., None]; c = c * EXP * BALANCE * (1 - d2 * 0.42)
 l = (c @ LUMA)[..., None]; c = np.maximum(l + (c - l) * 1.04, 0); t = aces(c * 1.55); s = np.where(t <= 0.0031308, t * 12.92, np.maximum(t, 1e-6) ** (1 / 2.4) * 1.055 - 0.055)
 rng = np.random.default_rng(22); n = rng.normal(0, 1, (h, w, 1)).astype(np.float32); s = s + n * 0.0055 * (1 - np.abs(2 * s - 1) ** 2 * 0.6); im = Image.fromarray((np.clip(s, 0, 1) * 255 + 0.5).astype(np.uint8))

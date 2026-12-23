@@ -79,8 +79,13 @@ tri = tessellate_polygon([[Vector((x, -z, 0)) for x, z in gp]]); mesh('ground', 
 half = lambda k: (lambda q: q[..., :3] / np.maximum(q[..., 3:], 1e-4))((lambda j: np.fromfile(f'{IN}/{k}.raw', np.float16).reshape(j['h'], j['w'], 4).astype(np.float32))(json.load(open(f'{IN}/{k}.json'))))
 
 
+def soften(a, lim):
+    """limits brightness without changing the hue, so that the sun does not turn white-blue"""
+    return a * np.minimum(1, lim / np.maximum(a.max(-1, keepdims=True), 1e-6))
+
+
 def exr(name, a, lim):
-    im = bpy.data.images.new(name, a.shape[1], a.shape[0], alpha=False, float_buffer=True); q = np.ones((a.shape[0], a.shape[1], 4), np.float32); q[..., :3] = np.clip(np.nan_to_num(a, posinf=lim), 0, lim); im.colorspace_settings.name = 'Non-Color'
+    im = bpy.data.images.new(name, a.shape[1], a.shape[0], alpha=False, float_buffer=True); q = np.ones((a.shape[0], a.shape[1], 4), np.float32); q[..., :3] = soften(np.nan_to_num(np.maximum(a, 0), posinf=lim), lim); im.colorspace_settings.name = 'Non-Color'
     im.pixels.foreach_set(q[::-1].ravel()); im.filepath_raw = f'{TMP}/{name}.exr'; im.file_format = 'OPEN_EXR'; im.save(); return im.filepath_raw
 
 

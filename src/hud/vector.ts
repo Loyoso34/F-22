@@ -23,7 +23,7 @@ export class VectorBatch {
   constructor(readonly max: number) {
     this.data = new Float32Array(max * STRIDE); const g = this.geometry;
     g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([0, -1, 0, 1, -1, 0, 1, 1, 0, 0, 1, 0]), 3)); g.setIndex([0, 1, 2, 0, 2, 3]);
-    this.buf = new THREE.InstancedInterleavedBuffer(this.data, STRIDE, 1); this.buf.setUsage(THREE.DynamicDrawUsage);
+    this.buf = new THREE.InstancedInterleavedBuffer(this.data, STRIDE, 1);
     for (let i = 0; i < 3; i++) g.setAttribute('v' + i, new THREE.InterleavedBufferAttribute(this.buf, 4, i * 4)); g.instanceCount = 0; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1e9);
   }
   begin() { this.n = 0; this.reg = 0; this.reset(); return this; }

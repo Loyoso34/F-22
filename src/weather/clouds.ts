@@ -9,7 +9,7 @@ import { DEG, clamp, sat, smooth } from '../core/math';
 import type { V3 } from '../core/math';
 import type { RenderEngine } from '../render/engine';
 import { TOWN_COLOR, townLux } from '../render/atmosphere/towns';
-import { Pass, dataTexture, makeTarget } from '../render/gpu';
+import { Pass, dataTexture, makeTarget, recheckTextures } from '../render/gpu';
 import { Break, Fn, If, Loop, abs, clamp as clampN, dot, exp, float, floor, fract, int, max, min, mix, normalize, pow, saturate, screenCoordinate, select, sin, smoothstep, sqrt, step, texture, texture3D, twoOutputs, uniform, uv, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { WorkerPool } from '../world/pool';
@@ -213,9 +213,9 @@ export class Clouds {
   private render(r: THREE.WebGPURenderer) {
     const e = this.e, o = e.origin, w = (v: number) => ((v % MAP_M) + MAP_M) % MAP_M, div = this.quality > 0.8 ? 3 : 4, tw = Math.max(32, Math.ceil(e.width / div)), th = Math.max(16, Math.ceil(e.height / div)), ow = Math.max(32, e.width >> 1), oh = Math.max(16, e.height >> 1);
     this.off.value.set(w(o[0] + this.drift[0]), w(o[2] + this.drift[1])); this.lift.value = this.rise;
-    if (this.trace.width !== tw || this.trace.height !== th || this.outW.value !== ow || this.out.height !== oh) { this.trace.setSize(tw, th); this.out.setSize(ow * PANELS, oh); this.outW.value = ow; for (const h of this.hist) h.setSize(ow, oh); this.px.value.set(1 / tw, 1 / th); this.reset = Math.max(this.reset, 2); }
+    if (this.trace.width !== tw || this.trace.height !== th || this.outW.value !== ow || this.out.height !== oh) { e.send(); this.trace.setSize(tw, th); this.out.setSize(ow * PANELS, oh); this.outW.value = ow; for (const h of this.hist) h.setSize(ow, oh); this.px.value.set(1 / tw, 1 / th); this.reset = Math.max(this.reset, 2); recheckTextures(); }
     // shadow map: a few tiles per frame, all of them after a cut
-    const vp = this.shade.viewport, sc = this.shade.scissor, S = SHADOW / TILES; this.shade.scissorTest = true; for (let k = this.full > 0 ? TILES * TILES : 1; k > 0; k--) { const n = this.tileNo++ % (TILES * TILES), x = n % TILES, y = (n / TILES) | 0; vp.set(x * S, y * S, S, S); sc.copy(vp); this.tile.value.set(x, y); this.shadePass.render(r, this.shade); } if (this.full > 0) this.full--;
+    const vp = this.shade.viewport, sc = this.shade.scissor, S = SHADOW / TILES; this.shade.scissorTest = true; for (let k = this.full > 0 ? TILES * TILES : 1; k > 0; k--) { const n = this.tileNo++ % (TILES * TILES), x = n % TILES, y = (n / TILES) | 0; vp.set(x * S, y * S, S, S); sc.copy(vp); this.tile.value.set(x, y); this.shadePass.render(r, this.shade, true); if (k > 1) e.send(); } if (this.full > 0) this.full--;
     const f = this.frame++, hx = halton(f % 8 + 1, 2) - 0.5, hy = halton(f % 8 + 1, 3) - 0.5; this.jit.value.set(hx / tw, hy / th); this.phase.value = (f * 0.61803399) % 1; this.blend.value = this.reset > 0 ? 1 : 0.11; if (this.reset > 0) this.reset--;
     this.pCam.value.set(this.pCamAbs[0] - o[0], this.pCamAbs[1], this.pCamAbs[2] - o[2]);
     const cur = this.hist[f & 1], old = this.hist[1 - (f & 1)]; this.histA.value = old.textures[0]; this.histB.value = old.textures[1]; this.packA.value = cur.textures[0]; this.packB.value = cur.textures[1];

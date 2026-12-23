@@ -46,11 +46,11 @@ export class Hud {
       // energy caret: acceleration along the flight path, one degree per 0.1 g
       const acc = clamp((v[CH.nx] - Math.sin(f.pitch)) * 6, -3, 3); if (this.declutter < 2 && !wow) b.path([fx - 2.1, fy + acc + 0.28, fx - 1.65, fy + acc, fx - 2.1, fy + acc - 0.28], w); }
     // --- pitch ladder, drawn in the horizon's frame and centred on the flight path
-    const up = Math.hypot(f.ub[0], f.ub[1]), a = up > 0.02 ? Math.atan2(f.ub[0], f.ub[1]) : 0, th = f.pitch * RAD, ca = Math.cos(a), sa = Math.sin(a), lx = flying ? fx * ca - fy * sa : 0;
+    const up = Math.hypot(f.ub[0], f.ub[1]), a = up > 0.02 ? Math.atan2(f.ub[0], f.ub[1]) : 0, th = f.pitch * RAD, ca = Math.cos(a), sa = Math.sin(a), lx = flying ? fx * ca - fy * sa : 0, low = dn || v[CH.airbrake] > 0.1;
     b.frame(0, 0, -a, D);
     if (this.declutter < 2 || Math.abs(f.pitch) < 12 * DEG) for (let e = Math.ceil((th - 16) / 5) * 5; e <= th + 9; e += 5) {
-      // rungs that would cross the heading scale are left out
-      if (e < -90 || e > 90) continue; const y = Math.tan((e - th) * DEG) / D; if (e === 0) { b.line(lx - 6.6, y, lx - 1.65, y, w * 1.1).line(lx + 1.65, y, lx + 6.6, y, w * 1.1); continue; } if (y * ca > 0.9) continue; if (this.declutter === 2 && Math.abs(e) > 10) continue;
+      // rungs that would cross the heading scale or the gear and speed brake captions are left out
+      if (e < -90 || e > 90) continue; const y = Math.tan((e - th) * DEG) / D; if (e === 0) { b.line(lx - 6.6, y, lx - 1.65, y, w * 1.1).line(lx + 1.65, y, lx + 6.6, y, w * 1.1); continue; } if (y * ca > 0.9 || (low && y * ca < -10.3)) continue; if (this.declutter === 2 && Math.abs(e) > 10) continue;
       const t = -Math.sign(e) * 0.42, s = [-1, 1]; for (const k of s) { const x0 = lx + k * 1.7, x1 = lx + k * 4.3, sl = e < 0 ? Math.tan((e * 0.5) * DEG) * 2.6 : 0; if (e > 0) b.line(x0, y, x1, y, w); else b.dash(x0, y, x1, y + sl * -1 * 0.55, w, 5); b.line(x1, y + (e < 0 ? sl * -0.55 : 0), x1, y + (e < 0 ? sl * -0.55 : 0) + t, w); b.text(String(Math.abs(e)), x1 + k * 1.05, y + (e < 0 ? sl * -0.55 : 0) + t * 0.6, 0.78, 0); }
     }
     // glide path reference with the gear down

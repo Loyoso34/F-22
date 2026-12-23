@@ -13,7 +13,7 @@ interface Node { lv: number; x: number; z: number; key: number; o: THREE.Group |
 const EMPTY = new Float32Array(0);
 /** Streams the built environment: a three-level tree of cells whose finest level comes in two degrees of detail. */
 export class City {
-  private readonly nodes = new Map<number, Node>(); private readonly root = new THREE.Group(); private tick = 0; private readonly shown = new Set<Node>();
+  private readonly nodes = new Map<number, Node>(); private readonly root = new THREE.Group(); private tick = 0; private readonly shown: Node[] = [];
   /** scales every switching distance; set by the quality governor */
   detail = 1; tris = 0; loading = 0; private readonly towns: { x: number; z: number; r: number }[];
   constructor(private readonly w: World, private readonly kit: StructureKit, private readonly sprites: LightSprites, private readonly ground: UrbanGround, private readonly traffic: Traffic) {
@@ -28,7 +28,7 @@ export class City {
   }
   private readonly cam: V3 = [0, 0, 0];
   private place(n: Node) { const o = this.w.e.origin; n.o?.position.set(n.x - o[0], 0, n.z - o[2]); n.lamps?.position.set(n.x - o[0], 0, n.z - o[2]); }
-  private show(n: Node) { this.shown.add(n); this.tris += n.tris; }
+  private show(n: Node) { this.shown.push(n); this.tris += n.tris; }
   private dist(x: number, z: number, s: number) { const c = this.cam, dx = Math.max(0, Math.abs(x - c[0]) - s / 2), dz = Math.max(0, Math.abs(z - c[2]) - s / 2); return Math.hypot(dx, dz, c[1] * 0.9); }
   /** Finest cells first try the detail that suits their distance and fall back to whichever is loaded. */
   private leaf(i: number, j: number): boolean {
@@ -37,13 +37,13 @@ export class City {
   }
   update(c: V3) {
     this.cam[0] = c[0]; this.cam[1] = c[1]; this.cam[2] = c[2]; this.tick++; const k = this.detail; this.ground.houseFar.value = 2300 * k; this.ground.bigFar.value = 7500 * k; this.ground.update(this.w.e.origin, c);
-    for (const n of this.shown) { if (n.o) n.o.visible = false; if (n.lamps) n.lamps.visible = false; } this.shown.clear(); this.tris = 0; const R = 70000, i0 = Math.floor((c[0] - R) / 4096), i1 = Math.floor((c[0] + R) / 4096), j0 = Math.floor((c[2] - R) / 4096), j1 = Math.floor((c[2] + R) / 4096);
+    for (const n of this.shown) { if (n.o) n.o.visible = false; if (n.lamps) n.lamps.visible = false; } this.shown.length = 0; this.tris = 0; const R = 70000, i0 = Math.floor((c[0] - R) / 4096), i1 = Math.floor((c[0] + R) / 4096), j0 = Math.floor((c[2] - R) / 4096), j1 = Math.floor((c[2] + R) / 4096);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const x = (i + 0.5) * 4096, z = (j + 0.5) * 4096; if (!this.built(x, z, 4096)) continue; const d = this.dist(x, z, 4096); if (d > R) continue; const top = this.node(3, i, j), ready = this.want(top);
       if (d > 7500 * k) { if (ready) this.show(top); continue; }
       for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) {
         const p = i * 4 + a, q = j * 4 + b, mx = (p + 0.5) * 1024, mz = (q + 0.5) * 1024; if (!this.built(mx, mz, 1024)) continue; const e = this.dist(mx, mz, 1024), mid = this.node(2, p, q), mr = this.want(mid);
-        if (e < 2000 * k) { let all = true; const cs: [number, number][] = [[0, 0], [1, 0], [0, 1], [1, 1]], before = [...this.shown], t0 = this.tris; for (const [u, v] of cs) if (!this.leaf(p * 2 + u, q * 2 + v)) all = false; if (!all && mr) { this.shown.clear(); for (const n of before) this.shown.add(n); this.tris = t0; this.show(mid); } }
+        if (e < 2000 * k) { let all = true; const n0 = this.shown.length, t0 = this.tris; for (let u = 0; u < 4; u++) if (!this.leaf(p * 2 + (u & 1), q * 2 + (u >> 1))) all = false; if (!all && mr) { this.shown.length = n0; this.tris = t0; this.show(mid); } }
         else if (mr) this.show(mid);
       }
     }
@@ -63,6 +63,6 @@ export class City {
     }
     return false;
   }
-  get cells() { return this.shown.size; }
+  get cells() { return this.shown.length; }
   dispose() { for (const n of [...this.nodes.values()]) this.drop(n); this.w.e.scene.remove(this.root); }
 }
