@@ -1,4 +1,4 @@
-import { cameraProjectionMatrix, cameraViewMatrix, dot, fn, min, select, uniform, vec3, vec4 } from './tsl';
+import { cameraProjectionMatrix, cameraViewMatrix, dot, fn, max, min, select, uniform, vec3, vec4 } from './tsl';
 import type { N } from './tsl';
 import type { FrameUniforms } from './lighting';
 
@@ -6,6 +6,16 @@ import type { FrameUniforms } from './lighting';
 export const mirrored = uniform(0);
 /** Height of the reflecting plane: sea level, or the pavement of a wet airfield. */
 export const mirrorY = uniform(0);
+/** How strongly samples are weighted in the multisample resolve; 0 in passes that need plain colour. */
+export const toneWeight = uniform(1.5);
+/** Largest value a surface may have: far above white in the main picture, but the small mirror image has no antialiasing, and a sun glint on a wet hull would spread over the water as yellow blocks. */
+export const toneCap = uniform(6000);
+/**
+ * Colour of an opaque surface for the main picture. A pixel on an edge is the mean of four samples, and one sample of a sky fifty
+ * times brighter than the aircraft in front of it would win the vote: edges against the light come out as stairs. So every sample
+ * counts by what the tone curve leaves of it, and the picture is rgb / a. Surfaces blended on top may keep their usual output.
+ */
+export const toned = (c: N): N => { const k = min(c, vec3(toneCap)).toVar(), w = max(k.r, max(k.g, k.b)).mul(toneWeight).add(1).reciprocal().toVar(); return vec4(k.mul(w), w); };
 /** Drop caused by the curvature of the Earth at a horizontal distance from the camera, as a position offset. */
 const drop = (f: FrameUniforms, p: N): N => { const d = p.xz.sub(f.camPos.xz); return dot(d, d).mul(1 / (2 * 6.371e6)); };
 export const makeCurve = (f: FrameUniforms) => { frame = f; return fn(([p]) => vec3(p.x, p.y.sub(drop(f, p).mul(mirrored.mul(-2).add(1))), p.z)); };

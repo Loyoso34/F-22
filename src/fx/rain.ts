@@ -29,8 +29,8 @@ export class Rain {
     })();
     const fragment = Fn(() => {
       const d = vP.sub(F.camPos), dist = length(d).toVar(), V = d.div(dist), a = vQ.z.mul(smoothstep(0, 0.25, vQ.x)).mul(smoothstep(1, 0.55, vQ.x)).mul(smoothstep(1, 0.3, vQ.y.abs())).toVar(), f = saturate(dot(V, light.dir)); const c = light.skyDiffuse(vec3(0, 1, 0)).mul(1.15).add(light.lightAt(vP.y).mul(f.pow(12).mul(0.22).add(0.03))).add(light.local(vP, V.negate()).mul(1.6));
-      return vec4(atm.aerial(c, dist, screenUV).mul(a), a.oneMinus());
+      return vec4(atm.aerial(c, dist, screenUV).mul(a), a);
     })();
-    const m = rawMaterial('rain', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, side: THREE.DoubleSide }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.SrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
+    const m = rawMaterial('rain', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, side: THREE.DoubleSide }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
   }
 }

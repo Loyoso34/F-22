@@ -16,7 +16,7 @@ const SHOTS: Shot[] = [
   // against the evening sun: tail fins, water, skyline and the hangar by the sea
   { sec: 19, a: HERO.at, b: [-15.6, -0.62, -23.6], ta: HERO.to, tb: [1.7, 0.55, -1.2], fa: HERO.fov, fb: 20, ev: 1.9 },
   // nose on, with the open hangar glowing behind
-  { sec: 15, a: [5.4, -0.95, -31.5], b: [3.0, -0.9, -29.5], ta: [-3.6, 0.35, 4], tb: [-3.1, 0.4, 4], fa: 18.5, fb: 17.5, ev: 1.25 },
+  { sec: 15, a: [5.4, -0.95, -31.5], b: [3.0, -0.9, -29.5], ta: [3.4, 0.35, 4], tb: [3.6, 0.4, 4], fa: 19, fb: 18, ev: 1.25 },
   // from the water side, sun behind the camera
   { sec: 16, a: [21, 0.7, 20.5], b: [23.8, 1.1, 16.2], ta: [-3.4, 0.55, 0.4], tb: [-3.0, 0.5, 0.2], fa: 21, fb: 20, ev: 1.1 },
   // canopy close by

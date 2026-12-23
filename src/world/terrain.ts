@@ -8,7 +8,7 @@ import type { Lighting } from '../render/lighting';
 import type { Shadows } from '../render/shadows';
 import type { Atmosphere } from '../render/atmosphere/sky';
 import { LAYER } from '../render/shadows';
-import { makeCurve, toClip } from '../render/space';
+import { makeCurve, toClip, toned } from '../render/space';
 import { PatchMesh, morphed, patchVertex, tileHeight, tileUv } from './patch';
 import type { PatchList } from './quadtree';
 import type { TileStore } from './store';
@@ -53,7 +53,7 @@ export class Terrain {
       const d1 = texture(this.detailA, q.mul(s1)).grad(gx.mul(s1), gy.mul(s1)), d2 = texture(this.detailA, rot(q)).grad(rot(gx), rot(gy)), b1 = texture(this.detailB, q.mul(s1)).grad(gx.mul(s1), gy.mul(s1)), b2 = texture(this.detailB, rot(q)).grad(rot(gx), rot(gy));
       const rock = smoothstep(0.16, 0.34, steep.add(d2.g.sub(0.5).mul(0.12))).mul(smoothstep(0.98, 0.9, m)).toVar(), wood = smoothstep(0.62, 0.78, m).mul(smoothstep(0.95, 0.85, m)).toVar(), sand = smoothstep(0.30, 0.10, m).toVar();
       const pick = (t: N) => mix(mix(mix(t.r, t.b, sand), t.a, wood), t.g, rock);
-      const L = pick(d1).sub(0.5).mul(near).mul(1.15).add(pick(d2).sub(0.5).mul(mid).mul(vary).mul(mix(float(0.8), float(1.7), rock))).toVar();
+      const L = pick(d1).sub(0.5).mul(near).mul(1.15).add(pick(d2).sub(0.5).mul(mid).mul(vary).mul(mix(float(0.8), float(1.7), rock))).mul(sand.mul(-0.55).add(1)).toVar();
       const tile = vec3(alb).toVar(), cityE = vec3(0).toVar(), cityR = float(0.9).toVar(), town = float(0).toVar(), dPx = dFdx(P.xz).toVar(), dPy = dFdy(P.xz).toVar(); alb.mulAssign(max(L.mul(1.35).add(1), 0.2));
       if (this.urban) { const tm = smoothstep(0.88, 0.97, m).mul(step(0.6, dep)).toVar(); If(tm.greaterThan(0.004), () => { const g = this.urban!.surface(P, dPx, dPy, dist, tile, tm); alb.assign(mix(alb, g.alb, g.mask)); cityE.assign(g.emit.mul(tm)); cityR.assign(g.rough); town.assign(g.mask); }); }
       // strata: fine horizontal bands on bare steep rock
@@ -78,7 +78,7 @@ export class Terrain {
         out.assign(alb.mul(E.mul(nl.mul(micro).mul(back.add(1)).mul(green.mul(-0.17).add(0.87)).add(low)).div(Math.PI).add(amb.mul(ao).mul(L0)).add(light.ground.mul(0.35).mul(N0.y.oneMinus()).mul(ao))));
         out.addAssign(alb.mul(light.local(P, n))); const rR = reflect(V.negate(), n), gl = pow(saturate(dot(n, V)).oneMinus(), 5); out.addAssign(light.env(normalize(vec3(rR.x, max(rR.y, 0.02), rR.z)), float(0.45)).mul(gl.mul(0.5).add(0.025)).mul(wet.mul(0.8).add(gl.mul(0.04))).mul(ao)); out.addAssign(cityE);
       });
-      return vec4(atm.aerial(out, dist, screenUV), 1);
+      return toned(atm.aerial(out, dist, screenUV));
     })();
     return rawMaterial('terrain', vertex, fragment);
   }

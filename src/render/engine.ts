@@ -108,6 +108,8 @@ export class RenderEngine {
     this.sunE.setRGB(1, 0.985, 0.955).multiplyScalar(SUN_E * pre); this.moonE.setRGB(0.78, 0.88, 1.0).multiplyScalar(SUN_E * pre * MOON_K * this.moonLight);
     if (sun.y < -0.32) this.sunE.setScalar(0);
     atm.sunDir.value.copy(sun); atm.moonDir.value.copy(moon); atm.sunE.value.copy(this.sunE); atm.moonE.value.copy(this.moonE);
+    // 2500 cd/m2 make the moon a pale disc in the day sky; at night it is held down so that its seas stay visible
+    atm.moonL.value = Math.min(2500 * NIT * pre, 3.2) * (this.moonLight > 0 ? 1 : 0);
     const floor = SUN_E * pre * 1.0e-7; atm.nightSky.value = floor * (1 - smooth(-0.16, -0.05, sun.y));
     const useSun = sun.y > -0.012 - 0.02 * Math.sqrt(h) || mk <= 0.001;
     light.dir.value.copy(useSun ? sun : moon); light.E.value.copy(useSun ? this.sunE : this.moonE);

@@ -54,7 +54,7 @@ def exterior(open_cockpit=True):
     P.append(Part('canopy_frame', merge(frame, inner), PAL_AIR, 'S', piv, [5.86, 1.0, 1.02], 'canopy'))
     P.append(Part('canopy_glass', glass, PAL_AIR, 'S', piv, [5.86, 1.0, 1.02], 'canopy'))
     # --- landing gear -------------------------------------------------
-    P.append(Part('bay_nose', PG.nose_bay(), PAL_AIR + [], 'C', group='bay'))
+    P.append(Part('bay_nose', PG.nose_bay(lof, lom), PAL_AIR + [], 'C', group='bay'))
     P.append(Part('bay_main', PG.main_bay(), PAL_AIR + [], 'S', group='bay'))
     b, a, c = doors['ng_door']; P.append(Part('ng_door', b, PAL_AIR, 'R', a, c, 'bay'))
     b, a, c = doors['mg_door_u']; P.append(Part('mg_door_u', b, PAL_AIR, 'R', a, c, 'bay'))

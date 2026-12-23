@@ -7,7 +7,7 @@ import { rawMaterial } from '../render/gpu';
 import { LC } from '../render/lights';
 import type { LightSprites } from '../render/lights';
 import { LAYER } from '../render/shadows';
-import { makeCurve, toClipNear } from '../render/space';
+import { makeCurve, toClipNear, toned } from '../render/space';
 import { groundLight } from '../world/terrain';
 import type { World } from '../world/world';
 import { StructureKit } from './material';
@@ -78,7 +78,7 @@ export class Traffic {
     })();
     const fragment = Fn(() => {
       const V = F.camPos.sub(vP).toVar(), dist = length(V), n = normalize(vN), alb = mix(vC.rgb, vec3(0.02, 0.023, 0.027), vC.w).toVar(); V.divAssign(dist); const sh = groundLight(this.w.deps, vP, n).toVar(), Lc = light.lightAt(vP.y).mul(sh), sky = light.skyDiffuse(n), fr = float(0.05).add(vC.w.mul(0.06));
-      const out = alb.mul(Lc.mul(saturate(dot(n, light.dir))).div(Math.PI).add(sky)).add(sky.mul(fr)).add(alb.mul(F.night.mul(F.pre).mul(2.0e-4 * 5))); return vec4(atm.aerial(out, dist, screenUV), 1);
+      const out = alb.mul(Lc.mul(saturate(dot(n, light.dir))).div(Math.PI).add(sky)).add(sky.mul(fr)).add(alb.mul(F.night.mul(F.pre).mul(2.0e-4 * 5))); return toned(atm.aerial(out, dist, screenUV));
     })();
     return rawMaterial('cars', vertex, fragment, { side: THREE.DoubleSide });
   }

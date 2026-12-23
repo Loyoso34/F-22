@@ -3,7 +3,7 @@ export const KIND = { PLAIN: 0, SKIN: 1, NOZZLE: 2, HOT: 3, LENS: 4, FORM: 5, PA
 export type Surf = { c: [number, number, number]; r: number; m: number; k: number };
 const s = (c: number | [number, number, number], r: number, m = 0, k: number = KIND.PLAIN): Surf => ({ c: typeof c === 'number' ? [c, c, c] : c, r, m, k });
 export const SURFACES: Record<string, Surf> = {
-  skin: s(0.2, 0.37, 0.46, KIND.SKIN), edge: s(0.2, 0.68, 0.1, KIND.SKIN), duct: s(0.52, 0.42), dark: s(0.012, 0.8),
+  skin: s(0.2, 0.37, 0.46, KIND.SKIN), edge: s(0.2, 0.68, 0.1, KIND.SKIN), duct: s(0.34, 0.5), dark: s(0.012, 0.8),
   nozzle: s([0.27, 0.245, 0.22], 0.38, 0.85, KIND.NOZZLE), nozzle_in: s([0.095, 0.082, 0.074], 0.62, 0.4, KIND.HOT), bay: s(0.66, 0.4), glass: s(0.02, 0.05, 0, KIND.GLOSS), frame: s([0.045, 0.047, 0.05], 0.5, 0.1),
   fan: s([0.42, 0.43, 0.45], 0.3, 0.95), hot: s([0.10, 0.085, 0.075], 0.6, 0.5, KIND.HOT),
   gear_paint: s(0.68, 0.32), chrome: s([0.78, 0.79, 0.81], 0.1, 1), rubber: s(0.017, 0.82), gear_dark: s(0.045, 0.5, 0.3), hub: s([0.55, 0.56, 0.57], 0.34, 0.75), lens: s(0.8, 0.08, 0, KIND.LENS), hose: s(0.016, 0.6),

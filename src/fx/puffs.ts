@@ -39,8 +39,8 @@ export class Puffs {
       const alb = vec3(0.70, 0.71, 0.73).mul(is(0)).add(vec3(0.10, 0.09, 0.08).mul(is(1))).add(vec3(0.52, 0.41, 0.29).mul(is(2))).add(vec3(0.88, 0.91, 0.93).mul(is(3))).add(vec3(0.055, 0.052, 0.050).mul(is(4)));
       const sh = light.occlusion(vP), c = dot(V, light.dir), E = light.lightAt(vP.y).mul(sh), wrap = saturate(dot(nn, light.dir).mul(0.55).add(0.45)), fwd = pow(saturate(c), 6).mul(0.6);
       const col = alb.mul(E.mul(wrap.add(fwd)).div(Math.PI).add(light.skyDiffuse(nn)).add(light.local(vP, nn))).toVar(), heat = is(1).mul(smoothstep(0.75, 0.0, k.add(n.y.mul(0.5)))).toVar(); col.addAssign(mix(vec3(1, 0.24, 0.04), vec3(1, 0.62, 0.25), heat).mul(heat.mul(heat)).mul(min(F.pre.mul(9), float(1.1).div(vE))));
-      return vec4(atm.aerial(col, dist, screenUV).mul(al), al.oneMinus());
+      return vec4(atm.aerial(col, dist, screenUV).mul(al), al);
     })();
-    const m = rawMaterial('puffs', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.SrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
+    const m = rawMaterial('puffs', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
   }
 }

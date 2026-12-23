@@ -2,7 +2,7 @@ import * as THREE from 'three/webgpu';
 import { Fn, Loop, If, abs, acos, asin, atan, clamp, cos, dot, exp, float, floor, fract, int, max, min, mix, normalize, pow, saturate, select, sin, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4, fn, cross, varying, positionGeometry, screenUV } from '../tsl';
 import type { N } from '../tsl';
 import { Pass, dataTexture, makeTarget, rawMaterial, toHalf } from '../gpu';
-import { mirrored } from '../space';
+import { mirrored, toned } from '../space';
 import { AtmosphereModel, H_MIE, H_RAY, MIE_A, MIE_G, MIE_S, MS_N, OZ, RAY, RG, RT, T_H, T_W } from './model';
 import type { AtmoParams, RGB } from './model';
 import { TOWNS, TOWN_COLOR } from './towns';
@@ -18,7 +18,7 @@ export class Atmosphere {
   readonly moonDir = uniform(new THREE.Vector3(0, -1, 0));
   /** outer-space irradiance of both lights, already multiplied by the frame pre-exposure */
   readonly sunE = uniform(new THREE.Color(1, 1, 1));
-  readonly moonE = uniform(new THREE.Color(0, 0, 0));
+  readonly moonE = uniform(new THREE.Color(0, 0, 0)); /** luminance of the lunar disc */ readonly moonL = uniform(0);
   readonly camH = uniform(0.1);
   private readonly mie = uniform(1); private readonly fog = uniform(0); private readonly fogH = uniform(0.1);
   readonly apRange = uniform(120);            // km covered by the froxels
@@ -172,8 +172,8 @@ export class Atmosphere {
     If(xm.greaterThan(0), () => {
       const f = this.moonDir, a = normalize(cross(vec3(0, 1, 0), f)), b = cross(f, a), q = vec2(dot(dir, a), dot(dir, b)).div(0.0052), nz = sqrt(max(float(1).sub(dot(q, q)), 0));
       const n = a.mul(q.x).add(b.mul(q.y)).sub(f.mul(nz)), lit = saturate(dot(n, this.sunDir).mul(4)).mul(0.6).add(saturate(dot(n, this.sunDir)).mul(0.4));
-      const mare = sin(q.x.mul(5.1).add(sin(q.y.mul(4.2)).mul(1.7))).mul(sin(q.y.mul(6.3).add(q.x.mul(2.0)))).mul(0.16).add(0.84);
-      c.addAssign(this.moonE.mul(T).mul(up).mul(lit.mul(mare).mul(smoothstep(0, 0.08, xm)).mul(9000).add(0.0)).mul(this.discs));
+      const mare = sin(q.x.mul(5.1).add(sin(q.y.mul(4.2)).mul(1.7))).mul(sin(q.y.mul(6.3).add(q.x.mul(2.0)))).mul(0.24).add(0.78);
+      c.addAssign(vec3(1, 0.965, 0.90).mul(this.moonL).mul(T).mul(up).mul(lit.mul(mare).mul(smoothstep(0, 0.10, xm))).mul(this.discs));
     });
     // stars: one candidate per cell of a rotating cube-like grid
     If(this.nightSky.greaterThan(1e-7), () => {
@@ -220,7 +220,7 @@ export class Atmosphere {
   background(reversed: boolean): THREE.Mesh {
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 3, -1, 0, -1, 3, 0]), 3));
     const ray = varying(this.viewRay(positionGeometry.xy), 'vSkyRay');
-    const m = rawMaterial('sky', vec4(positionGeometry.xy, reversed ? 0 : 1, 1), Fn(() => { const d = normalize(ray).toVar(), far = texture(this.apRT.texture, vec2(screenUV.x.mul(AP_X - 1).add(0.5).add((AP_Z - 1) * AP_X).div(AP_X * AP_Z), screenUV.y.mul(AP_Y - 1).add(0.5).div(AP_Y * 2))).level(0).a, c = this.sky(d).add(vec3(...TOWN_COLOR).mul(far)); return vec4(this.cloudSky ? this.cloudSky(c, d, screenUV) : c, 1); })(), { depthWrite: false });
+    const m = rawMaterial('sky', vec4(positionGeometry.xy, reversed ? 0 : 1, 1), Fn(() => { const d = normalize(ray).toVar(), far = texture(this.apRT.texture, vec2(screenUV.x.mul(AP_X - 1).add(0.5).add((AP_Z - 1) * AP_X).div(AP_X * AP_Z), screenUV.y.mul(AP_Y - 1).add(0.5).div(AP_Y * 2))).level(0).a, c = this.sky(d).add(vec3(...TOWN_COLOR).mul(far)); return toned(this.cloudSky ? this.cloudSky(c, d, screenUV) : c); })(), { depthWrite: false });
     const o = new THREE.Mesh(g, m); o.frustumCulled = false; o.renderOrder = 50; o.name = 'sky';
     return o;
   }

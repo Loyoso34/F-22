@@ -3,7 +3,7 @@ import { Discard, Fn, cos, dot, sin, exp, float, floor, length, log2, max, min, 
 import type { N } from '../render/tsl';
 import { rawMaterial } from '../render/gpu';
 import { LAYER } from '../render/shadows';
-import { makeCurve, toClip } from '../render/space';
+import { makeCurve, toClip, toned } from '../render/space';
 import { PatchMesh, morphed, patchVertex, tileHeight, tileUv } from './patch';
 import type { PatchList } from './quadtree';
 import type { SurfaceDeps } from './terrain';
@@ -22,7 +22,7 @@ export class Ocean {
   readonly windDir = uniform(new THREE.Vector2(1, 0)); readonly windSpeed = uniform(7);
   constructor(readonly d: SurfaceDeps, readonly waves: Waves, list: PatchList, readonly foamTex: THREE.Texture) {
     this.patches = new PatchMesh(list, false);
-    this.mesh = new THREE.Mesh(this.patches.geometry); this.mesh.frustumCulled = false; this.mesh.layers.set(LAYER.MAIN); this.mesh.renderOrder = 30; this.mesh.matrixAutoUpdate = false; this.mesh.name = 'ocean';
+    this.mesh = new THREE.Mesh(this.patches.geometry); this.mesh.frustumCulled = false; this.mesh.layers.set(LAYER.MAIN); this.mesh.renderOrder = 8; /* before the terrain: the sea floor below it is then never shaded */ this.mesh.matrixAutoUpdate = false; this.mesh.name = 'ocean';
   }
   build() { this.mesh.material = this.material(); }
   /**
@@ -61,20 +61,20 @@ export class Ocean {
       // --- the bottom, seen through moving water; its fourth channel holds the distance to the waterline
       const wob = sl.mul(min(dep, 6)).mul(smoothstep(260, 40, dist)).mul(-0.22 / (512 * 1.03)), cc = s(store.t1, wob).toVar(), alb = cc.rgb.mul(cc.rgb).toVar();
       // --- surf: waves roll in parallel to the beach where the sea is open, and break where it gets shallow
-      const LW = 21, off = cc.a.mul(cc.a).mul(SURF).toVar(), sets = texture(noise, W.mul(19 / 4096)).r.sub(0.5).toVar(), beat = F.time.mul(0.135).add(sets.mul(0.9)).toVar(), torn = texture(this.foamTex, W.mul(211 / 4096)).a.sub(0.45).toVar(), wave = off.add(torn.mul(3.2)).div(LW).add(beat).toVar(), id = floor(wave).toVar(), back = wave.sub(id).mul(LW).toVar(), bed = vH.z.toVar(), surf = smoothstep(0.10, 0.42, ex).toVar();
+      const LW = 21, off = cc.a.mul(cc.a).mul(SURF).toVar(), sets = texture(noise, W.mul(19 / 4096)).level(4.6).r.sub(0.5).toVar(), beat = F.time.mul(0.135).add(sets.mul(2.2)).toVar(), torn = texture(this.foamTex, W.mul(211 / 4096)).a.sub(0.45).toVar(), wave = off.add(torn.mul(2.2)).div(LW).add(beat).toVar(), id = floor(wave).toVar(), back = wave.sub(id).mul(LW).toVar(), bed = vH.z.toVar(), surf = smoothstep(0.10, 0.42, ex).toVar();
       const due = fract(beat).toVar(), run = smoothstep(0, 0.22, due).mul(smoothstep(1, 0.3, due)).mul(0.15).mul(surf).add(0.02), edge = smoothstep(0, 0.09, bed.add(run)).toVar();
       Discard(edge.lessThan(0.01));
       const ft = texture(this.foamTex, W.mul(341 / 4096).add(sl.mul(0.05))).toVar(), ft2 = texture(this.foamTex, W.yx.mul(83 / 4096)).toVar();
       // every wave has its own height and breaks along part of the beach: a bright front, then foam that tears into lace behind it
-      const own = fract(id.mul(0.6180339)).toVar(), seg = smoothstep(-0.16, 0.10, texture(noise, W.mul(13 / 4096).add(id.mul(0.173))).level(0).g.sub(0.5)).toVar(), hb = own.mul(0.7).add(0.75), zone = smoothstep(hb, hb.mul(0.72), bed).mul(smoothstep(-0.02, 0.10, bed)), wf = bed.mul(1.1).add(1);
-      const front = smoothstep(0, 0.5, back).mul(smoothstep(wf.add(2.8), wf.mul(0.6), back)).mul(0.88), tail = exp(back.mul(-0.08)).mul(0.62).mul(smoothstep(0, 1, back));
+      const own = fract(id.mul(0.6180339)).toVar(), seg = smoothstep(-0.16, 0.10, texture(noise, W.mul(13 / 4096).add(id.mul(0.173))).level(3).g.sub(0.5)).toVar(), hb = own.mul(0.7).add(0.75), zone = smoothstep(hb, hb.mul(0.72), bed).mul(smoothstep(-0.02, 0.10, bed)), wf = bed.mul(1.1).add(1);
+      const front = smoothstep(0, 0.5, back).mul(smoothstep(wf.add(2.8), wf.mul(0.6), back)).mul(0.88), tail = exp(back.mul(-0.075)).mul(0.80).mul(smoothstep(0, 1, back));
       const brk = mix(max(front, tail), float(0.24), smoothstep(LW * 0.12, LW * 0.45, px)).mul(zone).mul(surf).mul(seg);
       const lace = smoothstep(0.16, 0.015, bed.add(run).sub(0.02).max(0)).mul(surf.mul(0.62).add(0.03)), caps = n0.z.mul(g.x).add(n1.z.mul(g.y).mul(0.8)).mul(r1.mul(0.6).add(0.4)).mul(smoothstep(4.5, 9, this.windSpeed));
       const amount = saturate(brk.add(lace).add(caps)).toVar(), th = amount.oneMinus(), foam = mix(smoothstep(th.sub(0.04), th.add(0.34), ft.a.mul(0.74).add(ft2.a.mul(0.28))).mul(0.94), amount.mul(0.55), smoothstep(0.5, 3.5, px)).mul(smoothstep(0.02, 0.2, amount)).toVar();
       // --- light from below the surface; near the camera the bottom shimmers with refraction
       const N0 = vec3(0, 1, 0), sh = groundLight(this.d, P, N0).toVar(), Lc = vec3(light.sea).toVar(), sunUp = max(light.dir.y, 0);
       const caus = texture(this.foamTex, W.mul(521 / 4096).add(vec2(F.time.mul(0.02), F.time.mul(-0.013))).add(sl.mul(0.03))).r.mul(texture(this.foamTex, W.yx.mul(433 / 4096).add(F.time.mul(0.017))).r).mul(3.2).sub(0.8);
-      alb.mulAssign(caus.mul(smoothstep(300, 60, dist)).mul(smoothstep(7, 1.0, dep)).mul(0.42).add(1));
+      alb.mulAssign(caus.mul(smoothstep(300, 60, dist)).mul(smoothstep(7, 1.0, dep)).mul(smoothstep(0.05, 0.5, dep)).mul(0.42).add(1));
       const nv = saturate(dot(n, V)).toVar(), sig = sqrt(var2).toVar(), fr = pow(nv.oneMinus(), exp(sig.mul(-2.69)).mul(5)).div(pow(sig, 1.5).mul(22.7).add(1)).mul(0.98).add(0.02).toVar();
       const crest = max(vH.x, 0).mul(smoothstep(900, 100, dist)), thru = pow(saturate(dot(V, light.dir.mul(vec3(-1, 0, -1)))), 3).mul(crest).mul(0.09);
       const under = alb.div(Math.PI).mul(Lc.mul(sh).mul(sunUp.mul(0.94))).add(alb.mul(light.skyDiffuse(N0)).mul(0.94)).add(vec3(0.02, 0.11, 0.10).mul(Lc).mul(sh).mul(thru));
@@ -87,9 +87,11 @@ export class Ocean {
       const out = mix(under, sky, fr).add(Lc.mul(sh).mul(glit)).toVar();
       const white = vec3(0.78, 0.80, 0.80).mul(ft.a.mul(0.35).add(0.72)), lit = white.mul(Lc.mul(sh).mul(saturate(dot(n, light.dir)).mul(0.6).add(sunUp.mul(0.4))).div(Math.PI).add(light.skyDiffuse(N0)));
       out.assign(mix(out, lit, foam));
-      return vec4(atm.aerial(out, dist, screenUV), edge);
+      // the last centimetres fade to wet sand as the terrain draws it, so the water's edge needs no blending and the sea can be drawn first
+      out.assign(mix(under.mul(0.60).add(sky.mul(0.02)), out, edge));
+      return toned(atm.aerial(out, dist, screenUV));
     })();
-    const mat = rawMaterial('ocean', vertex, fragment, { transparent: true, depthWrite: true }); return mat;
+    return rawMaterial('ocean', vertex, fragment);
   }
   private waveUv(w: N, i: number): N { return w.div(PATCH[i]); }
   sync() { this.patches.sync(); }

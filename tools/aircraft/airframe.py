@@ -150,7 +150,9 @@ def _upper_ctrl(s):
     w = float(smootherstep(4.0, 5.2, s))
     # outer three points must follow the lip exactly between A and B
     out = lerp(fore, mid, w)
-    if s > 4.80:
+    if s <= 4.80:
+        out[7] = fore[7]          # the chine itself: the lower body starts on the same line
+    else:
         out[7] = mid[7]
         w2 = float(smoothstep(4.80, 5.1, s))
         out[6] = lerp(out[6], mid[6], w2)
@@ -221,7 +223,7 @@ _zb_f = pch([0, .04, .1, .25, .5, .9, 1.4, 2.0, 2.6, 3.2, 4.6, 5.53, 6.6],
             [0, -.024, -.058, -.122, -.205, -.300, -.402, -.495, -.555, -.580, -.584, -.600, -.600])
 _v1y = pch([0, .25, .5, 1.2, 2.0, 3.0, 4.0, 4.8, 5.53, 6.6], [.80, .81, .81, .80, .765, .675, .545, .455, .43, .40])
 _v1z = pch([0, .25, .5, 1.2, 2.0, 3.0, 4.0, 4.8, 5.53, 6.6], [.56, .56, .57, .59, .60, .62, .64, .64, .64, .64])
-_v2y = pch([0, .5, 1.2, 2.0, 3.0, 4.0, 4.8, 5.53, 6.6], [.36, .36, .34, .30, .265, .215, .165, .14, .13])
+_v2y = pch([0, .5, 1.2, 2.0, 3.0, 4.0, 4.8, 5.53, 6.6], [.36, .36, .34, .30, .265, .215, .180, .2025, .238])
 _fy = pch([4.80, 5.2, 5.69, 6.6], [.900, .865, .800, .700])
 
 
@@ -237,7 +239,9 @@ def L_fore_section(s, n_leg=5, n_arc=6):
          (yc * float(_v2y(s)), zb),
          (0.0, zb)]
     r = 0.30 * yc + 0.02
-    return fillet_poly(V, [r * 1.25, r], n_leg, n_arc)
+    # the lower edge sharpens towards the intake, where it meets the foot of the splitter plate
+    k = min(max((s - 4.0) / 1.53, 0.0), 1.0)
+    return fillet_poly(V, [r * 1.25, r * (1 - k * k * (3 - 2 * k)) + 0.004], n_leg, n_arc)
 
 
 # ---------------------------------------------------------------- lower main body

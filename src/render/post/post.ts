@@ -41,10 +41,13 @@ export class Post {
   /** Current exposure multiplier, for materials that must hold a constant screen brightness. */
   get exposure(): N { return this.expCur.sample(vec2(0.5)).level(0).r; }
 
+  /** The main picture at a place on screen, see `toned`. */
+  private hdr(q: N): N { const s = this.src.sample(q).level(0).toVar(); return s.rgb.div(max(s.a, 1e-4)); }
+
   private build() {
     // --- 13-tap downsample; the first level suppresses isolated bright samples
     const down = (src: N, px: N, first: boolean) => Fn(() => {
-      const q = uv(), s = (x: number, y: number) => src.sample(q.add(px.mul(vec2(x, y)))).level(0).rgb;
+      const q = uv(), s = (x: number, y: number) => { const at = q.add(px.mul(vec2(x, y))); return first ? this.hdr(at) : src.sample(at).level(0).rgb; };
       const w = (c: N) => (first ? c.div(dot(c, LUMA).mul(0.25).add(1)) : c), u = (c: N) => (first ? c.div(max(dot(c, LUMA).mul(-0.25).add(1), 0.02)) : c);
       const a = w(s(-1, -1)).add(w(s(1, -1))).add(w(s(-1, 1))).add(w(s(1, 1))).mul(0.125);
       const b = w(s(-2, -2)).add(w(s(2, -2))).add(w(s(-2, 2))).add(w(s(2, 2))).mul(0.03125);
@@ -78,7 +81,7 @@ export class Post {
       // darker, as with a photographer who knows how strong the light is, or a grey aircraft would come out white.
       const avg = exp(sum.div(wt)).toVar(), gain = this.key.div(avg).mul(pow(max(avg.div(0.24), 1), 0.42)).toVar(), target = clamp(min(gain, pow(gain.div(1.4), 0.5).mul(1.4)), this.limits.x, this.limits.y), prev = this.expPrev.sample(vec2(0.5)).level(0).r;
       // how much of the sun's disc is in view: bright samples in a small spiral around it
-      const seen = float(0).toVar(); for (let k = 0; k < 14; k++) { const a = k * 2.399963, r = Math.sqrt((k + 0.5) / 14) * 0.85; seen.addAssign(step(45, dot(this.src.sample(this.sunUv.xy.add(this.sunR.mul(vec2(Math.cos(a) * r, Math.sin(a) * r)))).level(0).rgb, LUMA))); }
+      const seen = float(0).toVar(); for (let k = 0; k < 14; k++) { const a = k * 2.399963, r = Math.sqrt((k + 0.5) / 14) * 0.85; seen.addAssign(step(45, dot(this.hdr(this.sunUv.xy.add(this.sunR.mul(vec2(Math.cos(a) * r, Math.sin(a) * r)))), LUMA))); }
       const vis = seen.div(14).mul(this.sunUv.z), was = this.expPrev.sample(vec2(0.5)).level(0).g;
       return vec4(mix(select(prev.greaterThan(0), prev, target), target, this.adapt), mix(was, vis, max(this.adapt, 0.35)), 0, 1);
     })(), 'meter');
@@ -97,12 +100,12 @@ export class Post {
       const foe = this.motion.xy, r = q.sub(foe), amt = this.motion.z, asp = this.pan.z, tan = vec2(q.y.sub(0.5).negate().div(asp), q.x.sub(0.5).mul(asp)).mul(this.motion.w);
       const keep = length(q.sub(this.still.xy).mul(vec2(asp, 1))), vel = r.mul(amt).mul(smoothstep(0.12, 0.75, length(r))).add(tan).add(this.pan.xy).mul(smoothstep(this.still.z.mul(0.8), this.still.z.mul(1.5).add(0.02), keep)).toVar();
       const n = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))))).toVar();
-      const c = this.src.sample(q).level(0).rgb.toVar();
-      If(length(vel).greaterThan(0.0006), () => { const b = c.toVar(); for (let k = 1; k <= 5; k++) { const s = this.src.sample(q.add(vel.mul(n.add(k - 1).div(5).sub(0.5)))).level(0).rgb.toVar(); b.addAssign(s.mul(min(float(40).div(max(s.r, max(s.g, s.b)).add(1e-3)), 1))); } c.assign(b.div(6)); });
+      const c = this.hdr(q).toVar();
+      If(length(vel).greaterThan(0.0006), () => { const b = c.toVar(); for (let k = 1; k <= 5; k++) { const s = this.hdr(q.add(vel.mul(n.add(k - 1).div(5).sub(0.5)))).toVar(); b.addAssign(s.mul(min(float(40).div(max(s.r, max(s.g, s.b)).add(1e-3)), 1))); } c.assign(b.div(6)); });
       c.assign(mix(c, bloom.sample(q).level(0).rgb, this.bloomStrength));
       // light of the sun scattered inside the lens: a tight core and a faint wide veil
       const g = length(q0.sub(this.sunUv.xy).mul(this.tan).mul(2 * 57.3)).toVar(), sv = this.expCur.sample(vec2(0.5)).level(0).g;
-      c.addAssign(this.sunCol.mul(sv.mul(this.glare)).mul(exp(g.mul(-1.5)).mul(2.2).add(exp(g.mul(-0.42)).mul(0.24)).add(exp(g.mul(-0.10)).mul(0.030))));
+      c.addAssign(this.sunCol.mul(sv.mul(this.glare)).mul(exp(g.mul(-1.15)).mul(3.2).add(exp(g.mul(-0.42)).mul(0.26)).add(exp(g.mul(-0.10)).mul(0.030))));
       c.mulAssign(this.exposure.mul(this.exposureBias));
       const p = q0.sub(0.5), d2 = dot(p, p);
       c.mulAssign(d2.mul(this.vignette).mul(2).oneMinus());
@@ -115,7 +118,7 @@ export class Post {
       c.assign(mix(c, c.mul(vec3(1.5, 0.35, 0.3)), this.redout));
       // Curves that treat each channel alone turn bright orange into yellow. Warm highlights keep half of their own hue,
       // and what is far brighter than the picture can show (the sun itself, burner cores) goes white.
-      const hot = max(c.r, max(c.g, c.b)).add(1e-5).toVar(), peak = aces(vec3(hot.mul(1.55))).g, own = mix(c.div(hot).mul(peak), vec3(peak), peak.mul(peak).mul(peak).mul(0.35).add(smoothstep(7, 70, hot).mul(0.6))), warm = smoothstep(0.08, 0.55, c.r.sub(c.b).div(hot)).mul(0.55);
+      const hot = max(c.r, max(c.g, c.b)).add(1e-5).toVar(), peak = aces(vec3(hot.mul(1.55))).g, own = mix(c.div(hot).mul(peak), vec3(peak), peak.mul(peak).mul(peak).mul(0.30).add(saturate(log(hot.div(2.6)).mul(0.40)).mul(0.68))), warm = smoothstep(0.08, 0.55, c.r.sub(c.b).div(hot)).mul(0.55);
       const t = mix(aces(c.mul(1.55)), own, warm).mul(this.fade);
       const s = select(t.lessThanEqual(vec3(0.0031308)), t.mul(12.92), pow(max(t, vec3(1e-6)), vec3(1 / 2.4)).mul(1.055).sub(0.055));
       return vec4(s.add(n.sub(0.5).div(255)), 1);

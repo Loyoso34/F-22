@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
+import { stitch } from './stitch.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const src = path.join(here, 'out');
@@ -48,15 +49,15 @@ const info = {};
 for (const [name, g] of Object.entries(man.groups)) {
   let o = g.offset;
   const take = (T, n) => { const b = bin.buffer.slice(bin.byteOffset + o, bin.byteOffset + o + n * T.BYTES_PER_ELEMENT); o += Math.ceil((n * T.BYTES_PER_ELEMENT) / 4) * 4; return new T(b); };
-  const n = g.verts;
-  const pos = take(Float32Array, n * 3), nor = take(Float32Array, n * 3), uv = take(Float32Array, n * 2), uv2 = take(Float32Array, n * 2), ids = take(Uint8Array, n * 4), idx = take(Uint32Array, g.tris * 3);
+  const raw = { pos: take(Float32Array, g.verts * 3), nor: take(Float32Array, g.verts * 3), uv: take(Float32Array, g.verts * 2), uv2: take(Float32Array, g.verts * 2), ids: take(Uint8Array, g.verts * 4), idx: take(Uint32Array, g.tris * 3) };
+  const { pos, nor, uv, uv2, ids, idx, stats } = stitch(raw, { step: POS_SCALE / 32767 }), n = pos.length / 3; console.log(name, JSON.stringify(stats));
   // --- LODs share the vertex buffer
   const sets = [idx];
   const attr = new Float32Array(n * 5);
   for (let i = 0; i < n; i++) { attr[i * 5] = nor[i * 3]; attr[i * 5 + 1] = nor[i * 3 + 1]; attr[i * 5 + 2] = nor[i * 3 + 2]; attr[i * 5 + 3] = uv[i * 2] * 8; attr[i * 5 + 4] = uv[i * 2 + 1] * 8; }
   let prev = idx;
   for (const [ratio, err] of LODS[name] ?? []) {
-    const target = Math.max(12, Math.floor((g.tris * ratio)) * 3);
+    const target = Math.max(12, Math.floor(((idx.length / 3) * ratio)) * 3);
     let [res, e] = MeshoptSimplifier.simplifyWithAttributes(prev, pos, 3, attr, 5, [0.25, 0.25, 0.25, 0.1, 0.1], null, target, err, ['ErrorAbsolute' in {} ? 'ErrorAbsolute' : 'Prune'].filter(Boolean));
     if (res.length > target * 1.6) [res, e] = MeshoptSimplifier.simplify(prev, pos, 3, target, err * 2, ['Prune']);
     sets.push(new Uint32Array(res)); prev = new Uint32Array(res);

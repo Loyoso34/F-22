@@ -63,9 +63,9 @@ export class Vapour {
     const fragment = Fn(() => {
       const d = vP.sub(F.camPos).toVar(), dist = length(d).toVar(), V = d.div(dist).toVar(), n = normalize(cross(dFdx(vP), dFdy(vP))), cs = max(abs(dot(n, V)), 0.16), tau = density().mul(name === 'vortex' ? float(1.6) : min(float(0.36).div(cs), 1.6)), a = saturate(exp(tau.negate()).oneMinus().mul(smoothstep(0.5, 2.5, dist))).toVar();
       const c = dot(V, light.dir), hg = (g: number) => float((1 - g * g) / (4 * Math.PI)).div(pow(max(float(1 + g * g).sub(c.mul(2 * g)), 1e-3), 1.5)), L = light.lightAt(vP.y).mul(this.ac.sunVis), col = L.mul(hg(0.55).mul(0.7).add(0.15)).add(light.skyDiffuse(vec3(0, 1, 0)).mul(0.62)).add(light.skyDiffuse(vec3(0, -1, 0)).mul(0.38)).add(light.local(vP, vec3(0, -1, 0)).mul(0.6));
-      return vec4(atm.aerial(col, dist, screenUV).mul(a), a.oneMinus());
+      return vec4(atm.aerial(col, dist, screenUV).mul(a), a);
     })();
-    const m = rawMaterial(name, vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, side: THREE.DoubleSide }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.SrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
+    const m = rawMaterial(name, vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, side: THREE.DoubleSide }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
   }
   update(k: { wing: number; core: number; shock: number }, alpha: number, beta: number, speed: number, dt: number) {
     this.wing.value = k.wing; this.core.value = k.core; this.shock.value = k.shock; this.alpha.value = alpha; this.slip.value = beta; this.aft.value = ((this.aft.value as number) + Math.min(speed, 240) * dt * 0.35) % 4096; [k.wing, k.core, k.shock].forEach((x, i) => { this.meshes[i].visible = x > 0.015; });

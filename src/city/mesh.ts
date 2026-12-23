@@ -3,7 +3,7 @@
 /** Surface types understood by the structure material. */
 export const MAT = {
   CONCRETE: 0, CURTAIN: 1, BALCONY: 2, OFFICE: 3, STUCCO: 4, HOUSE: 5, TILE: 6, SHINGLE: 7, FLAT: 8, METAL: 9, ROAD: 10, SLAB: 11, LAWN: 12, POOL: 13, STEEL: 14, CONTAINER: 15, NEON: 16, WOOD: 17,
-  GLOSS: 18, GLASS: 19, PARKING: 20, HEDGE: 21, RUNWAY: 22, TAXIWAY: 23, APRON: 24, LAMP: 25, SIGN: 26, HELIPAD: 27, FENCE: 28, SAND: 29, TRUNK: 30, LEAF: 31,
+  GLOSS: 18, GLASS: 19, PARKING: 20, HEDGE: 21, RUNWAY: 22, TAXIWAY: 23, APRON: 24, LAMP: 25, SIGN: 26, HELIPAD: 27, FENCE: 28, SAND: 29, TRUNK: 30, LEAF: 31, SHOP: 32,
 } as const;
 /** Linear colours addressed by index from vertex data. */
 export const PALETTE: [number, number, number][] = [

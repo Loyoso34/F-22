@@ -123,11 +123,18 @@ def body_upper(n=34):
 
 def body_lower_fore(nl=7, na=8):
     B = MeshBuf()
-    S = np.r_[5.53 * (np.linspace(0, 1, 50) ** 1.35), np.linspace(5.53, 6.30, 6)[1:]]
+    # towards the intake the rows lean back with the splitter plate, so that its shadow falls along them
+    S = np.r_[4.80 * (np.linspace(0, 1, 46) ** 1.30), np.linspace(4.80, 6.30, 12)[1:]]
     rows = []
     for s in S:
+        low = s + 0.73 * float(smoothstep(3.0, 4.80, s)) if s <= 4.80 else lerp(5.53, 6.30, (s - 4.80) / 1.50)
         c = L_fore_section(s, nl, na)
-        rows.append(np.c_[np.full(len(c), s), c])
+        sj = np.full(len(c), s)
+        for _ in range(2 if low > s + 1e-6 else 0):
+            f = np.clip((c[0, 1] - c[:, 1]) / (c[0, 1] - c[-1, 1]), 0, 1)
+            sj = lerp(s, low, f)
+            c = np.array([L_fore_section(x, nl, na)[j] for j, x in enumerate(sj)])
+        rows.append(np.c_[sj, c])
     B.grid(np.array(rows), ch(M_SKIN, CH_LF), flip=True)
     return B
 
@@ -207,15 +214,24 @@ def rounded_quad(corners, r, n_side, n_arc):
 
 
 ENG_Y, ENG_Z, ENG_R = 0.665, 0.125, 0.510
-FACE_S = 10.60
+FACE_S = 11.10
+# the lip stands off the fuselage: a slot, widest at the top, lets the slow air along the nose pass by
+LIP_A2 = lerp(LIP_A, LIP_B, 0.101)
+LIP_D2 = lerp(LIP_D, LIP_C, 0.004)
+
+
+def fore_side(s, z):
+    """Outer half width of the lower forebody at station s and height z."""
+    c = L_fore_section(float(np.clip(s, 0, 6.30)), 7, 8)
+    k = int(np.argmin(np.abs(c[:, 1] - c[-1, 1]) > 1e-4))     # up to the belly corner
+    return float(np.interp(max(z, c[k, 1]), c[:k + 1, 1][::-1], c[:k + 1, 0][::-1]))
 
 
 def intake():
     B = MeshBuf()
     ns, na = 7, 5
-    lipc = np.array([LIP_A, LIP_B, LIP_C, LIP_D])
+    lipc = np.array([LIP_A2, LIP_B, LIP_C, LIP_D2])
     loop0 = rounded_quad(lipc, 0.004, ns, na)
-    n = len(loop0)
     cen0 = lipc.mean(0)
 
     def inset(corners, d, ds):
@@ -237,44 +253,53 @@ def intake():
     loops = [loop0]
     for d, ds, r in [(0.007, 0.012, 0.02), (0.016, 0.06, 0.05), (0.030, 0.16, 0.10), (0.045, 0.34, 0.14), (0.055, 0.60, 0.16)]:
         loops.append(rounded_quad(inset(lipc, d, ds), r, ns, na))
-    # morph toward the circular engine face; plan offset of the raked lip washes out
+    # S-bend: up over the weapon bay and in towards the engine, so that no straight line leads from the lip to the fan
     base = inset(lipc, 0.058, 0.0)
-    ang = None
-    for t in np.linspace(0.12, 1, 17):
-        e = smootherstep(0.0, 1.0, t)
-        s_mid = lerp(cen0[0] + 0.6, FACE_S, t)
-        rake = (base[:, 0] - cen0[0]) * (1 - smoothstep(0.0, 0.42, t))
+    s0 = cen0[0] + 0.6
+    st = [s0, 7.15, 8.40, 9.60, FACE_S]
+    cy_, cz_ = pch(st, [cen0[1], 0.88, 0.545, 0.550, ENG_Y]), pch(st, [cen0[2], 0.03, 0.470, 0.400, ENG_Z])
+    ra_, rb_ = pch(st, [0.56, 0.52, 0.465, 0.470, ENG_R]), pch(st, [0.50, 0.42, 0.290, 0.360, ENG_R])
+    for t in np.linspace(0.05, 1, 25):
+        s_mid = lerp(s0, FACE_S, t)
+        rake = (base[:, 0] - cen0[0]) * (1 - smoothstep(0.0, 0.40, t))
         q = base.copy()
-        cy = lerp(cen0[1], ENG_Y, e); cz = lerp(cen0[2], ENG_Z, e)
-        shr = lerp(1.0, 0.90, smoothstep(0, .6, t))
+        cy, cz, ra, rb = float(cy_(s_mid)), float(cz_(s_mid)), float(ra_(s_mid)), float(rb_(s_mid))
+        shr = lerp(1.0, 0.72, smoothstep(0, .6, t))
         q[:, 1] = cy + (base[:, 1] - cen0[1]) * shr
         q[:, 2] = cz + (base[:, 2] - cen0[2]) * shr
         q[:, 0] = s_mid + rake
-        L = rounded_quad(q, lerp(0.16, 0.34, e), ns, na)
-        # blend to circle by angle
+        L = rounded_quad(q, lerp(0.16, 0.34, t), ns, na)
         rel = L[:, 1:] - np.array([cy, cz])
-        a = np.arctan2(rel[:, 1], rel[:, 0])
-        circ = np.stack([L[:, 0], cy + ENG_R * np.cos(a), cz + ENG_R * np.sin(a)], 1)
-        w = smoothstep(0.15, 0.95, t)
-        L = lerp(L, circ, w)
-        loops.append(L)
+        a = np.arctan2(rel[:, 1] / rb, rel[:, 0] / ra)
+        ell = np.stack([L[:, 0], cy + ra * np.cos(a), cz + rb * np.sin(a)], 1)
+        loops.append(lerp(L, ell, smoothstep(0.02, 0.45, t)))
+    # the casing runs past the fan, so that no light shows around the blades
+    loops.append(loops[-1] + np.array([0.13, 0, 0]))
     P = np.array(loops)
     P = np.concatenate([P, P[:, :1]], 1)
     B.grid(P, M_DUCT, flip=True)
-    # --- splitter plate inboard face and diverter wedge closing the gap
-    mm = 14
-    t = np.linspace(0, 1, mm)[:, None]
-    Lad = lerp(LIP_A, LIP_D, t)
-    rows = [Lad]
-    aft = lerp(np.array([6.05, 0.800, 0.340]), np.array([6.30, 0.115, -0.585]), t)
-    for v in (0.02, 0.08, 0.3, 0.6, 0.85, 1.0):
-        r = lerp(Lad, aft, v)
-        th = 0.030 * min(1, v / 0.08)
-        # inboard offset gives the plate its thickness
-        r[:, 1] -= th * 0.80
-        r[:, 2] += th * 0.0
+    # --- inboard face of the splitter plate, closing onto the fuselage side further aft
+    mm = 18
+    vs = np.r_[0, 0.02, 0.06, 0.15, 0.30, 0.45, 0.60, 0.75, 0.90, 1.0]
+    rows, floor, roof = [], [], []
+    for t in np.linspace(0, 1, mm):
+        l = lerp(LIP_A2, LIP_D2, t)
+        end_s, end_z = lerp(5.90, 6.28, t), lerp(0.345, -0.585, t)
+        g0 = l[1] - fore_side(l[0], l[2])
+        r = []
+        for v in vs:
+            s, z = lerp(l[0], end_s, v), lerp(l[2], end_z, v)
+            r.append((s, fore_side(s, z) + g0 * (1 - float(smoothstep(0.25, 1, v))) - 0.012 * v, z))
         rows.append(r)
-    B.grid(np.array(rows), M_DARK, flip=True)
+    R = np.array(rows).transpose(1, 0, 2)
+    B.grid(R, M_DARK, flip=True)
+    for edge, top, first in ((R[:, 0], True, LIP_A), (R[:, -1], False, LIP_D)):
+        w = []
+        for p in edge:
+            c = L_fore_section(float(p[0]), 7, 8)
+            w.append((p[0], c[0, 0] - 0.004, p[2]) if top else (p[0], fore_side(p[0], -9.0) - 0.004, p[2]))
+        w = np.array(w)
+        B.grid(np.concatenate([[[first, first]], np.stack([edge, w], 1)]), M_DARK, flip=top)
     return B
 
 
@@ -301,7 +326,7 @@ def fan_face():
     prof = [(-0.30, 0.004), (-0.24, .055), (-0.16, .100), (-0.07, .138), (0.03, .158)]
     P = np.array([[(x, r * np.cos(a), r * np.sin(a)) for a in th] for x, r in prof])
     B.grid(P, M_FAN, flip=True)
-    ring = np.array([(0.10, ENG_R * np.cos(a), ENG_R * np.sin(a)) for a in th[:-1]])
+    ring = np.array([(0.10, 1.03 * ENG_R * np.cos(a), 1.03 * ENG_R * np.sin(a)) for a in th[:-1]])       # reaches into the casing: no light past its edge
     B.fan(ring, M_DARK, flip=False)
     return B
 

@@ -3,7 +3,7 @@ import { If, cameraProjectionMatrix, cameraViewMatrix, dot, float, length, max, 
 import type { N } from './tsl';
 import { makeTarget } from './gpu';
 import { LAYER } from './shadows';
-import { depthMode, makeCurve, mirrorY, mirrored } from './space';
+import { depthMode, makeCurve, mirrorY, mirrored, toneCap, toneWeight } from './space';
 import type { RenderEngine } from './engine';
 
 /** The main camera reflected in the water plane. The picture comes out upside down, which keeps triangle winding intact. */
@@ -33,7 +33,7 @@ export class Mirror {
     if (this.n++ % this.every && this.target.width > 4) return;
     const w = Math.max(32, Math.round(e.width / 3)), v = Math.max(16, Math.round(e.height / 3)); if (this.target.width !== w || this.target.height !== v) { this.target.setSize(w, v); this.size.value.set(w, v); }
     FLIP.makeScale(1, -1, 1).setPosition(0, 2 * this.plane, 0); e.scene.updateMatrixWorld(); cam.fov = e.camera.fov; cam.near = e.camera.near; cam.far = e.camera.far; cam.updateProjectionMatrix(); cam.matrixWorld.multiplyMatrices(FLIP, e.camera.matrixWorld); cam.matrixWorldInverse.copy(cam.matrixWorld).invert();
-    const px = e.frame.pixel.value as number; e.frame.pixel.value = (px * e.height) / v; mirrored.value = 1; r.setRenderTarget(this.target); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(e.scene, cam); mirrored.value = 0; e.frame.pixel.value = px;
+    const px = e.frame.pixel.value as number; e.frame.pixel.value = (px * e.height) / v; mirrored.value = 1; const tw = toneWeight.value, tc = toneCap.value; toneWeight.value = 0; toneCap.value = 5; r.setRenderTarget(this.target); r.setClearColor(0x000000, 0); r.clear(true, true, false); r.render(e.scene, cam); mirrored.value = 0; toneWeight.value = tw; toneCap.value = tc; e.frame.pixel.value = px;
   }
   /** Distance in km to what the mirror shows at a screen position, 0 for sky. `ray` has unit depth along the view axis. */
   private depthAt(suv: N): N {

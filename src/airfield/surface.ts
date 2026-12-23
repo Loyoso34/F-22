@@ -128,7 +128,7 @@ export class AirfieldSurface {
       const q = normalize(mix(n, N0, pud)).toVar(), R2 = reflect(V.negate(), q).toVar(), env = light.env(R2, rough).toVar(); if (this.d.mirror) If(F.wet.greaterThan(0.02), () => { env.assign(mix(env, this.d.mirror!.reflect(P, R2, mix(float(0.055), float(0.0025), pud), env, screenUV, dist), smoothstep(0.02, 0.2, F.wet))); });
       const out = light.shade({ albedo: alb, N: q, V, rough, shadow: groundLight(this.d, P, N0), light: light.lightAt(P.y), env }).toVar();
       out.addAssign(alb.mul(light.local(P, N0))); const flood = texture(glowMap, vU).r, lit = alb.div(Math.PI).mul(glow.mul(160 * Math.PI).add(vec3(1, 0.90, 0.74).mul(flood.mul(flood).mul(64)))); out.addAssign(lit.mul(F.pre.mul(NIT)).mul(this.lights));
-      return vec4(atm.aerial(out, dist, screenUV), cov);
+      return vec4(atm.aerial(out, dist, screenUV).mul(cov), cov);
     })();
     return rawMaterial('airfield', vertex, fragment, { alphaToCoverage: true });
   }

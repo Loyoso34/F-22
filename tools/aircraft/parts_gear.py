@@ -69,9 +69,11 @@ def cockpit_opening(off=0.055, n=40):
 
 
 # ------------------------------------------------------------------ bay outlines
-NOSE_BAY = np.array([[4.40, 0.0], [4.62, 0.245], [6.02, 0.245], [6.24, 0.0], [6.02, -0.245], [4.62, -0.245]])
-# half polygon helper used for clipping the right half only (y >= 0)
-NOSE_BAY_R = np.array([[4.40, -0.01], [4.40, 0.0], [4.62, 0.245], [6.02, 0.245], [6.24, 0.0], [6.24, -0.01]])
+# nose bay: half width over the station, wide around the wheel, narrow between the feet of the splitter plates
+NOSE_S, NOSE_W = np.array([4.40, 4.62, 5.24, 5.50, 6.02, 6.24]), np.array([0.0, 0.245, 0.245, 0.165, 0.165, 0.0])
+# the same outline of the right half as two convex pieces for clipping
+NOSE_BAY_R = [np.array([[4.40, -0.01], [4.40, 0.0], [4.62, 0.245], [5.24, 0.245], [5.50, 0.165], [5.50, -0.01]]),
+              np.array([[5.50, -0.01], [5.50, 0.165], [6.02, 0.165], [6.24, 0.0], [6.24, -0.01]])]
 
 # main bay in side projection (s, z): chevron ends like the reference panel lines
 MAIN_SIDE = np.array([[11.42, 0.085], [12.36, 0.085], [12.64, -0.235], [12.34, -0.62], [11.42, -0.62], [11.30, -0.27]])
@@ -92,12 +94,11 @@ def apply_openings(up, lof, lom):
     """Cut cockpit aperture and gear bays out of the right-half skin patches."""
     co = cockpit_opening()
     up2 = clip_outside_convex(up, co, PLAN, keep_test=lambda q: (q[:, 2] > 0.3).any())
-    b = NOSE_BAY_R
-    lof2 = clip_outside_convex(lof, b, PLAN)
-    lom2 = clip_outside_convex(lom, b, PLAN)
-    side_ok = lambda q: (q[:, 1] > 0.9).any() and (q[:, 2] < 0.12).any()
-    lom2 = clip_outside_convex(lom2, MAIN_SIDE, SIDE, keep_test=side_ok)
-    lom2 = clip_outside_convex(lom2, MAIN_BELLY, PLAN, keep_test=lambda q: (q[:, 2] < -0.30).any())
+    lof2, lom2 = lof, lom
+    for b in NOSE_BAY_R:
+        lof2, lom2 = clip_outside_convex(lof2, b, PLAN), clip_outside_convex(lom2, b, PLAN)
+    lom2 = clip_outside_convex(lom2, MAIN_SIDE, SIDE, keep_test=MAIN_SIDE_OK)
+    lom2 = clip_outside_convex(lom2, MAIN_BELLY, PLAN, keep_test=MAIN_BELLY_OK)
     return up2, lof2, lom2
 
 
@@ -133,13 +134,6 @@ def keep_inside_convex(buf, outline, proj, keep_test=None):
         if len(poly) >= 3:
             out.poly([p[0] for p in poly], m)
     return out
-
-
-def shrink(poly, d):
-    p = np.asarray(poly, float); c = p.mean(0)
-    v = p - c
-    L = np.linalg.norm(v, axis=1)[:, None]
-    return c + v * (1 - d / L)
 
 
 def thicken(panel, inward, th=0.022, mat=M_BAY, skin=None):
@@ -178,36 +172,31 @@ def thicken(panel, inward, th=0.022, mat=M_BAY, skin=None):
     return out
 
 
+MAIN_SIDE_OK = lambda q: (q[:, 1] > 0.9).any() and (q[:, 2] < 0.12).any()
+MAIN_BELLY_OK = lambda q: (q[:, 2] < -0.30).any()
+
+
 def gear_doors(lof, lom):
-    """Door panels cut from the very same skin so they close flush."""
+    """Door panels: exactly the skin that the openings remove, so they close without a gap."""
     doors = {}
-    # nose: right half door, hinged along its outer edge
-    b = shrink(NOSE_BAY_R + np.array([0, 0.0]), 0.010)
-    b = np.array([[4.415, 0.004], [4.627, 0.238], [6.013, 0.238], [6.225, 0.004]])
-    pan = keep_inside_convex(lof, b, PLAN)
-    pan.merge(keep_inside_convex(lom, b, PLAN))
+    # nose: right half door, hinged along its outer edge. Ahead of the intake lip the skin is the forebody, behind it the belly.
+    pan = MeshBuf()
+    for b in NOSE_BAY_R:
+        pan.merge(keep_inside_convex(keep_inside_convex(lof, b, PLAN), [[4.0, -.1], [5.53, -.1], [5.53, .3], [4.0, .3]], PLAN))
+        pan.merge(keep_inside_convex(lom, b, PLAN))
     nd = thicken(pan, [0, 0, 1], 0.020)
-    z = float(L_fore_section(5.0)[:, 1].min())
     hz = lambda s, y: float(np.interp(y, L_fore_section(s)[::-1, 0], L_fore_section(s)[::-1, 1]))
-    doors['ng_door'] = (nd, np.array([4.63, 0.240, hz(4.63, .24)]), np.array([6.01, 0.240, hz(5.5, .24)]))
-    side_ok = lambda q: (q[:, 1] > 0.9).any() and (q[:, 2] < 0.12).any()
+    doors['ng_door'] = (nd, np.array([4.62, 0.245, hz(4.62, .245)]), np.array([5.24, 0.245, hz(5.24, .245)]))
+    # main: the side cut, then what the belly cut takes from the rest; divided along the split line
+    pan = keep_inside_convex(lom, MAIN_SIDE, SIDE, keep_test=MAIN_SIDE_OK)
+    pan.merge(keep_inside_convex(clip_outside_convex(lom, MAIN_SIDE, SIDE, keep_test=MAIN_SIDE_OK), MAIN_BELLY, PLAN, keep_test=MAIN_BELLY_OK))
+    half = lambda z0, z1: keep_inside_convex(pan, [[11.0, z0], [13.0, z0], [13.0, z1], [11.0, z1]], SIDE)
     ins = lambda v: np.tile(np.array([0, -0.62, 0.78]), (len(v), 1))
-    # main, upper/outer door
-    up = np.array([[11.43, 0.075], [12.35, 0.075], [12.63, -0.236], [12.595, MAIN_SPLIT_Z + .004], [11.315, MAIN_SPLIT_Z + .004], [11.31, -0.27]])
-    pan = keep_inside_convex(lom, up, SIDE, keep_test=side_ok)
-    d = thicken(pan, ins, 0.024)
-    y0, y1 = [float(np.interp(0.075, *_side_zy(s))) for s in (11.43, 12.35)]
-    doors['mg_door_u'] = (d, np.array([11.43, y0, 0.075]), np.array([12.35, y1, 0.075]))
-    # main, lower door: wraps the lower corner onto the belly
-    lo = np.array([[11.32, MAIN_SPLIT_Z - .004], [12.59, MAIN_SPLIT_Z - .004], [12.345, -0.61], [11.43, -0.61]])
-    pan = keep_inside_convex(lom, lo, SIDE, keep_test=lambda q: (q[:, 1] > 1.20).any() and (q[:, 2] < 0.0).any())
-    bel = np.array([[11.43, 0.61], [12.33, 0.61], [12.33, 1.215], [11.43, 1.215]])
-    # belly part (exclude what the side part already covers)
-    bp = keep_inside_convex(lom, bel, PLAN, keep_test=lambda q: (q[:, 2] < -0.30).any() and (q[:, 1] < 1.21).all())
-    pan.merge(bp)
-    d = thicken(pan, lambda v: np.tile(np.array([0, -0.35, 0.92]), (len(v), 1)), 0.024)
-    zb = float(L_body(11.9, 0.61))
-    doors['mg_door_l'] = (d, np.array([11.43, 0.61, float(L_body(11.43, .61))]), np.array([12.33, 0.61, float(L_body(12.33, .61))]))
+    y0, y1 = [float(np.interp(0.085, *_side_zy(s))) for s in (11.42, 12.36)]
+    doors['mg_door_u'] = (thicken(half(MAIN_SPLIT_Z, 1.0), ins, 0.024), np.array([11.42, y0, 0.085]), np.array([12.36, y1, 0.085]))
+    # the lower door wraps the corner onto the belly
+    doors['mg_door_l'] = (thicken(half(-1.5, MAIN_SPLIT_Z), lambda v: np.tile(np.array([0, -0.35, 0.92]), (len(v), 1)), 0.024),
+                          np.array([11.42, 0.60, float(L_body(11.42, .60))]), np.array([12.34, 0.60, float(L_body(12.34, .60))]))
     return doors
 
 
@@ -218,36 +207,43 @@ def _side_zy(s):
 
 
 # ------------------------------------------------------------------ bays
-def nose_bay():
+def skin_under(bufs, pts):
+    """Height of the skin at plan points (s, |y|), read from the panels themselves."""
+    T = []
+    for b in bufs:
+        v, f, _ = b.arrays()
+        T += [v[[q[0], q[i], q[i + 1]]] for q in f for i in range(1, len(q) - 1)]
+    T = np.array(T); a, b, c = T[:, 0], T[:, 1], T[:, 2]
+    d = (b[:, 1] - c[:, 1]) * (a[:, 0] - c[:, 0]) + (c[:, 0] - b[:, 0]) * (a[:, 1] - c[:, 1])
+    ok = np.abs(d) > 1e-12; a, b, c, d = a[ok], b[ok], c[ok], d[ok]
+    out = []
+    for s, y in pts:
+        y = abs(y); s = min(max(s, 4.0), 6.5)
+        u = ((b[:, 1] - c[:, 1]) * (s - c[:, 0]) + (c[:, 0] - b[:, 0]) * (y - c[:, 1])) / d
+        w = ((c[:, 1] - a[:, 1]) * (s - c[:, 0]) + (a[:, 0] - c[:, 0]) * (y - c[:, 1])) / d
+        k = (u > -1e-4) & (w > -1e-4) & (u + w < 1 + 1e-4)
+        out.append((u * a[:, 2] + w * b[:, 2] + (1 - u - w) * c[:, 2])[k].min())
+    return np.array(out)
+
+
+def nose_bay(lof, lom):
     B = MeshBuf()
-    o = NOSE_BAY
-    n = len(o)
     zt = 0.110
-    # rim follows the skin
-    def zskin(s, y):
-        if s < 5.53:
-            c = L_fore_section(s)
-            return float(np.interp(abs(y), c[::-1, 0], c[::-1, 1]))
-        return float(L_body(max(s, 7.0), abs(y))) * 0 - 0.60 - (s - 5.53) * 0.11
-    pts = []
-    for i in range(n):
-        a, b = o[i], o[(i + 1) % n]
-        for t in np.linspace(0, 1, 7)[:-1]:
-            pts.append(a + (b - a) * t)
-    pts = np.array(pts)
-    lo = np.array([[p[0], p[1], zskin(*p) + .004] for p in pts])
-    hi = np.array([[p[0], p[1] * .92, zt] for p in pts])
-    P = np.stack([lo, lerp(lo, hi, .5), hi])
-    P = np.concatenate([P, P[:, :1]], 1)
-    B.grid(P, M_BAY, flip=True)
-    B.fan(hi, M_BAY, flip=True)
+    S = np.unique(np.r_[NOSE_S, np.linspace(4.40, 6.24, 24)])
+    half = lambda s: np.interp(s, NOSE_S, NOSE_W)
+    W = half(S)
+    lo = skin_under((lof, lom), np.c_[S, W]) + .004            # the rim follows the skin
+    mid = lerp(lo, zt, .5)
+    rows = np.array([[(s, w, a), (s, .96 * w, m), (s, .92 * w, zt), (s, 0, zt), (s, -.92 * w, zt), (s, -.96 * w, m), (s, -w, a)] for s, w, a, m in zip(S, W, lo, mid)])
+    B.grid(rows, M_BAY, flip=False)
     # structural ribs
     for s in np.linspace(4.75, 5.95, 7):
+        w, z0 = float(half(s)), float(np.interp(s, S, lo)) + .03
         for sg in (-1, 1):
-            box(B, [s, sg * .222, -.20], [.018, .012, .28], M_BAY)
-        box(B, [s, 0, zt - .015], [.018, .21, .014], M_BAY)
+            box(B, [s, sg * (.94 * w - .008), (z0 + zt) / 2], [.018, .012, (zt - z0) / 2], M_BAY)
+        box(B, [s, 0, zt - .015], [.018, .86 * w, .014], M_BAY)
     # plumbing
-    for y in (-.17, -.13, .15, .19):
+    for y in (-.135, -.10, .115, .145):
         tube(B, [[4.60, y, .055], [5.2, y, .06], [6.0, y * .9, .05]], .010, M_DARK, 6)
     return B
 
@@ -455,10 +451,10 @@ def nose_gear():
     out = {}
     L = MeshBuf()                               # leg (retracts)
     knee = P + d * 0.60
-    cyl(L, P + np.array([0, -.21, 0]), P + np.array([0, .21, 0]), .040, None, G_PAINT, 18, bev=.006)
+    cyl(L, P + np.array([0, -.15, 0]), P + np.array([0, .15, 0]), .040, None, G_PAINT, 18, bev=.006)
     lathe(L, P - d * .02, d, [(0, .050), (.03, .062), (.10, .064), (.16, .058), (.50, .056), (.56, .064), (.62, .064), (.625, .046)], G_PAINT, 22)
     for sg in (-1, 1):                          # fork braces to the trunnion
-        beam_seg(L, P + np.array([0, sg * .17, 0]), P + d * .34 + np.array([0, sg * .035, 0]), .020, .024, G_PAINT)
+        beam_seg(L, P + np.array([0, sg * .125, 0]), P + d * .34 + np.array([0, sg * .035, 0]), .020, .024, G_PAINT)
     # steering collar and actuators
     lathe(L, P + d * .44, d, [(0, .066), (.01, .078), (.09, .078), (.10, .066)], G_DARK, 22)
     for sg in (-1, 1):
@@ -533,7 +529,7 @@ def main_gear():
     for sg in (-1, 1):
         beam_seg(L, P + np.array([sg * .24, 0, 0]), P + d * .42 + np.array([sg * .05, 0, 0]), .026, .030, G_PAINT)
     # side brace (folding) toward the inboard structure
-    beam_seg(L, P + d * .46 + np.array([0, -.03, -.03]), P + np.array([0, -.10, -.18]), .022, .028, G_PAINT)
+    beam_seg(L, P + d * .46 + np.array([0, -.03, -.03]), P + np.array([0, -.045, -.16]), .022, .028, G_PAINT)
     # retraction actuator
     cyl(L, P + np.array([.16, -.12, .02]), P + d * .30 + np.array([.10, -.05, .02]), .030, None, G_DARK, 14, bev=.004)
     cyl(L, P + d * .30 + np.array([.10, -.05, .02]), P + d * .44 + np.array([.06, -.02, 0]), .016, None, G_METAL, 12)

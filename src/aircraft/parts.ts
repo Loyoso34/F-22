@@ -87,7 +87,7 @@ export class PartRig {
     for (const s of ['L', 'R'] as const) { const d = eDoor(g(s === 'L' ? 'doorL' : 'doorR')); this.about('mg_door_u_' + s, d * 105 * DEG); this.about('mg_door_l_' + s, -d * 92 * DEG); }
     {
       const l = smooth(0, 1, g('legN')), leg = this.idx('ng_leg'), ol = this.idx('ng_oleo'), wh = this.idx('ng_wheel');
-      this.set(leg.d.id, leg.d.pivot, leg.d.axis, (1 - l) * 73.5 * DEG);
+      this.set(leg.d.id, leg.d.pivot, leg.d.axis, (1 - l) * 82.5 * DEG);
       const ext = (GEAR.nose.statX - g('strutN')) * l, a = ol.d.axis!;
       this.set(ol.d.id, ol.d.pivot, a, -g('steer') * Math.sign(a[1]) * -1 * l, a[0] * ext, a[1] * ext, a[2] * ext, leg.d.id);
       this.set(wh.d.id, wh.d.pivot, wh.d.axis, -g('spinN'), 0, 0, 0, ol.d.id);

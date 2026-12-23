@@ -34,9 +34,9 @@ export class Trails {
       const d = vP.sub(F.camPos).toVar(), dist = length(d).toVar(), V = d.div(dist), v = vQ.x, u = vQ.y, rope = s.twist > 0 ? u.mul(s.twist * 6.283).sin().mul(0.22) : float(0), m = v.mul(vQ.w).div(s.w0).toVar(), l = u.div(s.w0).toVar(), nz = texture(noise, vec2(l.div(74), m.div(41).add(l.div(911)))).r.sub(0.5).toVar(), nf = texture(noise, vec2(l.div(17), m.div(13).add(0.4))).g.sub(0.5);
       const r = v.add(rope).add(nz.mul(0.55)), prof = exp(r.mul(r).mul(-3.4)).mul(smoothstep(1, 0.72, v.abs())), tau = prof.mul(vQ.z).mul(s.depth).mul(nz.mul(1.5).add(nf.mul(0.9)).add(1).max(0.06)).toVar(), a = saturate(float(1).sub(exp(tau.negate())).mul(smoothstep(0.6, 3.5, dist))).toVar();
       const c = dot(V, light.dir), hg = (g: number) => float((1 - g * g) / (4 * Math.PI)).div(pow(max(float(1 + g * g).sub(c.mul(2 * g)), 1e-3), 1.5)), L = light.lightAt(vP.y).mul(this.sun).mul(light.occlusion(vP));
-      const col = L.mul(hg(0.6).mul(0.75).add(0.085).add(0.05)).add(light.skyDiffuse(vec3(0, 1, 0)).add(light.skyDiffuse(vec3(0, -1, 0))).mul(0.5)); const o = atm.aerial(col, dist, screenUV); return vec4(o.mul(a), a.oneMinus());
+      const col = L.mul(hg(0.6).mul(0.75).add(0.085).add(0.05)).add(light.skyDiffuse(vec3(0, 1, 0)).add(light.skyDiffuse(vec3(0, -1, 0))).mul(0.5)); const o = atm.aerial(col, dist, screenUV); return vec4(o.mul(a), a);
     })();
-    const m = rawMaterial(name, vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, side: THREE.DoubleSide }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.SrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
+    const m = rawMaterial(name, vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, side: THREE.DoubleSide }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
   }
   reset() { this.data.fill(0); this.live.fill(0); this.head.fill(0); this.alive = 0; this.mesh.visible = false; this.tex.needsUpdate = true; }
   /** `p` holds absolute emitter positions, `k` their strengths; `life` seconds until gone. */

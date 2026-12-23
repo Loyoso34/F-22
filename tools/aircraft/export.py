@@ -247,15 +247,15 @@ for g, L in chunks.items():
 print('meshes', {g: (len(a['p']), len(t)) for g, (a, t) in M.items()}, '%.1fs' % (time.time() - T0))
 
 
-def ao_all(nray=28, dist=2.2):
-    """Per-vertex ambient occlusion against the whole aircraft, gear extended, glass excluded."""
+def ao_all(nray=28, dist=2.2, up=False):
+    """Per-vertex ambient occlusion against the whole aircraft, glass excluded: gear extended, or stowed behind closed doors."""
     from mathutils.bvhtree import BVHTree
     from mathutils import Vector
     import multiprocessing as mp
     pose = {}
     V, F, off = [], [], 0
-    occ = [g for g in M if g not in ('glass', 'hudglass')]
-    dk = AS.DOOR_OPEN
+    occ = [g for g in M if g not in ('glass', 'hudglass') and not (up and g == 'gear')]
+    dk = {} if up else AS.DOOR_OPEN
     for g in occ:
         a, t = M[g]
         pp = a['p'].astype(np.float64).copy()
@@ -275,6 +275,11 @@ def ao_all(nray=28, dist=2.2):
     # cosine-weighted directions, fixed set per vertex via random rotation about the normal
     u1 = (np.arange(nray) + .5) / nray; ph = np.arange(nray) * 2.399963
     loc = np.stack([np.sqrt(u1) * np.cos(ph), np.sqrt(u1) * np.sin(ph), np.sqrt(1 - u1)], 1)
+    # inside the ducts only the open mouth counts, however far away it is
+    deep = {g: np.isin(M[g][0]['m'], [k for k, m in enumerate(MATS) if (m if isinstance(m, str) else m.get('name', '')).split('/')[-1] in ('duct', 'fan')]) for g in occ}
+    # beside the intake the shadow edge is sharper than the mesh: average over the neighbourhood of a vertex
+    soft = {g: (pose[g][0][:, 2] > 3.6 - S_REF) & (pose[g][0][:, 2] < 6.4 - S_REF) & (np.abs(pose[g][0][:, 0]) < 1.0) & (pose[g][0][:, 1] < 0.36 - Z_REF) & ~deep[g] & (g == 'air') for g in occ}
+    m = np.arange(224) + .5; fine = np.stack([np.sqrt(m / 224) * np.cos(m * 2.399963), np.sqrt(m / 224) * np.sin(m * 2.399963), np.sqrt(1 - m / 224)], 1)
     global _work
 
     def _work(args):
@@ -290,12 +295,21 @@ def ao_all(nray=28, dist=2.2):
             D = (loc[:, :1] * c - loc[:, 1:2] * s) * t + (loc[:, :1] * s + loc[:, 1:2] * c) * b + loc[:, 2:] * n
             o = Vector(pp[i] + n * .003)
             acc = 0.0
-            for d in D:
-                h = tree.ray_cast(o, Vector(d), dist)
-                acc += 1.0 if h[3] is None else min(1.0, h[3] / dist) ** .8
+            if deep[g][i]:
+                seen = sum(tree.ray_cast(o, Vector(q[0] * t + q[1] * b + q[2] * n), 12.0)[3] is None for q in fine) / len(fine)
+                acc = nray * min(1.0, seen / (1 - 0.6 * (1 - seen)) + 0.012)        # light thrown on from wall to wall
+            elif soft[g][i]:
+                for k, d in enumerate(D):
+                    q = 0.075 * math.sqrt((k * 0.618034 + r) % 1)
+                    h = tree.ray_cast(Vector(pp[i] + n * .015 + (t * math.cos(k * 1.7) + b * math.sin(k * 1.7)) * q), Vector(d), dist)
+                    acc += 1.0 if h[3] is None else min(1.0, h[3] / dist) ** .8
+            else:
+                for d in D:
+                    h = tree.ray_cast(o, Vector(d), dist)
+                    acc += 1.0 if h[3] is None else min(1.0, h[3] / dist) ** .8
             out[i - lo] = acc / nray
         return g, lo, out
-    jobs = [(g, lo, min(lo + 1500, len(pose[g][0]))) for g in occ for lo in range(0, len(pose[g][0]), 1500)]
+    jobs = [(g, lo, min(lo + 1500, len(pose[g][0]))) for g in (['air'] if up else occ) for lo in range(0, len(pose[g][0]), 1500)]
     with mp.get_context('fork').Pool(4) as pool:
         res = pool.map(_work, jobs, chunksize=1)
     ao = {g: np.ones(len(M[g][0]['p']), np.float32) for g in M}
@@ -304,7 +318,9 @@ def ao_all(nray=28, dist=2.2):
     return ao
 
 
-ao = ao_all() if 'noao' not in sys.argv else {g: np.ones(len(a['p'])) for g, (a, t) in M.items()}
+full = {g: np.ones(len(a['p'])) for g, (a, t) in M.items()}
+ao = ao_all() if 'noao' not in sys.argv else full
+ao_up = {**ao, 'air': ao_all(up=True)['air']} if 'noao' not in sys.argv else full
 print('ao %.1fs' % (time.time() - T0))
 manifest = dict(parts=parts, materials=MATS, groups={}, lights=LIGHTS, cockpit=PC.metadata(), sref=S_REF, zref=Z_REF,
                 gear=dict(ng_pivot=to3(PG.NG_PIVOT).tolist(), ng_axle=to3(PG.NG_AXLE).tolist(), mg_pivot=to3(PG.MG_PIVOT).tolist(), mg_axle=to3([PG.MG_AXLE[0], PG.MG_WHEEL_Y, PG.MG_AXLE[2]]).tolist(),
@@ -325,7 +341,7 @@ for g, (a, t) in M.items():
     u = a['u'] * uvs if g != 'screens' else a['u'] / PC.ATLAS
     rec = dict(verts=n, tris=len(t), offset=pos)
     for arr, tp in ((a['p'], np.float32), (a['n'], np.float32), (u, np.float32), (a['w'] / skin.SIZE, np.float32),
-                    (np.stack([a['i'], a['m'], np.clip(ao[g] * 255, 0, 255).astype(int), np.zeros(n, int)], 1), np.uint8), (t, np.uint32)):
+                    (np.stack([a['i'], a['m'], np.clip(ao[g] * 255, 0, 255).astype(int), np.clip(ao_up[g] * 255, 0, 255).astype(int)], 1), np.uint8), (t, np.uint32)):
         b = np.ascontiguousarray(arr, tp).tobytes(); b += b'\0' * (-len(b) % 4)
         blob.write(b); pos += len(b)
     manifest['groups'][g] = rec
