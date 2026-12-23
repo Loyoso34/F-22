@@ -12,7 +12,8 @@ export function shape(v: number, s: Pick<Settings, 'deadzone' | 'curve' | 'sensi
 const IDLE_END = 0.03, MIL_AT = 0.66, GATE_END = 0.74, MAX_AT = 0.97;
 export const travelToThrottle = (s: number) => (s <= IDLE_END ? 0 : s < MIL_AT ? ((s - IDLE_END) / (MIL_AT - IDLE_END)) * THR.MIL : s < GATE_END ? THR.MIL : s < MAX_AT ? THR.AB + ((s - GATE_END) / (MAX_AT - GATE_END)) * (1 - THR.AB) : 1);
 export const throttleToTravel = (t: number) => (t <= 0 ? 0 : t < THR.MIL - 1e-4 ? IDLE_END + (t / THR.MIL) * (MIL_AT - IDLE_END) : t < THR.AB ? MIL_AT + 0.02 : t < 1 ? GATE_END + ((t - THR.AB) / (1 - THR.AB)) * (MAX_AT - GATE_END) : 1);
-export const DETENTS = { idle: 0, mil: MIL_AT, gate: GATE_END, max: 1 };
+/** Which part of the slider the lever is in: idle stop, dry range, military gate, afterburner, maximum stop. */
+export const throttleZone = (s: number) => (s <= IDLE_END ? 0 : s < MIL_AT ? 1 : s < GATE_END ? 2 : s < MAX_AT ? 3 : 4);
 
 /** Collects what the player's fingers and the gyroscope ask for and turns it into cockpit control positions. */
 export class PilotControls {

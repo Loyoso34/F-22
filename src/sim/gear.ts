@@ -33,6 +33,7 @@ export class Wheel {
   slip = 0;            // sliding speed at the contact patch, m/s
   steer = 0;
   onGround = false;
+  air = 0;             // seconds since the tyre last touched
   surf: number = SURF.CONCRETE;
   failed = false;
   fx = 0; fy = 0;      // contact forces in the tyre frame
@@ -40,7 +41,7 @@ export class Wheel {
   private ax = 0; private ay = 0; private skid = 1;
   constructor(readonly leg: Leg, readonly side: number, readonly inertia: number) {}
 
-  reset() { this.x = 0; this.omega = 0; this.load = 0; this.slip = 0; this.steer = 0; this.onGround = false; this.failed = false; this.fx = this.fy = 0; this.ax = this.ay = 0; }
+  reset() { this.x = 0; this.omega = 0; this.load = 0; this.slip = 0; this.steer = 0; this.onGround = false; this.air = 0; this.failed = false; this.fx = this.fy = 0; this.ax = this.ay = 0; }
 
   /** Strut force for compression x (m) and rate v (m/s, positive compressing). */
   strut(x: number, v: number): number {
@@ -100,7 +101,7 @@ export class Wheel {
   }
   spinDown(dt: number, brake: number) {
     this.omega = slew(this.omega, 0, 6 + brake * 400, dt);
-    this.slip = 0; this.load = 0; this.fx = this.fy = 0; this.onGround = false;
+    this.slip = 0; this.load = 0; this.fx = this.fy = 0; this.onGround = false; this.air += dt;
   }
 }
 

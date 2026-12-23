@@ -75,7 +75,8 @@ from mathutils.geometry import tessellate_polygon
 tri = tessellate_polygon([[Vector((x, -z, 0)) for x, z in gp]]); mesh('ground', np.array([(x, -z, gz) for x, z in gp]), None, np.array([i for t in tri for i in (t if (Vector((gp[t[1]][0] - gp[t[0]][0], -(gp[t[1]][1] - gp[t[0]][1]))).cross(Vector((gp[t[2]][0] - gp[t[0]][0], -(gp[t[2]][1] - gp[t[0]][1])))) > 0) else t[::-1])]), {}, material('pavement', GROUND, [], extra=[('IOR', 1.36)]))
 
 # ------------------------------------------------------------------ sky, sea and skyline captured from the simulator
-half = lambda k: (lambda j: np.fromfile(f'{IN}/{k}.raw', np.float16).reshape(j['h'], j['w'], 4)[..., :3].astype(np.float32))(json.load(open(f'{IN}/{k}.json')))
+# colour is stored multiplied by its weight in the multisample average, see src/render/space.ts
+half = lambda k: (lambda q: q[..., :3] / np.maximum(q[..., 3:], 1e-4))((lambda j: np.fromfile(f'{IN}/{k}.raw', np.float16).reshape(j['h'], j['w'], 4).astype(np.float32))(json.load(open(f'{IN}/{k}.json'))))
 
 
 def exr(name, a, lim):

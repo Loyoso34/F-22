@@ -6,7 +6,7 @@ import { h } from '../ui/dom';
 import { icon } from '../ui/icons';
 import type { Icon } from '../ui/icons';
 import { t } from '../app/i18n';
-import { throttleToTravel, travelToThrottle } from './pilot';
+import { throttleToTravel, throttleZone, travelToThrottle } from './pilot';
 import type { PilotControls } from './pilot';
 import { TouchRouter } from './touch';
 import type { Finger, TouchControl } from './touch';
@@ -16,7 +16,7 @@ const T = (e: HTMLElement, s: string) => { if (e.style.transform !== s) e.style.
 
 /** Everything the thumbs touch in flight. Moves only through transforms, so it costs no layout while flying. */
 export class Deck {
-  readonly root: HTMLElement; readonly router: TouchRouter; onButton?: (b: DeckButton) => void; onTap?: (x: number, y: number) => void; onLook?: (dx: number, dy: number) => void; onLookHeld?: (held: boolean) => void; onPinch?: (k: number) => void; onDoubleTap?: () => void;
+  readonly root: HTMLElement; readonly router: TouchRouter; onButton?: (b: DeckButton) => void; onTap?: (x: number, y: number) => void; onLook?: (dx: number, dy: number) => void; onLookHeld?: (held: boolean) => void; onPinch?: (k: number) => void; onDoubleTap?: () => void; /** the lever reached a stop or a gate */ onDetent?: () => void;
   private readonly thumb: HTMLElement; private readonly fill: HTMLElement; private readonly thrText: HTMLElement; private readonly thrBox: HTMLElement; private readonly base: HTMLElement; private readonly knob: HTMLElement; private readonly rud: HTMLElement; private readonly rudBox: HTMLElement; private readonly brk: HTMLElement;
   private readonly buttons = new Map<DeckButton, HTMLElement>(); private travel = 0; private thrHeld = false; private home = { x: 0, y: 0 }; private readonly origin = { x: 0, y: 0 }; private R = 62; private H = 220; private lastTap = 0; private lastText = ''; private shown = ''; private armed = false;
 
@@ -46,10 +46,12 @@ export class Deck {
       end: (f, lost) => { if (f.id !== this.stickId) return; this.stickId = NaN; this.c.stickHeld = false; this.c.stickX = this.c.stickY = 0; this.base.classList.remove('held'); this.place(0, 0, 0, 0); if (!lost && f.travel < 7 && performance.now() - f.t0 < 220) this.onTap?.(f.x, f.y); } };
   }
   private stickId = NaN;
+  /** Moves the lever; reaching the idle stop, the military gate, the burner range or the maximum stop clicks. */
+  private lever(s: number) { const was = throttleZone(this.travel), now = throttleZone(s); this.travel = s; this.c.throttle = travelToThrottle(s); if (now !== was && now !== 1) this.onDetent?.(); }
   private throttle(): TouchControl {
     return { el: this.thrBox, begin: () => { this.thrHeld = true; this.travel = this.shownTravel(); this.thrBox.classList.add('held'); },
-      move: (f, _dx, dy) => { const r = this.thrBox.getBoundingClientRect(), away = Math.max(0, f.x - (r.right + 26)), gain = 1 - 0.78 * clamp(away / 110, 0, 1); this.thrBox.classList.toggle('fine', gain < 0.7); this.travel = clamp(this.travel - (dy / this.H) * gain, 0, 1); this.c.throttle = travelToThrottle(this.travel); },
-      end: (f, lost) => { this.thrHeld = false; this.thrBox.classList.remove('held', 'fine'); if (lost || f.travel > 7) return; const r = this.thrBox.getBoundingClientRect(), s = clamp((r.bottom - 13 - f.y) / this.H, 0, 1); this.travel = s < 0.07 ? 0 : Math.abs(s - 0.70) < 0.055 ? 0.70 : s > 0.93 ? 1 : s; this.c.throttle = travelToThrottle(this.travel); } };
+      move: (f, _dx, dy) => { const r = this.thrBox.getBoundingClientRect(), away = Math.max(0, f.x - (r.right + 26)), gain = 1 - 0.78 * clamp(away / 110, 0, 1); this.thrBox.classList.toggle('fine', gain < 0.7); this.lever(clamp(this.travel - (dy / this.H) * gain, 0, 1)); },
+      end: (f, lost) => { this.thrHeld = false; this.thrBox.classList.remove('held', 'fine'); if (lost || f.travel > 7) return; const r = this.thrBox.getBoundingClientRect(), s = clamp((r.bottom - 13 - f.y) / this.H, 0, 1); this.lever(s < 0.07 ? 0 : Math.abs(s - 0.70) < 0.055 ? 0.70 : s > 0.93 ? 1 : s); } };
   }
   private shownTravel() { const a = throttleToTravel(this.c.throttle); return this.thrHeld || Math.abs(travelToThrottle(this.travel) - this.c.throttle) < 1e-3 ? this.travel : a; }
   private rudder(): TouchControl { const W = () => this.rudBox.clientWidth / 2 - 18; let x0 = 0; return { el: this.rudBox, begin: (f) => { this.c.rudderHeld = true; x0 = f.x; this.rudBox.classList.add('held'); }, move: (f) => { this.c.rudder = clamp((f.x - x0) / W(), -1, 1); }, end: () => { this.c.rudderHeld = false; this.c.rudder = 0; this.rudBox.classList.remove('held'); } }; }

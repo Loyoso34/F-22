@@ -1,3 +1,4 @@
+import type { Solid } from './solid';
 import { DEG } from '../core/math';
 import { MAT, MeshBuf } from '../city/mesh';
 import type { MeshData } from '../city/mesh';
@@ -11,7 +12,6 @@ import { Clutter, bulkhead, fixture, papi, perimeter, signs } from './detail';
 import { SDF_CELL, SDF_RANGE, fieldFrame, fieldSdf } from './surface';
 
 /** Oriented solid used for collisions: centre, half sizes, heading, height above the field. */
-export interface Solid { x: number; z: number; hw: number; hd: number; hdg: number; y0: number; y1: number; }
 export interface FieldBuild { sdf: Uint8Array; parts: { x: number; z: number; m: MeshData; /** drawn within this distance */ r?: number }[]; /** fence: segments as for makeWires, in clusters */ wires: { x: number; z: number; w: Float32Array }[]; decals: { x: number; z: number; m: MeshData }[]; lights: Float32Array; lx: number; lz: number; solids: Solid[]; glow: Uint8Array; }
 
 type Ctx = { b: MeshBuf; L: LightList; S: Solid[]; M: number[]; ox: number; oz: number; y: number };

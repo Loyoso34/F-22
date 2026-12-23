@@ -6,7 +6,9 @@ import type { World } from '../world/world';
 import type { StructureKit } from '../city/material';
 import type { LightSprites } from '../render/lights';
 import { AirfieldSurface } from './surface';
-import type { FieldBuild, Solid } from './build';
+import type { FieldBuild } from './build';
+import { inSolid } from './solid';
+import type { Solid } from './solid';
 import { Windsocks } from './windsock';
 import { makeWires, wireMaterial } from '../render/wires';
 
@@ -35,7 +37,5 @@ export class Airfields {
   }
   /** raised by the weather system when lights would be switched on by day */
   lowVis = 0;
-  private hit(x: number, y: number, z: number) {
-    for (const l of this.live) { if (Math.abs(x - l.cx) > 5000 || Math.abs(z - l.cz) > 5000) continue; for (const s of l.solids) { if (y < s.y0 || y > s.y1) continue; const dx = x - s.x, dz = z - s.z, c = Math.cos(s.hdg), n = Math.sin(s.hdg); if (Math.abs(dx * c + dz * n) < s.hw && Math.abs(-dx * n + dz * c) < s.hd) return true; } } return false;
-  }
+  private hit(x: number, y: number, z: number) { for (const l of this.live) if (Math.abs(x - l.cx) < 5000 && Math.abs(z - l.cz) < 5000 && inSolid(l.solids, x, y, z)) return true; return false; }
 }

@@ -294,7 +294,9 @@ export class Aircraft {
             touching = true;
             const N = w.strut(x, rate);
             if (!w.onGround && w.load === 0) {
-              this.events.push({ type: 'touchdown', wheel: i, sink: Math.max(0, rate), speed: this.groundSpeed, surf: g.surf });
+              // a wheel that merely skips over a joint or lightens in a turn does not count as a landing
+              if (w.air > 0.2 || rate > 0.6) this.events.push({ type: 'touchdown', wheel: i, sink: Math.max(0, rate), speed: this.groundSpeed, surf: g.surf });
+              w.air = 0;
               if (rate > 6.4) { if (rate > 9) { this.crash('hardlanding'); return; } this.collapse(i); }
             }
             if (N > leg.stat * 6.2) this.collapse(i);
