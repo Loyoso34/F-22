@@ -119,6 +119,6 @@ Lamps in the cockpit are parts of their own (`ac.setLamp`). The status panel on 
 |---|---|
 | `public/assets/aircraft` | `tools/aircraft/build.sh` (Python geometry, packed as meshopt GLB) |
 | `public/assets/world` | `tools/world/*.py` and `*.ts` |
-| `public/assets/ui` | `tools/ui`: HUD font, icon and title picture. The last two are path-traced in Blender from the simulator's own model and scene. `tools/city/signs.py`: lettering of the signs |
+| `public/assets/ui` | `tools/ui`: HUD font, icon and title picture. The last two are path-traced in Blender from the simulator's own model and scene. The preview pictures of the flights are taken in the simulator: scenes in `previews.json`, sizes in `previews.py`. `tools/city/signs.py`: lettering of the signs |
 
 `.rdt` is a small container for raw data maps with gradient prediction and deflate, read by `src/core/rdt.ts`.
