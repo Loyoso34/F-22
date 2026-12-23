@@ -98,13 +98,13 @@ export class AircraftVisual {
     const vtx = this.vertex(rows, vec2(1)), clip = Fn(() => toClip(curve(place(vtx.local))))(), shadow = rawMaterial('standing-shadow', clip, vec4(0), { side: THREE.DoubleSide, still: true }); shadow.colorWrite = false;
     return { skin: rawMaterial('standing', clip, this.exterior(vtx, st), { still: true }), glass: rawMaterial('standing-glass', clip, this.goldGlass(vtx, st), { still: true }), shadow };
   }
-  private vertex(rows: N = this.rows, gear: N = this.gearOpen) {
+  private vertex(rows: N = this.rows, gear: N = this.gearOpen, swell?: N) {
     const ids = attribute('ids', 'uvec4'), pid = int(ids.x), at = pid.mul(3);
     const r0 = rows.element(at), r1 = rows.element(at.add(1)), r2 = rows.element(at.add(2));
     const p = vec4(positionGeometry.xyz.mul(this.man.positionScale), 1), lp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
     const nn = normalGeometry.xyz, ln = vec3(dot(r0.xyz, nn), dot(r1.xyz, nn), dot(r2.xyz, nn));
     // in the water mirror depth follows the same rule as everything else there, see toClip
-    const c = cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(lp, 1))), h = this.rot.mul(lp).y.add(this.altitude).sub(mirrorY).mul(0.5);
+    const c0 = cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(lp, 1))), c = swell ? c0.add(cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(ln.mul(c0.w.mul(swell)), 0)))) : c0, h = this.rot.mul(lp).y.add(this.altitude).sub(mirrorY).mul(0.5);
     return {
       clip: vec4(c.xy, select(mirrored.greaterThan(0.5), depthMode.reversed ? c.w.sub(h) : h.mul(2).sub(c.w), c.z), c.w),
       local: varying(lp, 'vLocal'), normal: varying(ln, 'vLn'), raw: varying(p.xyz, 'vRaw'),
@@ -134,11 +134,11 @@ export class AircraftVisual {
   // ---------------------------------------------------------------- airframe and landing gear
   /**
    * The line map holds unsigned distances. Filtered, they never reach zero where a line runs between two texels, and thin
-   * lines would break into dashes close up. There the line is rebuilt from the four texels around: of all ways to give them
-   * signs, the one that comes closest to the distance from a straight line counts.
+   * lines would break into dashes. The line is rebuilt from the four texels around instead: of all ways to give them signs,
+   * the one that comes closest to the distance from a straight line counts.
    */
   private trace(d: N, at: N, w: N) {
-    If(w.lessThan(6).and(d.lessThan(10)), () => {
+    If(w.lessThan(24).and(d.lessThan(w.mul(0.6).add(10))), () => {
       const P = at.mul(SKIN_PX).sub(0.5).toVar(), I = ivec2(floor(P)).toVar(), f = fract(P).toVar(), mm = 1000 / SKIN_DENS;
       const t = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => textureLoad(this.assets.lines, I.add(ivec2(x, y))).r.mul(24 / mm).toVar()), best = float(9).toVar();
       for (const s of [[1, 1, 1, 1], [-1, 1, 1, 1], [1, -1, 1, 1], [1, 1, -1, 1], [1, 1, 1, -1], [-1, -1, 1, 1], [-1, 1, -1, 1]]) {
@@ -184,6 +184,7 @@ export class AircraftVisual {
       // gentle oil-canning keeps long reflections from looking machined
       const wv = texture(noise, v.raw.xz.mul(0.83).add(v.raw.y.mul(0.6))).rg.sub(0.5).mul(isSkin.mul(0.020));
       n.assign(normalize(n.add(st.turn(vec3(wv.x, 0, wv.y)))));
+      ao.assign(max(ao, isSkin.mul(smoothstep(6, 16, w)).mul(0.6)));                      // the walls of hinge gaps narrower than a pixel would break up into black dots
       ao.mulAssign(recess.mul(isSkin).mul(0.7).oneMinus());
       if (st.deps) {                                                                    // cold and dark: no glow, no lamps, light of the place it stands in
         const r = light.filterRough(rough, n).toVar(), P = s.rel.add(this.ctx.frame.camPos).toVar(), hall = st.indoor as N, open = hall.mul(-0.85).add(1), below = this.fromBelow(n, s.V, r, vec4(3.6, 2.45, 1.9, 1), float(1)), lamps = alb.mul(vec3(1, 0.82, 0.58)).mul(n.y.mul(0.35).add(0.65)).mul(ao).mul(hall.mul(330 * NIT)).mul(this.ctx.frame.pre);
@@ -322,10 +323,12 @@ export class AircraftVisual {
     this.rel.value.copy(pos).sub(cam);
     this.rot.value.setFromMatrix4(this.root.matrix);
   }
-  /** One more draw of the bare airframe, for a pass that only has to know where it is. */
-  outline(material: (clip: N, local: N) => THREE.NodeMaterial) {
-    const L = this.lods.get('air')!, v = this.vertex(), m = new THREE.Mesh(L[Math.min(2, L.length - 1)].geometry, material(v.clip, v.local)); m.frustumCulled = false; m.matrixAutoUpdate = false; return m;
+  /** Airframe, canopy and landing gear once more, for a pass that only has to know where they are. `swell` (radians) keeps thin edges from slipping between its pixels. */
+  outline(swell: N, material: (clip: N, local: N) => THREE.NodeMaterial) {
+    const v = this.vertex(this.rows, this.gearOpen, swell), mat = material(v.clip, v.local);
+    return ['air', 'glass', 'gear'].map((g) => { const L = this.lods.get(g)!, m = new THREE.Mesh(L[Math.min(2, L.length - 1)].geometry, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.name = g + '-outline'; return m; });
   }
+  get gearShown() { return this.lods.get('gear')!.some((m) => m.visible); }
   private ghosts: THREE.Mesh[] | null = null;
   /** Show the aircraft in the mirror image: only worth drawing when it is low over water or on wet pavement. */
   reflect(on: boolean) { this.ghosts ??= ['air', 'gear'].map((k) => { const L = this.lods.get(k)!, m = L[Math.min(k === 'air' ? 1 : 2, L.length - 1)], o = new THREE.Mesh(m.geometry, m.material); o.layers.set(LAYER.MIRROR); o.frustumCulled = false; o.matrixAutoUpdate = false; o.name = 'reflection'; this.root.add(o); return o; }); for (const g of this.ghosts) g.visible = on; }

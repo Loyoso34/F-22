@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, Loop, abs, attribute, cameraProjectionMatrix, cameraViewMatrix, exp, float, floor, fract, instanceIndex, int, length, max, min, mix, modelWorldMatrix, normalize, pow, saturate, screenCoordinate, dot, smoothstep, step, texture, uniform, uniformArray, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, Loop, abs, attribute, cameraProjectionMatrix, cameraViewMatrix, clamp as between, cos, exp, float, floor, fract, instanceIndex, int, length, max, min, mix, modelWorldMatrix, normalize, pow, saturate, screenCoordinate, dot, smoothstep, step, texture, uniform, uniformArray, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { clamp, lerp, sat, smooth } from '../core/math';
 import { draw, rawMaterial } from '../render/gpu';
@@ -16,14 +16,14 @@ import type { AircraftVisual } from '../aircraft/visual';
 const HALF_W = 0.49;
 /** Exhaust of both engines: a glowing volume with shock cells when the afterburner burns, and refracting hot air always. */
 export class Plumes {
-  readonly root = new THREE.Group(); readonly haze = new THREE.Scene(); private readonly hazeMesh: THREE.Mesh; private readonly solid: THREE.Mesh; private readonly mesh: THREE.Mesh; private readonly halo: THREE.Mesh; private readonly haloBuf: THREE.InstancedInterleavedBuffer;
+  readonly root = new THREE.Group(); readonly haze = new THREE.Scene(); private readonly hazeMesh: THREE.Mesh; private readonly solid: THREE.Mesh[]; private readonly mesh: THREE.Mesh; private readonly halo: THREE.Mesh; private readonly haloBuf: THREE.InstancedInterleavedBuffer;
   /** per engine: origin and length | axis and half height | up and shock cell length | lateral and fire | camera in local axes and heat */
   private readonly d = Array.from({ length: 10 }, () => new THREE.Vector4()); private readonly u = uniformArray(this.d, 'vec4'); private readonly cam = uniform(new THREE.Vector3());
   private readonly flick = uniform(new THREE.Vector4(1, 1, 0, 0)); private t = 0; private hot = 0; private shown = false;
   constructor(private readonly e: RenderEngine, private readonly ac: AircraftVisual, sprites: LightSprites) {
     const box = new THREE.BoxGeometry(2, 2, 1).translate(0, 0, 0.5), g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', box.getAttribute('position')); g.setIndex(box.getIndex()); g.instanceCount = 2;
-    this.mesh = new THREE.Mesh(g, this.fire()); this.mesh.name = 'plume'; this.mesh.renderOrder = 44; this.hazeMesh = new THREE.Mesh(g, this.shimmer()); this.hazeMesh.name = 'shimmer'; this.haze.matrixWorldAutoUpdate = false; this.solid = this.cutout(); this.haze.add(this.hazeMesh, this.solid); e.extras.push({ scene: this.haze, target: e.distortion, camera: e.camera });
-    for (const m of [this.mesh, this.hazeMesh, this.solid]) { m.frustumCulled = false; m.layers.set(LAYER.MAIN); m.matrixAutoUpdate = false; } const L = new LightList(); L.add(0, 0, 0, LC.sodium, 0); L.add(0, 0, 0, LC.sodium, 0);
+    this.mesh = new THREE.Mesh(g, this.fire()); this.mesh.name = 'plume'; this.mesh.renderOrder = 44; this.hazeMesh = new THREE.Mesh(g, this.shimmer()); this.hazeMesh.name = 'shimmer'; this.haze.matrixWorldAutoUpdate = false; this.solid = this.cutout(); this.haze.add(this.hazeMesh, ...this.solid); e.extras.push({ scene: this.haze, target: e.distortion, camera: e.camera });
+    for (const m of [this.mesh, this.hazeMesh, ...this.solid]) { m.frustumCulled = false; m.layers.set(LAYER.MAIN); m.matrixAutoUpdate = false; } const L = new LightList(); L.add(0, 0, 0, LC.sodium, 0); L.add(0, 0, 0, LC.sodium, 0);
     this.halo = sprites.make(L.done(), 60, true); this.haloBuf = (this.halo.geometry.getAttribute('l0') as unknown as THREE.InterleavedBufferAttribute).data as THREE.InstancedInterleavedBuffer; this.halo.frustumCulled = false;
     this.root.add(this.mesh, this.halo); this.root.name = 'exhaust'; e.scene.add(this.root); this.mesh.visible = this.halo.visible = false;
   }
@@ -42,22 +42,26 @@ export class Plumes {
     const { vertex, ray, exposure } = this.hull(1, 1), F = this.e.frame, nz = this.e.noise, STEPS = 20;
     const fragment = Fn(() => {
       const r = ray(), dt = max(r.t1.sub(r.t0), 0).div(STEPS).toVar(), ig = fract(fract(dot(floor(screenCoordinate.xy), vec2(0.06711056, 0.00583715))).mul(52.9829189)), t = r.t0.add(dt.mul(ig)).toVar(), sum = vec3(0).toVar(), hot = vec3(0).toVar(), seed = float(r.i).mul(0.37), T = F.time.toVar();
+      // features along the jet can be no sharper than the distance between two samples: crisp from the side, smooth from behind
+      const slur = between(dt.mul(abs(r.d.z)).div(r.cell), 0.05, 0.6).toVar();
       Loop({ start: int(0), end: int(STEPS), type: 'int', condition: '<' }, () => {
         const p = r.o.add(r.d.mul(t)).toVar(), s = p.z.div(r.L).toVar(), k = saturate(p.z.div(2.6)).toVar();
-        // cross section: the flat nozzle opening, rounding off downstream; its edge is torn by turbulence that grows with distance
-        const w = mix(float(HALF_W * 0.95), float(0.50), k).mul(s.mul(-0.25).add(1)), h = mix(r.half.mul(0.92), float(0.36), k).mul(s.mul(-0.2).add(1)), q = abs(vec2(p.x.div(w), p.y.div(h))).toVar(), n = texture(nz, vec2(p.z.mul(0.026).sub(T.mul(1.6)).add(seed), p.x.mul(0.27).add(p.y.mul(0.37)).add(seed))).level(0).rg.sub(0.5).mul(0.55).add(texture(nz, vec2(p.z.mul(0.062).sub(T.mul(3.3)).add(seed), p.x.mul(0.9).sub(p.y.mul(1.15)).sub(seed))).level(0).gr.sub(0.5).mul(0.42)).add(texture(nz, vec2(p.z.mul(0.13).sub(T.mul(6.1)).sub(seed), p.x.mul(2.3).add(p.y.mul(2.9)).add(seed))).level(0).rg.sub(0.5).mul(0.34)).toVar();
-        const tube = mix(max(q.x, q.y), length(q), k.mul(0.8).add(0.2)).toVar(), rho = tube.add(n.x.mul(s.mul(0.42).add(0.03))).toVar();
-        // shock cells: bright diamonds that touch at their tips, fading as mixing destroys them. They sit in the core, which turbulence reaches last: their outline stays crisp
-        const c = p.z.div(r.cell).add(0.12).toVar(), ph = fract(c).sub(0.5).toVar(), cells = exp(c.mul(-0.26)).mul(smoothstep(0, 0.5, c)).mul(smoothstep(0.92, 0.45, s)).toVar(), rod = tube.add(n.x.mul(s.mul(0.13).add(0.01))).toVar(), dia = smoothstep(1.0, 0.45, rod.mul(1.02).add(abs(ph).mul(1.85))).toVar(), disk = exp(ph.mul(ph).mul(-260)).mul(smoothstep(0.55, 0.1, rod)).toVar();
-        const body = smoothstep(1.05, 0.15, rho).mul(pow(saturate(s.oneMinus()), 1.6)).toVar(), wave = n.y.mul(s.mul(0.9).add(0.22)).add(1).max(0);
-        const core = mix(vec3(1.0, 0.40, 0.095), vec3(0.95, 0.20, 0.045), smoothstep(0.10, 0.70, s)), col = core.mul(body.mul(wave).mul(cells.mul(0.45).add(0.95))).toVar(); hot.addAssign(vec3(1.0, 0.54, 0.19).mul(dia.mul(cells).mul(2.3)).add(vec3(1.0, 0.70, 0.36).mul(disk.mul(cells).mul(3.6))));
+        const c = p.z.div(r.cell).add(0.30).toVar(), ph = fract(c).sub(0.5).toVar(), cells = exp(c.mul(-0.17)).mul(smoothstep(0.95, 0.40, s)).toVar();
+        // cross section: the flat nozzle opening, rounding off downstream and swelling between the shocks; its edge is torn by turbulence that grows with distance
+        const swell = cos(ph.mul(6.2832)).mul(cells).mul(0.10).add(1), w = mix(float(HALF_W * 0.95), float(0.50), k).mul(s.mul(-0.25).add(1)).mul(swell), h = mix(r.half.mul(0.92), float(0.34), k).mul(s.mul(-0.2).add(1)).mul(swell), q = abs(vec2(p.x.div(w), p.y.div(h))).toVar(), n = texture(nz, vec2(p.z.mul(0.026).sub(T.mul(1.6)).add(seed), p.x.mul(0.27).add(p.y.mul(0.37)).add(seed))).level(0).rg.sub(0.5).mul(0.55).add(texture(nz, vec2(p.z.mul(0.062).sub(T.mul(3.3)).add(seed), p.x.mul(0.9).sub(p.y.mul(1.15)).sub(seed))).level(0).gr.sub(0.5).mul(0.42)).add(texture(nz, vec2(p.z.mul(0.13).sub(T.mul(6.1)).sub(seed), p.x.mul(2.3).add(p.y.mul(2.9)).add(seed))).level(0).rg.sub(0.5).mul(0.34)).toVar();
+        const tube = mix(max(q.x, q.y), length(q), k.mul(0.8).add(0.2)).toVar(), rho = tube.add(n.x.mul(s.mul(0.95).add(0.05))).toVar();
+        // shock cells of a flat nozzle: nearly the same across its width, so that they stand as clear diamonds in a side view. Mixing eats them from the outside
+        const high = q.y.div(s.mul(-0.45).add(0.80)).add(n.x.mul(s.mul(0.30).add(0.02))).toVar(), wide = smoothstep(1.0, 0.7, q.x.mul(s.mul(0.5).add(1))), edge = abs(ph).mul(1.95).add(high).toVar(), dia = smoothstep(slur.add(1.04), 0.52, edge).mul(ph.mul(-0.6).add(1)).mul(n.y.mul(s.mul(0.8).add(0.35)).add(1).max(0)).mul(wide).toVar();
+        const stem = smoothstep(0.55, 0.05, high).mul(wide).mul(exp(pow(abs(abs(ph).sub(0.5)).div(slur.add(0.06)), 2).negate())).toVar();
+        const body = smoothstep(s.mul(0.25).add(1.05), s.mul(-0.55).add(0.72), rho).mul(pow(saturate(s.oneMinus()), 1.35)).toVar(), wave = n.y.mul(s.mul(1.1).add(0.18)).add(1).max(0);
+        const core = mix(vec3(1.0, 0.28, 0.045), vec3(0.86, 0.13, 0.045), smoothstep(0.05, 0.75, s)), col = core.mul(body.mul(wave).mul(cells.mul(0.30).add(0.55))).toVar(); hot.addAssign(vec3(1.0, 0.42, 0.095).mul(dia.mul(cells).mul(2.6)).add(vec3(1.0, 0.52, 0.16).mul(stem.mul(cells).mul(1.3))));
         // blue-violet edge where fresh fuel meets the shear layer near the nozzle
-        col.addAssign(vec3(0.42, 0.20, 0.55).mul(smoothstep(1.25, 0.95, rho).mul(smoothstep(0.55, 0.95, rho)).mul(exp(p.z.mul(-1.0))).mul(0.16))); sum.addAssign(col); t.addAssign(dt);
+        col.addAssign(vec3(0.36, 0.20, 0.62).mul(smoothstep(1.25, 0.95, rho).mul(smoothstep(0.55, 0.95, rho)).mul(exp(p.z.mul(-0.7))).mul(0.15))); sum.addAssign(col); t.addAssign(dt);
       });
       // brightness is held against the current exposure so that flame keeps its colour however dark the scene is
-      const k = dt.mul(r.fire.mul(this.flick.x)).mul(min(F.pre.mul(NIT * 17000), mix(float(0.72), float(1.05), F.night).div(exposure))), keep = (c: N, top: number) => { const x = c.mul(k).toVar(); return x.div(dot(x, vec3(0.3, 0.6, 0.1)).mul(exposure).div(top).add(1)); };
+      const k = dt.mul(r.fire.mul(this.flick.x)).mul(min(F.pre.mul(NIT * 17000), mix(float(0.66), float(1.0), F.night).div(exposure))), keep = (c: N, top: number) => { const x = c.mul(k).toVar(); return x.div(dot(x, vec3(0.3, 0.6, 0.1)).mul(exposure).div(top).add(1)); };
       // the densest part of the flame hides a little of what is behind it: orange stays orange in front of a blue sky
-      const glow = keep(sum, 0.62).add(keep(hot, 1.8)).toVar(); return vec4(glow, saturate(dot(glow, vec3(0.45, 0.5, 0.05)).mul(exposure).mul(0.85)).mul(0.62));
+      const glow = keep(sum, 0.70).add(keep(hot, 1.5)).toVar(); return vec4(glow, saturate(dot(glow, vec3(0.45, 0.5, 0.05)).mul(exposure).mul(1.25)).mul(0.72));
     })();
     const m = rawMaterial('plume', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
   }
@@ -68,13 +72,14 @@ export class Plumes {
       const r = ray(), m = r.t0.add(r.t1).mul(0.5).toVar(), p = r.o.add(r.d.mul(m)).toVar(), s = saturate(p.z.div(r.L)).toVar(), thick = saturate(r.t1.sub(r.t0).div(1.2)), rho = length(vec2(p.x.div(s.mul(0.8).add(0.75)), p.y.div(s.mul(0.8).add(0.55)))).toVar();
       const u = vec2(p.z.mul(0.42).sub(T.mul(6.1)), p.x.mul(0.85).add(p.y.mul(1.15))), a = texture(nz, u).level(0).rg.sub(0.5), b = texture(nz, u.mul(2.3).add(0.31)).level(0).gr.sub(0.5), calm = saturate(r.fire).mul(smoothstep(0.42, 0.30, s)).mul(smoothstep(1.25, 0.75, rho)), k = smoothstep(1.15, 0.2, rho).mul(smoothstep(0, 0.10, p.z)).mul(pow(s.oneMinus(), 1.2)).mul(thick).mul(calm.mul(-0.88).add(1));        // hot air bends what is seen through it, not the flame inside it
       // a few hundredths of a metre at the jet, whatever the distance
-      return vec4(a.add(b.mul(0.6)).mul(k.mul(r.heat)).mul(float(0.085).div(max(m, 4))), 0, 1);
+      const flame = saturate(r.fire.mul(2)).mul(smoothstep(0.44, 0.36, s)).mul(smoothstep(1.05, 0.7, rho));                                                // it moves with the aircraft and stays as sharp
+      return vec4(a.add(b.mul(0.6)).mul(k.mul(r.heat)).mul(float(0.085).div(max(m, 4))), 0, flame);
     })();
     const m = rawMaterial('shimmer', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, depthTest: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendEquation = THREE.AddEquation; return m;
   }
-  /** Marks where the airframe stands in front of the jet, so that the shimmer does not bend its edges. */
+  /** Marks the airframe, which motion blur leaves alone (alpha), and where it stands in front of the jet, whose shimmer must not bend its edges (blue). */
   private cutout() {
-    return this.ac.outline((clip, local) => {
+    return this.ac.outline(this.e.frame.pixel.mul(3.5), (clip, local) => {
       const fragment = Fn(() => {
         const p = modelWorldMatrix.mul(vec4(local, 1)).xyz.sub(this.cam).toVar(), behind = float(0).toVar();
         for (let i = 0; i < 2; i++) {
@@ -82,7 +87,7 @@ export class Plumes {
           const a = vec3(-0.75, -0.55, 0).sub(eye).mul(inv), b = vec3(0.75, 0.55, A.w.mul(2.4)).sub(eye).mul(inv), lo = min(a, b).toVar(), hi = max(a, b).toVar();
           behind.assign(max(behind, step(max(max(lo.x, lo.y), max(lo.z, 0)), min(min(hi.x, hi.y), min(hi.z, 1)))));
         }
-        return vec4(0, 0, behind.oneMinus(), 0);
+        return vec4(0, 0, behind.oneMinus(), 1);
       })();
       const m = rawMaterial('cutout', clip, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, depthTest: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendEquation = THREE.AddEquation; return m;
     });
@@ -104,8 +109,16 @@ export class Plumes {
     // light thrown on the ground, the tail and anything nearby: a luminous intensity of about 22,000 cd per engine
     const c = glow * f * 22000 * NIT * Math.min(pre, 20); (e.light.glowE.value as THREE.Color).setRGB(c, c * 0.46, c * 0.13); (ac.spill.value as THREE.Color).setRGB(c, c * 0.46, c * 0.13);
   }
-  /** Draw the refraction offsets that the final image uses. Runs before the main pass. */
-  distort(r: THREE.WebGPURenderer) { const on = this.hot > 0.02; if (on || this.shown) { this.hazeMesh.visible = this.solid.visible = on; this.solid.matrixWorld.copy(this.ac.root.matrixWorld); r.setClearColor(0x000000, 0); draw(r, this.e.distortion, this.haze, this.e.camera); } this.shown = on; }
+  /** Draw the refraction offsets and the outline of the aircraft that the final image uses. Runs before the main pass. */
+  distort(r: THREE.WebGPURenderer) {
+    const { e, ac } = this, m = e.post.motion.value as THREE.Vector4, p = e.post.pan.value as THREE.Vector3, hot = this.hot > 0.02, on = ac.root.visible && (hot || m.z !== 0 || m.w !== 0 || p.x !== 0 || p.y !== 0);
+    if (on || this.shown) {
+      this.hazeMesh.visible = on && hot;
+      for (const q of this.solid) { q.visible = on; q.matrixWorld.copy(ac.root.matrixWorld); } this.solid[2].visible &&= ac.gearShown;
+      r.setClearColor(0x000000, 0); draw(r, e.distortion, this.haze, e.camera);
+    }
+    this.shown = on;
+  }
   /** The jet's shimmer is subtle next to its glare. */ get heat() { return this.hot; }
 }
 const _r = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _o = new THREE.Vector3();
