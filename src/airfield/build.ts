@@ -1,10 +1,11 @@
 import { DEG } from '../core/math';
 import { MAT, MeshBuf } from '../city/mesh';
 import type { MeshData } from '../city/mesh';
-import { airliner, ellipse, lattice, vehicle } from '../city/parts';
+import { airliner, disc, ellipse, lattice, parapet, powerCart, rectPts, vehicle as machine, wheel } from '../city/parts';
+import type { Vehicle } from '../city/parts';
 import { LC, LM, LightList } from '../render/lights';
 import type { Airfield } from '../world/design';
-import { SPOTS } from '../world/design';
+import { FLEET, LINE, SPOTS } from '../world/design';
 import type { WorldShape } from '../world/shape';
 import { Clutter, bulkhead, fixture, papi, perimeter, signs } from './detail';
 import { SDF_CELL, SDF_RANGE, fieldFrame, fieldSdf } from './surface';
@@ -14,6 +15,8 @@ export interface Solid { x: number; z: number; hw: number; hd: number; hdg: numb
 export interface FieldBuild { sdf: Uint8Array; parts: { x: number; z: number; m: MeshData; /** drawn within this distance */ r?: number }[]; /** fence: segments as for makeWires, in clusters */ wires: { x: number; z: number; w: Float32Array }[]; decals: { x: number; z: number; m: MeshData }[]; lights: Float32Array; lx: number; lz: number; solids: Solid[]; glow: Uint8Array; }
 
 type Ctx = { b: MeshBuf; L: LightList; S: Solid[]; M: number[]; ox: number; oz: number; y: number };
+/** Vehicles one can taxi up to. */
+const vehicle = (b: MeshBuf, k: Vehicle, x: number, y: number, z: number, hdg: number, col: number, seed: number) => machine(b, k, x, y, z, hdg, col, seed, true);
 /** Aircraft hangar with an arched roof, sliding doors (0 closed .. 1 open), steel frames and lit interior. Doors face local +z. */
 function hangar(c: Ctx, x: number, z: number, hdg: number, w: number, d: number, h: number, open: number, col = 1) {
   const { b } = c; b.frame(x - c.ox, 0, z - c.oz, hdg); const hw = w / 2, hd = d / 2, rise = h * 0.32, eave = h - rise, N = 10, arc = (i: number) => { const t = (i / N) * 2 - 1; return [t * hw, eave + rise * (1 - t * t)]; };
@@ -50,7 +53,7 @@ function shelter(c: Ctx, x: number, z: number, hdg: number) {
   c.S.push({ x, z, hw: W, hd: D / 2, hdg, y0: c.y, y1: c.y + H });
 }
 function block(c: Ctx, x: number, z: number, hdg: number, w: number, d: number, floors: number, mat: number, col: number, seed: number) {
-  const { b } = c, fh = 3.6, h = floors * fh; b.frame(x - c.ox, 0, z - c.oz, hdg); b.use(mat, col, seed); b.walls(0, 0, w, d, 0, h); b.use(MAT.CONCRETE, 1, seed); b.walls(0, 0, w + 0.3, d + 0.3, h, h + 0.9); b.use(MAT.FLAT, 0, seed); b.flat(-w / 2, -d / 2, w / 2, d / 2, h + 0.35); b.use(MAT.STEEL, 31, seed);
+  const { b } = c, fh = 3.6, h = floors * fh; b.frame(x - c.ox, 0, z - c.oz, hdg); b.use(mat, col, seed); b.walls(0, 0, w, d, 0, h); b.use(MAT.CONCRETE, 1, seed); parapet(b, rectPts(0, 0, w + 0.3, d + 0.3), h, h + 0.9); b.use(MAT.FLAT, 0, seed); b.flat(-w / 2, -d / 2, w / 2, d / 2, h + 0.35); b.use(MAT.STEEL, 31, seed);
   const n = 2 + (seed % 3); for (let i = 0; i < n; i++) { const px = ((i + 0.5) / n - 0.5) * w * 0.7, pz = ((seed * 7 + i * 13) % 10) / 10 - 0.5; b.box(px, pz * d * 0.5, 3.2, 2.2, h + 0.35, h + 2.1); b.cyl(px, pz * d * 0.5, 0.7, 0.7, h + 2.1, h + 2.35, 10); }
   c.S.push({ x, z, hw: w / 2, hd: d / 2, hdg, y0: c.y, y1: c.y + h + 1 });
 }
@@ -107,6 +110,10 @@ function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: number)
   }
   if (a.id === 'halcyon') { // parking place on the bay ramp: black-edged lead-in line from the hangar door and a stop bar at the nose wheel
     const s = SPOTS.stage, x = s.x * 1000, z = s.z * 1000; for (const [w, c] of [[0.34, 30], [0.17, 28]]) { line([x - 62, z], [x + 52, z], w, c); line([x + 4.78, z - 1], [x + 4.78, z + 1], w, c); }
+    // flight line: a taxi lane in front of the stands, a curved lead to each, a stop bar and white limits between them
+    const lane = LINE.z + 58, end = LINE.x + (LINE.n - 1) * LINE.pitch, R = 26, turn = (cx: number, cz: number, a0: number, w: number, c: number) => { for (let k = 0; k < 10; k++) { const a = a0 + (k / 10) * Math.PI * 0.5, e = a + Math.PI * 0.05; line([cx + Math.cos(a) * R, cz + Math.sin(a) * R], [cx + Math.cos(e) * R, cz + Math.sin(e) * R], w, c); } };
+    for (const [w, c] of [[0.34, 30], [0.17, 28]]) { line([11450, -12250], [11450, lane - R], w, c); turn(11450 + R, lane - R, Math.PI * 0.5, w, c); line([11450 + R, lane], [end - R, lane], w, c); for (let i = 0; i < LINE.n; i++) { const sx = LINE.x + i * LINE.pitch, stop = LINE.z + 4.78 - (i >= LINE.shade ? 4 : 0); line([sx, stop], [sx, lane - R], w, c); turn(sx - R, lane - R, 0, w, c); line([sx - 1, stop], [sx + 1, stop], w, c); } }
+    for (let i = 0; i <= LINE.n; i++) { const sx = LINE.x + (i - 0.5) * LINE.pitch; line([sx, LINE.z - 16], [sx, LINE.z + 16], 0.15, 0); } line([LINE.x - LINE.pitch / 2, LINE.z + 16], [end + LINE.pitch / 2, LINE.z + 16], 0.2, 24, 12);
   }
   if (!b.empty) out.push({ x: ox, z: oz, m: b.done() });
 }
@@ -117,7 +124,7 @@ function chock(b: MeshBuf, x: number, z: number, w = 0.5, d = 0.2, h = 0.15) {
 /** Wheeled flight-line fire extinguisher. */
 function fireBottle(b: MeshBuf) {
   b.use(MAT.GLOSS, 24, 5); b.cyl(0, 0, 0.27, 0.27, 0.34, 1.12, 18); b.cyl(0, 0, 0.27, 0.10, 1.12, 1.27, 18); b.cyl(0, 0, 0.18, 0.27, 0.27, 0.34, 18, false); b.use(MAT.STEEL, 31, 5); b.cyl(0, 0, 0.05, 0.05, 1.27, 1.40, 8); b.box(0, 0.02, 0.22, 0.10, 1.34, 1.40, true, true);
-  b.use(MAT.STEEL, 30, 5); for (const s of [-1, 1]) { b.beam([s * 0.29, 0.22, 0.10], [s * 0.29, 1.22, 0.40], 0.035); b.beam([s * 0.29, 0.22, 0.10], [s * 0.29, 0.06, -0.42], 0.035); const N = 14, x0 = s * 0.31, x1 = s * 0.40, P = (i: number, x: number, r: number) => { const t = (i / N) * 2 * Math.PI; return [x, 0.22 + Math.sin(t) * r, 0.10 + Math.cos(t) * r]; }; b.use(MAT.CONCRETE, 30, 5); for (let i = 0; i < N; i++) { b.quad(P(i, x1, 0.2), P(i, x0, 0.2), P(i + 1, x0, 0.2), P(i + 1, x1, 0.2)); b.quad(P(i, x1, 0.2), P(i + 1, x1, 0.2), [x1, 0.22, 0.10], [x1, 0.22, 0.10]); b.quad(P(i + 1, x0, 0.2), P(i, x0, 0.2), [x0, 0.22, 0.10], [x0, 0.22, 0.10]); } b.use(MAT.STEEL, 30, 5); }
+  b.use(MAT.STEEL, 30, 5); for (const s of [-1, 1]) { b.beam([s * 0.29, 0.22, 0.10], [s * 0.29, 1.22, 0.40], 0.035); b.beam([s * 0.29, 0.22, 0.10], [s * 0.29, 0.06, -0.42], 0.035); b.use(MAT.CONCRETE, 30, 5); wheel(b, s * 0.36, 0.22, 0.10, 0.2, 0.09, 16); b.use(MAT.STEEL, 31, 5); disc(b, s * 0.422, 0.22, 0.10, 0.1, s, 10); b.use(MAT.STEEL, 30, 5); }
   b.beam([-0.29, 1.22, 0.40], [0.29, 1.22, 0.40], 0.035); b.beam([-0.29, 0.06, -0.42], [0.29, 0.06, -0.42], 0.035); b.use(MAT.CONCRETE, 30, 5); for (let i = 0; i < 12; i++) { const A = (k: number) => { const t = (k / 12) * 2 * Math.PI; return [Math.cos(t) * 0.17, 0.78 + Math.sin(t) * 0.17, -0.31]; }; b.beam(A(i), A(i + 1), 0.045); }
 }
 /** A painted line of constant width; the material widens it to at least a pixel. Coordinates relative to the buffer origin. */
@@ -134,10 +141,32 @@ function base(cl: (x: number, z: number, f: (c: Ctx) => void) => void) {
     block(c, 11235, -12322, 0, 40, 15, 2, MAT.OFFICE, 6, 12); vehicle(c.b, 'fuel', 11110 - c.ox, 0.02, -12262 - c.oz, 1.2, 47, 3); vehicle(c.b, 'pickup', 11128 - c.ox, 0.02, -12276 - c.oz, -0.4, 0, 4); vehicle(c.b, 'tug', 11052 - c.ox, 0.02, -12268 - c.oz, 2.4, 28, 5);
     for (const x of [10780, 10960, 11200, 11420]) floodMast(c, x, -12308, 20, 0);
   });
+  // flight line: open stands, then a row of sunshades; carts, extinguishers and chocks at every place
+  cl(LINE.x + 110, LINE.z, (c) => {
+    const { b } = c, X = (i: number) => LINE.x + i * LINE.pitch - c.ox, Z = LINE.z - c.oz, x0 = X(LINE.shade) - LINE.pitch / 2, x1 = X(LINE.n - 1) + LINE.pitch / 2, zn = Z - 17, zs = Z + 10, H = (z: number) => 6.9 + ((z - zn) / (zs - zn)) * 1.5; b.frame(0, 0, 0, 0);
+    // roof of profiled sheet with a deep front edge, light on top and shaded below
+    b.use(MAT.METAL, 2, 11); b.quad([x0, H(zs), zs], [x1, H(zs), zs], [x1, H(zn), zn], [x0, H(zn), zn]); b.ao = 0.42; b.use(MAT.METAL, 1, 11); b.quad([x0, H(zn) - 0.16, zn], [x1, H(zn) - 0.16, zn], [x1, H(zs) - 0.16, zs], [x0, H(zs) - 0.16, zs]); b.ao = 1; b.use(MAT.FLAT, 2, 4); for (const [z, h] of [[zs, 0.75], [zn, 0.5]]) b.box((x0 + x1) / 2, z, x1 - x0 + 0.3, 0.22, H(z) - h, H(z) + 0.1, true, true); for (const x of [x0, x1]) { const s = x === x0 ? -1 : 1, p = [x + s * 0.12, H(zs) + 0.1, zs], q = [x + s * 0.12, H(zn) + 0.1, zn], r = [q[0], q[1] - 0.6, q[2]], t = [p[0], p[1] - 0.85, p[2]]; if (s > 0) b.quad(t, r, q, p); else b.quad(r, t, p, q); }
+    for (let i = LINE.shade; i <= LINE.n; i++) { const x = X(i) - LINE.pitch / 2; b.use(MAT.STEEL, 0, i); for (const z of [zn + 0.8, (zn + zs) / 2, zs - 0.8]) { b.beam([x, 0, z], [x, H(z) - 0.2, z], 0.32); b.use(MAT.CONCRETE, 1, i); b.box(x, z, 0.8, 0.8, 0, 0.35, true); b.use(MAT.STEEL, 0, i); } b.beam([x, H(zn) - 0.75, zn + 0.4], [x, H(zs) - 0.95, zs - 0.4], 0.18); for (let k = 0; k < 9; k++) { const a = zn + 0.4 + ((zs - zn - 0.8) * k) / 9, e = a + (zs - zn - 0.8) / 9; b.beam([x, H(a) - (k % 2 ? 0.8 : 0.22), a], [x, H(e) - (k % 2 ? 0.22 : 0.8), e], 0.09); } c.S.push({ x: x + c.ox, z: c.oz + (zn + zs) / 2, hw: 0.3, hd: (zs - zn) / 2, hdg: 0, y0: c.y, y1: c.y + 7 }); }
+    b.ao = 0.4; b.use(MAT.STEEL, 1, 5); for (let k = 0; k <= 6; k++) { const z = zn + ((zs - zn) * k) / 6; b.beam([x0, H(z) - 0.26, z], [x1, H(z) - 0.26, z], 0.14, 0.2); } b.ao = 1; b.use(MAT.LAMP, 0, 1, 70); for (let i = LINE.shade; i < LINE.n; i++) for (const z of [Z - 9, Z + 4]) b.box(X(i), z, 1.5, 0.35, H(z) - 0.5, H(z) - 0.36, true, true);
+    c.S.push({ x: (x0 + x1) / 2 + c.ox, z: (zn + zs) / 2 + c.oz, hw: (x1 - x0) / 2, hd: (zs - zn) / 2, hdg: 0, y0: c.y + 6.4, y1: c.y + 8.6 });
+    for (let i = 0; i < LINE.n; i++) {
+      const x = X(i), z = Z - (i >= LINE.shade ? 4 : 0), h = 9 + ((i * 5) % 3); b.frame(x + 9.4, 0, z - 3.5 + (i % 2), 0.2 * (i % 3)); fireBottle(b); b.frame(0, 0, 0, 0);
+      if (i !== 2) vehicle(b, i % 3 === 0 ? 'tug' : 'pickup', x - h, 0.02, z - 12.5, i % 2 ? 1.5 : 1.8, i % 3 === 0 ? 28 : 0, i + 3);
+      for (const s of [-1.615, 1.615]) for (const e of [-0.37, 0.37]) if (i !== 2) { b.frame(x, 0, z, 0); chock(b, s, -1.27 + e); }
+      // power cart beside the nose, its cable plugged in under the fuselage
+      powerCart(b, x - 5.4, 0, z + 5.2, 1.9 + (i % 3) * 0.12, i % 2 ? 28 : 47, i, 4.2);
+    }
+    for (const x of [11564, 11660, 11756]) floodMast(c, x, LINE.z - 34, 18, 0);
+    block(c, LINE.x + LINE.n * LINE.pitch + 26, LINE.z - 8, 0, 34, 16, 2, MAT.STUCCO, 6, 61);
+  });
+  // two tankers on the open ramp, with a fuel lorry and a crew car
+  cl(11740, -11850, (c) => { for (const [x, z, h] of [[11690, -11868, -60], [11806, -11846, -60]]) { const t = h * DEG; airliner(c.b, x - c.ox, 0.02, z - c.oz, t, 1.3, 29, 0, true); c.S.push({ x, z, hw: 3, hd: 24, hdg: t, y0: c.y, y1: c.y + 8 }, { x, z, hw: 21, hd: 6, hdg: t, y0: c.y + 2.5, y1: c.y + 6 }); } vehicle(c.b, 'fuel', 11664 - c.ox, 0.02, -11838 - c.oz, 1.1, 47, 3); vehicle(c.b, 'pickup', 11742 - c.ox, 0.02, -11884 - c.oz, 2.2, 0, 8); vehicle(c.b, 'van', 11752 - c.ox, 0.02, -11880 - c.oz, 2.0, 0, 9); });
+  // aircraft standing on the base are solid: fuselage, wings, tail
+  cl(11600, -12100, (c) => { for (const p of FLEET) { const h = p.hdg * DEG, at = (aft: number, hw: number, hd: number, y0: number, y1: number) => c.S.push({ x: p.x - Math.sin(h) * aft, z: p.z + Math.cos(h) * aft, hw, hd, hdg: h, y0: c.y + y0, y1: c.y + y1 }); at(-1, 1.7, 9.4, 0, 3.3); at(1.2, 6.6, 2.6, 1.4, 2.6); at(6, 3.6, 2.2, 1.4, 5); } });
   // the hangar by the water: background of the menu
   cl(10440, -11200, (c) => {
     const H = SPOTS.hangar, h = (H.hdg - 180) * DEG, x = H.x * 1000 - Math.sin(H.hdg * DEG) * 19.5, z = H.z * 1000 + Math.cos(H.hdg * DEG) * 19.5, at = (r: number, f: number): [number, number] => [H.x * 1000 + Math.cos(h) * r - Math.sin(h) * f - c.ox, H.z * 1000 + Math.sin(h) * r + Math.cos(h) * f - c.oz]; hangar(c, x, z, h, 46, 38, 14.5, 1, 6);
-    const v = (k: Parameters<typeof vehicle>[1], r: number, f: number, a: number, col: number, s: number) => { const p = at(r, f); vehicle(c.b, k, p[0], 0.05, p[1], h + a, col, s); }; v('tug', -12, -9, 0.3, 28, 3); v('pickup', 15.5, -13, 2.9, 0, 4); v('fuel', 31, -4, 0.1, 47, 6);
+    const v = (k: Vehicle, r: number, f: number, a: number, col: number, s: number) => { const p = at(r, f); vehicle(c.b, k, p[0], 0.05, p[1], h + a, col, s); }; v('tug', -12, -9, 0.3, 28, 3); v('pickup', 15.5, -13, 2.9, 0, 4); v('fuel', 31, -4, 0.1, 47, 6);
     // benches, tool chests and work stands along the walls
     c.b.frame(x - c.ox, 0, z - c.oz, h); for (let i = 0; i < 7; i++) for (const s of [-1, 1]) { c.b.use(MAT.GLOSS, [24, 29, 24, 25, 29, 24, 31][(i + (s > 0 ? 2 : 0)) % 7], i); c.b.box(s * 20.8, -15 + i * 4.3, 1.0, 1.5 + (i % 3) * 0.5, 0.12, 0.95 + ((i * 5) % 3) * 0.22, true); }
     c.b.use(MAT.STEEL, 28, 2); for (const [q, w] of [[-9, 5], [7, 9]]) { for (const e of [-1.2, 1.2]) for (const f of [-0.9, 0.9]) c.b.beam([q + e, 0, w + f - 14], [q + e, 2.6, w + f - 14], 0.07); c.b.box(q, w - 14, 2.6, 2.0, 2.55, 2.65, true, true); for (let i = 0; i < 8; i++) c.b.beam([q - 1.2 - (7 - i) * 0.22, 0.3 + i * 0.31, w - 14.8], [q - 1.2 - (7 - i) * 0.22, 0.3 + i * 0.31, w - 13.2], 0.05, 0.2); }
@@ -162,9 +191,10 @@ function airport(a: Airfield, cl: (x: number, z: number, f: (c: Ctx) => void) =>
   const h = a.runways[0].hdg * DEG, C = [(a.runways[0].x + a.runways[1].x) * 500, (a.runways[0].z + a.runways[1].z) * 500], S = (al: number, r: number) => [C[0] + Math.sin(h) * al + Math.cos(h) * r, C[1] - Math.cos(h) * al + Math.sin(h) * r];
   const db = new MeshBuf(8), dl = (p: number[], q: number[], w: number, col: number, dash = 0) => decalLine(db, [p[0] - Math.round(C[0]), p[1] - Math.round(C[1])], [q[0] - Math.round(C[0]), q[1] - Math.round(C[1])], w, col, dash);
   const hall = (c: Ctx, al: number, r: number, along: number, across: number, y1: number, wave: boolean) => {        // glazed hall, long axis `along`
-    const p = S(al, r), { b } = c; b.frame(p[0] - c.ox, 0, p[1] - c.oz, h); const w = across / 2, l = along / 2; b.use(MAT.CURTAIN, 19, 30, 225); b.walls(0, 0, across, along, 0, y1); const n = Math.max(4, Math.round(along / 14)), m = 6, ry = (i: number, j: number) => y1 + 1.2 + (wave ? 2.6 * Math.sin((i / n) * along / 26) : 0) + 5.2 * (1 - (2 * j / m - 1) ** 2);
-    b.use(MAT.METAL, 0, 8); for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) { const z0 = -l - 3 + (i / n) * (along + 6), z1 = -l - 3 + ((i + 1) / n) * (along + 6), x0 = -w - 3 + (j / m) * (across + 6), x1 = -w - 3 + ((j + 1) / m) * (across + 6); b.quad([x0, ry(i + 1, j), z1], [x1, ry(i + 1, j + 1), z1], [x1, ry(i, j + 1), z0], [x0, ry(i, j), z0]); }
-    b.use(MAT.CONCRETE, 0, 8); b.walls(0, 0, across + 5.8, along + 5.8, y1 + 0.2, y1 + 1.5); b.quad([-w - 2.9, y1 + 0.2, -l - 2.9], [w + 2.9, y1 + 0.2, -l - 2.9], [w + 2.9, y1 + 0.2, l + 2.9], [-w - 2.9, y1 + 0.2, l + 2.9]); c.S.push({ x: p[0], z: p[1], hw: w, hd: l, hdg: h, y0: c.y, y1: c.y + y1 + 6 });
+    const p = S(al, r), { b } = c; b.frame(p[0] - c.ox, 0, p[1] - c.oz, h); const w = across / 2, l = along / 2; b.use(MAT.CURTAIN, 19, 30, 225); b.walls(0, 0, across, along, 0, y1); const n = Math.max(4, Math.round(along / 14)), m = 6, X = (j: number) => -w - 3 + (j / m) * (across + 6), Z = (i: number) => -l - 3 + (i / n) * (along + 6), ry = (i: number, j: number) => y1 + 1.5 + (wave ? 1.9 * (1 + Math.sin((i / n) * along / 26)) : 0) + 5.2 * (1 - (2 * j / m - 1) ** 2), R = (i: number, j: number) => [X(j), ry(i, j), Z(i)], F = (i: number, j: number) => [X(j), y1 + 0.2, Z(i)];
+    b.use(MAT.METAL, 0, 8); for (let i = 0; i < n; i++) for (let j = 0; j < m; j++) b.quad(R(i + 1, j), R(i + 1, j + 1), R(i, j + 1), R(i, j));
+    b.use(MAT.METAL, 0, 9); for (let i = 0; i < n; i++) { b.quad(F(i, 0), F(i + 1, 0), R(i + 1, 0), R(i, 0)); b.quad(F(i + 1, m), F(i, m), R(i, m), R(i + 1, m)); } for (let j = 0; j < m; j++) { b.quad(F(0, j + 1), F(0, j), R(0, j), R(0, j + 1)); b.quad(F(n, j), F(n, j + 1), R(n, j + 1), R(n, j)); }        // deep roof edge that follows the wave
+    b.quad(F(0, 0), F(0, m), F(n, m), F(n, 0)); c.S.push({ x: p[0], z: p[1], hw: w, hd: l, hdg: h, y0: c.y, y1: c.y + y1 + 6 });
   };
   const LIV = [25, 24, 27, 26, 43, 11, 8, 41];
   for (let s = 0; s < 3; s++) { const al = -640 + s * 430, p = S(al, 0); cl(Math.round(p[0]), Math.round(p[1]), (c) => hall(c, al, 0, 432, 62, 17, true)); }
@@ -176,8 +206,8 @@ function airport(a: Airfield, cl: (x: number, z: number, f: (c: Ctx) => void) =>
   }
  
   const T = [a.tower[0] * 1000, a.tower[1] * 1000]; cl(Math.round(T[0]), Math.round(T[1]), (c) => tower(c, T[0], T[1], 74, true));
-  for (const [al, r] of [[900, -150], [900, 150], [1010, -150], [1010, 150]]) { const p = S(al, r); cl(Math.round(p[0]), Math.round(p[1]), (c) => { const { b } = c; b.frame(p[0] - c.ox, 0, p[1] - c.oz, h); b.use(MAT.PARKING, 1, 9); b.walls(0, 0, 150, 78, 0, 18.6); b.use(MAT.SLAB, 42, 9); b.flat(-75, -39, 75, 39, 18.2); b.use(MAT.CONCRETE, 1, 9); b.walls(0, 0, 150.4, 78.4, 18.2, 19.4); for (let i = 0; i < 40; i++) { const q = S(al - 28 + ((i * 37) % 7) * 9, r - 62 + (i % 20) * 6.4); vehicle(b, i % 3 ? 'car' : 'suv', q[0] - c.ox, 18.2, q[1] - c.oz, h, [0, 7, 31, 24, 25, 29][i % 6], i); } c.S.push({ x: p[0], z: p[1], hw: 75, hd: 39, hdg: h, y0: c.y, y1: c.y + 19 }); }); }
-  { const p = S(790, 0); cl(Math.round(p[0]), Math.round(p[1]), (c) => { const { b } = c; b.frame(p[0] - c.ox, 0, p[1] - c.oz, h); b.use(MAT.CURTAIN, 23, 77); b.prism(ellipse(0, 0, 46, 15, 28), 0, 39, 0, true); b.use(MAT.FLAT, 0, 7); b.cap(ellipse(0, 0, 46, 15, 28), 39); b.use(MAT.CONCRETE, 0, 7); b.prism(ellipse(0, 0, 46.3, 15.3, 28), 38.4, 40.4, 0, true); c.S.push({ x: p[0], z: p[1], hw: 44, hd: 14, hdg: h, y0: c.y, y1: c.y + 40 }); }); }
+  for (const [al, r] of [[900, -150], [900, 150], [1010, -150], [1010, 150]]) { const p = S(al, r); cl(Math.round(p[0]), Math.round(p[1]), (c) => { const { b } = c; b.frame(p[0] - c.ox, 0, p[1] - c.oz, h); b.use(MAT.PARKING, 1, 9); b.walls(0, 0, 150, 78, 0, 18.6); b.use(MAT.SLAB, 42, 9); b.flat(-75, -39, 75, 39, 18.2); b.use(MAT.CONCRETE, 1, 9); parapet(b, rectPts(0, 0, 150.4, 78.4), 18.2, 19.4); for (let i = 0; i < 40; i++) { const q = S(al - 28 + ((i * 37) % 7) * 9, r - 62 + (i % 20) * 6.4); vehicle(b, i % 3 ? 'car' : 'suv', q[0] - c.ox, 18.2, q[1] - c.oz, h, [0, 7, 31, 24, 25, 29][i % 6], i); } c.S.push({ x: p[0], z: p[1], hw: 75, hd: 39, hdg: h, y0: c.y, y1: c.y + 19 }); }); }
+  { const p = S(790, 0); cl(Math.round(p[0]), Math.round(p[1]), (c) => { const { b } = c; b.frame(p[0] - c.ox, 0, p[1] - c.oz, h); b.use(MAT.CURTAIN, 23, 77); b.prism(ellipse(0, 0, 46, 15, 28), 0, 39, 0, true); b.use(MAT.FLAT, 0, 7); b.cap(ellipse(0, 0, 46, 15, 28), 39); b.use(MAT.CONCRETE, 0, 7); parapet(b, ellipse(0, 0, 46.3, 15.3, 28), 38.4, 40.4, 0.4, 39); c.S.push({ x: p[0], z: p[1], hw: 44, hd: 14, hdg: h, y0: c.y, y1: c.y + 40 }); }); }
   for (let i = 0; i < 4; i++) { const p = S(1430 + i * 170, 585); cl(Math.round(p[0]), Math.round(p[1]), (c) => { hangar(c, p[0], p[1], h + Math.PI / 2 + Math.PI, 118, 74, 27, i === 1 ? 0.9 : 0, i % 2 ? 0 : 1); const q = S(1430 + i * 170, 400); if (i !== 3) airliner(c.b, q[0] - c.ox, 0.02, q[1] - c.oz, h - Math.PI / 2, i === 0 ? 1.55 : 1, [27, 25, 0][i], 0); }); }
   for (let i = 0; i < 12; i++) { const p = S(-1000 + i * 190, i % 2 ? 415 : -405); cl(Math.round(p[0]), Math.round(p[1]), (c) => floodMast(c, p[0], p[1], 30, h + (i % 2 ? 0 : Math.PI))); }
   decals.push({ x: Math.round(C[0]), z: Math.round(C[1]), m: db.done() });

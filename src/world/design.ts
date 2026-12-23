@@ -186,4 +186,12 @@ export const PALMS: [number, number, number, number][] = [
   ...Array.from({ length: 9 }, (_, i) => [10660 + i * 27 + ((i * 7) % 5), -12345 - ((i * 13) % 9), 0.74 + (i % 4) * 0.09, 1] as [number, number, number, number]),
 ];
 export const SPOTS = { /** where the aircraft stands behind the menu */ stage: { x: 10.528, z: -11.195, hdg: 90 }, /** middle of the doors of the hangar beside it, and the way they face */ hangar: { x: 10.4535, z: -11.197, hdg: 90 }, /** low in the pavement in front of the stage where rain water gathers: radius in metres, depth in units of the puddle noise */ basin: { x: 10.5425, z: -11.2005, r: 15, depth: 0.17 } };
+/** First stand of the flight line on the bay ramp, distance between stands and how many there are; noses point south. Shades cover the stands from `shade` on. */
+export const LINE = { x: 11588, z: -12172, pitch: 24, n: 10, shade: 4 };
+/** Aircraft standing on the air base: metres east and south, heading. */
+export const FLEET: { x: number; z: number; hdg: number; indoor?: boolean }[] = [
+  ...[0, 1, 3, 4, 6, 7, 9].map((i) => ({ x: LINE.x + i * LINE.pitch, z: LINE.z - (i >= LINE.shade ? 4 : 0), hdg: 180 })),
+  { x: SPOTS.hangar.x * 1000 - 17.5, z: SPOTS.hangar.z * 1000, hdg: 90, indoor: true },
+  ...[13104, 13128, 13152, 13764, 14090, 14114, 14138].map((x) => ({ x, z: -13898, hdg: 0 })),
+];
 export const CITY_BOUNDS = { x0: -23.2, z0: -26, x1: 9.2, z1: 23 };

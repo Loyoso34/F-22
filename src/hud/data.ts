@@ -53,16 +53,7 @@ export class FlightData {
   }
   step(n: number) { if (this.route.length) this.leg = (this.leg + n + this.route.length) % this.route.length; }
 
-  /** Nearest runway end we are lined up with: gives localiser and 3 degree glide path deviation. */
-  private approach(v: Snapshot) {
-    let best: Approach | null = null, bd = 28000; const [x, y, z] = this.pos; if (v[CH.wow] || this.alt > 9000 + 2800) { this.app = null; return; }
-    for (const f of AIRFIELDS) for (const r of f.runways) for (const e of [0, 1]) {
-      const h = (r.hdg + e * 180) * DEG, ux = Math.sin(h), uz = -Math.cos(h), tx = r.x * 1000 - (ux * r.len) / 2, tz = r.z * 1000 - (uz * r.len) / 2, dx = tx - x, dz = tz - z, along = dx * ux + dz * uz; if (along < -300 || along > bd) continue;
-      if (Math.abs(wrapPi(this.hdg * DEG - h)) > 60 * DEG) continue; const cross = -(-dx * uz + dz * ux), loc = Math.atan2(cross, along + 300); if (Math.abs(loc) > 14 * DEG) continue;
-      const gd = along + 300; bd = along; best = { field: f, rwy: r, name: r.names[e], hdg: r.hdg + e * 180, dist: along, loc: loc * RAD, gs: (Math.atan2(y - f.elev - 1.8, Math.max(60, gd)) * RAD - 3), thr: [tx, f.elev, tz] };
-    }
-    this.app = best;
-  }
+  private approach(v: Snapshot) { this.app = v[CH.wow] || this.alt > 9000 + 2800 ? null : approachTo(this.pos, this.hdg * DEG); }
 
   private warn(v: Snapshot, live: boolean) {
     const g = (c: keyof typeof CH) => v[CH[c]], A = this.alerts, wow = g('wow') !== 0, down = g('gearCmd') > 0.5; A.length = 0; this.impact = 99; this.stall = false; const add = (id: string, text: string, sev: Severity) => A.push({ id, text, sev });
@@ -97,6 +88,16 @@ export class FlightData {
   /** Master caution acknowledge: silences everything now showing except the ground-proximity warning. */
   acknowledge() { for (const a of this.alerts) if (a.id !== 'pullup') this.quiet.add(a.id); }
   silenced(id: string) { return this.quiet.has(id); }
+}
+/** The runway end an aircraft is lined up with, if any: gives localiser and 3 degree glide path deviation. Of parallel runways the one whose centreline is nearer counts, not the one whose threshold is. */
+export function approachTo([x, y, z]: V3, heading: number): Approach | null {
+  let best: Approach | null = null, score = 1e9;
+  for (const f of AIRFIELDS) for (const r of f.runways) for (const e of [0, 1]) {
+    const h = (r.hdg + e * 180) * DEG, ux = Math.sin(h), uz = -Math.cos(h), tx = r.x * 1000 - (ux * r.len) / 2, tz = r.z * 1000 - (uz * r.len) / 2, dx = tx - x, dz = tz - z, along = dx * ux + dz * uz; if (along < -300 || along > 28000) continue;
+    if (Math.abs(wrapPi(heading - h)) > 60 * DEG) continue; const cross = -(-dx * uz + dz * ux), loc = Math.atan2(cross, along + 300), q = along + 8 * Math.abs(cross); if (Math.abs(loc) > 14 * DEG || q > score) continue;
+    score = q; best = { field: f, rwy: r, name: r.names[e], hdg: r.hdg + e * 180, dist: along, loc: loc * RAD, gs: Math.atan2(y - f.elev - 1.8, Math.max(60, along + 300)) * RAD - 3, thr: [tx, f.elev, tz] };
+  }
+  return best;
 }
 export const pad = (n: number, l: number) => String(Math.round(n)).padStart(l, '0');
 export const group = (n: number) => { const s = String(Math.max(0, Math.round(n))); return s.length > 3 ? s.slice(0, -3) + ',' + s.slice(-3) : s; };

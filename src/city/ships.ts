@@ -8,7 +8,7 @@ function hull(b: MeshBuf, S: number[][], col: number, boot: number, seed: number
   for (let i = 1; i < S.length; i++) { const [z0, w0, l0, h0] = S[i - 1], [z1, w1, l1, h1] = S[i]; for (const s of [-1, 1]) for (const [ya, yb, k0, k1, c] of [[-1.5, 1.6, 0, 0.22, boot], [1.6, 1, 0.22, 1, col]] as const) {
     const W = (w: number, l: number, k: number) => s * (l + (w - l) * k), y = (h: number, v: number, top: boolean) => (top && v === 1 ? h : v), A = [W(w0, l0, k0), ya, z0], B = [W(w1, l1, k0), ya, z1], C = [W(w1, l1, k1), y(h1, yb, c === col), z1], D = [W(w0, l0, k1), y(h0, yb, c === col), z0]; b.use(MAT.GLOSS, c, seed); if (s > 0) b.quad(B, A, D, C); else b.quad(A, B, C, D); } }
   const e = S[S.length - 1]; b.use(MAT.GLOSS, col, seed); b.quad([-e[2], -1.5, e[0]], [e[2], -1.5, e[0]], [e[1], e[3], e[0]], [-e[1], e[3], e[0]]);
-  for (let i = 1; i < S.length; i++) { const [z0, w0, , h0] = S[i - 1], [z1, w1, , h1] = S[i]; b.use(MAT.CONCRETE, 13, seed); b.quad([-w1, h1 - 0.8, z1], [w1, h1 - 0.8, z1], [w0, h0 - 0.8, z0], [-w0, h0 - 0.8, z0]); }
+  for (let i = 1; i < S.length; i++) { const [z0, w0, , h0] = S[i - 1], [z1, w1, , h1] = S[i]; b.use(MAT.CONCRETE, 13, seed); b.quad([-w1, h1 - 0.04, z1], [w1, h1 - 0.04, z1], [w0, h0 - 0.04, z0], [-w0, h0 - 0.04, z0]); }
 }
 const BOX_COL = [24, 25, 13, 27, 44, 47, 0, 45, 46, 15, 11, 14, 29, 5];
 /** A block of containers: `n` bays along z, `m` rows across, up to `t` high. Only outer faces are built. */

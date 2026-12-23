@@ -64,9 +64,9 @@ export function setFont(r: Rdt) { fontTex = dataTexture(r.data, r.w, r.h, THREE.
 function coverage(vL: N, vK: N, bold: N) {
   // vL: along, across, length, half width. vK: kind, glyph
   const px = max(fwidth(vL.y), 1e-7), line = saturate(vL.w.sub(abs(vL.y)).div(px).add(0.5)).mul(saturate(min(vL.x, vL.z.sub(vL.x)).div(px).add(0.5).add(vL.w.div(px).mul(0.5))));
-  const g = vK.y, cell = vec2(mod(g, 16), floor(g.div(16))), q = vec2(vL.x.div(vL.z), vL.y).clamp(0.02, 0.98), sd = texture(fontTex!, cell.add(vec2(q.x, q.y.oneMinus())).div(vec2(16, 6))).level(0).r.sub(0.5).mul(2 * RANGE), sp = fwidth(vL.x).div(vL.z).mul(CW).max(1e-4);
-  const glyph = saturate(sd.add(bold).div(sp).add(0.5)), tri = saturate(vL.w.mul(vL.x.div(vL.z)).sub(abs(vL.y)).div(px).add(0.5));
-  return { a: select(vK.x.lessThan(0.5), line, select(vK.x.lessThan(1.5), glyph, select(vK.x.lessThan(2.5), saturate(vL.w.sub(abs(vL.y)).div(px).add(0.5)), tri))), halo: select(vK.x.lessThan(0.5), saturate(vL.w.add(px.mul(1.8)).sub(abs(vL.y)).div(px.mul(2.2))), select(vK.x.lessThan(1.5), saturate(sd.add(bold).add(sp.mul(2.2)).div(sp.mul(2.6))), float(0))) };
+  const g = floor(vK.y.add(0.5)).toVar(), cell = vec2(mod(g, 16), floor(g.div(16))), q = vec2(vL.x.div(vL.z), vL.y).clamp(0.02, 0.98), sd = texture(fontTex!, cell.add(vec2(q.x, q.y.oneMinus())).div(vec2(16, 6))).level(0).r.sub(0.5).mul(2 * RANGE), sp = fwidth(vL.x).div(vL.z).mul(CW).max(1e-4);
+  const rim = min(sp.mul(2.2), float(RANGE * 0.92).sub(bold)).toVar(), glyph = saturate(sd.add(bold).div(sp).add(0.5)), tri = saturate(vL.w.mul(vL.x.div(vL.z)).sub(abs(vL.y)).div(px).add(0.5));
+  return { a: select(vK.x.lessThan(0.5), line, select(vK.x.lessThan(1.5), glyph, select(vK.x.lessThan(2.5), saturate(vL.w.sub(abs(vL.y)).div(px).add(0.5)), tri))), halo: select(vK.x.lessThan(0.5), saturate(vL.w.add(px.mul(1.8)).sub(abs(vL.y)).div(px.mul(2.2))), select(vK.x.lessThan(1.5), saturate(sd.add(bold).add(rim).div(rim.add(sp.mul(0.4)))), float(0))) };
 }
 /** Corner position of an instance quad in local units plus varyings for `coverage`. `pad` is the anti-aliasing margin in local units. */
 function corner(pad: N, vL: N, vK: N) {

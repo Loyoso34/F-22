@@ -20,5 +20,7 @@ export function portTrees(): [number, number, number, number][] {
   const o: [number, number, number, number][] = []; let n = 0; const h = () => { n = (n * 1103515245 + 12345) & 0x7fffffff; return n / 0x7fffffff; };
   for (const s of SHORES) for (let t = 14; t < s.l - 10; t += 11) for (const d of [8, 17]) { if (h() < 0.22) continue; const a = t + 6 * h(), b = d + 4 * h() - 2, v = h(); o.push([s.x + s.tx * a + s.nx * b, s.z + s.tz * a + s.nz * b, 0.5 + 0.4 * h(), v < 0.3 ? 0 : v < 0.55 ? 1 : v < 0.85 ? 2 : 3]); }
   for (const q of QUAYS) for (let s = q === QUAYS[0] ? 0 : 10; s < q.l - 40; s += 17) for (const e of [686.5, 709.5]) { const p = on(q, s, e); if (beltAt(p.x, p.z) > 36) o.push([p.x, p.z, 0.78 + 0.16 * h(), 3]); }
+  // rows of trees between the blocks of new cars
+  for (const s of [552.5, 684.5, 816.5, 948.5]) for (let e = 322; e < 670; e += 13) { const p = on(QUAYS[1], s, e + 4 * h()); o.push([p.x, p.z, 0.42 + 0.2 * h(), h() < 0.5 ? 0 : 3]); }
   return o;
 }

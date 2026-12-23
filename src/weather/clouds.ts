@@ -5,7 +5,7 @@
  * edges stay as sharp as the geometry and no depth buffer has to be read back.
  */
 import * as THREE from 'three/webgpu';
-import { DEG, clamp, sat } from '../core/math';
+import { DEG, clamp, sat, smooth } from '../core/math';
 import type { V3 } from '../core/math';
 import type { RenderEngine } from '../render/engine';
 import { TOWN_COLOR, townLux } from '../render/atmosphere/towns';
@@ -18,7 +18,9 @@ import type { Weather } from './environment';
 
 const EARTH = 6.371e6, SHADOW = 2048, TILES = 8, CIRRUS = 12800, PANELS = 3, SHORT = 0.24;
 /** Shape of the clouds: growth and lumps as a share of the cloud's height; billows, finest billows and soft edge in metres. */
-const GROW = 0.20, LUMP = 0.36, BILLOW = 110, FINEST = 26, EDGE = 16, BASE = 2.4;
+const GROW = 0.20, LUMP = 0.36, BILLOW = 110, FINEST = 70, EDGE = 16, BASE = 2.4;
+/** Height for a given half width, least height in metres; share of the height at which the cloud is widest and how far it draws in below. */
+const RISE = 0.95, LOW = 70, WAIST = 0.16, TUCK = 0.7, FINER = 3, SMALL = 0.62;
 export interface CloudData { map: Uint8Array; base: Uint8Array; detail: Uint8Array; }
 
 export class Clouds {
@@ -54,19 +56,23 @@ export class Clouds {
 
   // ---------------------------------------------------------------- shape: positions are map coordinates (metres), heights above sea level
   /** x: metres inside the rim of the cloud, y: height its top can reach above the base. */
-  private column(m: N): N { const w = texture(this.mapT, m.div(MAP_M)).level(0).toVar(); return vec2(w.x.add(w.y.div(255)).sub(this.level).mul(w.w.mul(w.w).mul(SPAN)), w.z.mul(this.top.sub(this.base)).div(1 + GROW)); }
+  private column(m: N): N { const w = texture(this.mapT, m.div(MAP_M)).level(0).toVar(), s = w.w.mul(w.w).mul(SPAN).toVar(); return vec2(w.x.add(w.y.div(255)).sub(this.level).mul(s), min(max(w.z.sub(this.level).mul(s).mul(RISE), 0).add(LOW), this.top.sub(this.base).mul(saturate(w.z.mul(1.5).sub(0.35)).mul(0.5).add(0.5)).div(1 + GROW))); }
   /** Metres below the surface of the cloud, how deep in a crease between billows (0..1), and metres per unit of depth across the surface. `near` brings in the finest billows. */
   private depth(m: N, alt: N, col: N, fine: boolean, near?: N): { d: N; k: N; g: N } {
-    const z = alt.sub(this.base).toVar(), H = col.y, w = vec3(m.x, alt.add(this.lift), m.y).toVar(), u = float(1).sub(clampN(col.x.div(H.mul(0.8)), -1, 1)), v = z.div(H);
+    const z = alt.sub(this.base).toVar(), H = col.y, w = vec3(m.x, alt.add(this.lift), m.y).toVar(), u = float(1).sub(clampN(col.x.div(H.mul(0.8)), -1, 1)), y = z.div(H).sub(WAIST).toVar(), v = select(y.greaterThan(0), y.div(1 - WAIST), y.mul(-TUCK / WAIST));
     // a dome on a flat base, less the hollows of the shape noise
-    const dome = float(1 + GROW).sub(sqrt(u.mul(u).add(v.mul(v)))).mul(0.85).sub(texture3D(this.baseT, w.div(BASE_M)).level(0).r.oneMinus().mul(LUMP)).mul(H).toVar(), d = min(dome, z.mul(BASE)).toVar(), k = float(0.33).toVar(), size = min(H.mul(0.2), BILLOW);
+    // (small clouds take theirs from a finer copy, else they would be smooth pillows)
+    const big = smoothstep(350, 900, H).toVar(), lump = float(0).toVar();
+    If(big.greaterThan(0), () => { lump.addAssign(texture3D(this.baseT, w.div(BASE_M)).level(0).r.oneMinus().mul(big).mul(LUMP)); });
+    If(big.lessThan(1), () => { lump.addAssign(texture3D(this.baseT, w.yzx.div(BASE_M / FINER)).level(0).r.oneMinus().mul(big.oneMinus()).mul(SMALL)); });
+    const dome = float(1 + GROW).sub(sqrt(u.mul(u).add(v.mul(v)))).mul(0.85).sub(lump).mul(H).toVar(), d = min(dome, z.mul(BASE)).toVar(), k = float(0.33).toVar(), soft = saturate(z.div(min(H.mul(0.35), 240))).mul(0.72).add(0.28).toVar(), size = min(H.mul(0.3), BILLOW).mul(soft).toVar();
     // fine noise hollows out the underside in wisps; everywhere else it bulges out in round billows with sharp creases
     if (fine) {
       const q = vec3(dot(w, vec3(1, 2, 2)), dot(w, vec3(2, 1, -2)), dot(w, vec3(2, -2, 1))).div(DETAIL_M).toVar(), e = texture3D(this.detT, q).level(0).r.toVar();
       if (near) If(near.greaterThan(0.01), () => { e.addAssign(texture3D(this.detT, q.mul(4).add(0.37)).level(0).r.sub(0.5).mul(near.mul(FINEST)).div(size)); });
-      k.assign(mix(e, e.oneMinus(), saturate(z.div(180)))); k.assign(k.mul(max(k, 0)));
+      k.assign(mix(e, e.oneMinus(), saturate(z.div(min(H.mul(0.3), 180))))); k.assign(k.mul(max(k, 0)));
     }
-    return { d: d.sub(k.mul(size)), k, g: select(z.mul(BASE).lessThan(dome), float(1 / BASE), float(1)) };
+    return { d: d.sub(k.mul(size)), k: k.mul(soft), g: select(z.mul(BASE).lessThan(dome), float(1 / BASE), float(1)) };
   }
   /** Density 0..1.4 at a depth. `edge` is the distance in metres over which cloud thickens at its surface. */
   private dense(d: N, alt: N, edge: N | number): N { return saturate(d.div(edge)).mul(saturate(alt.sub(this.base).div(this.top.sub(this.base))).mul(0.9).add(0.5)); }
@@ -89,7 +95,7 @@ export class Clouds {
       Loop({ start: int(0), end: typeof steps === 'number' ? int(steps) : steps, type: 'int', condition: '<' }, () => {
         If(t.greaterThan(t1).or(T.lessThan(0.012)), () => { Break(); });
         const S0 = size(t).toVar(), ds = S0.mul(select(walk.greaterThan(0), float(SHORT), float(1))).toVar(), h = dir.xz.mul(t).toVar(), alt = alt0.add(b.mul(t)).add(a.mul(t).mul(t)).toVar(), m = F.camPos.xz.add(h).add(this.off).toVar(), col = this.column(m).toVar(), d = float(0).toVar(), under = float(0).toVar(), crease = float(0).toVar(), slope = float(1).toVar();
-        If(col.x.greaterThan(col.y.mul(-0.8 * GROW)), () => { const g = this.depth(m, alt, col, fine, fine ? smoothstep(7000, 2500, t) : undefined); under.assign(g.d); crease.assign(g.k); slope.assign(g.g); d.assign(this.dense(under, alt, max(t.mul(0.005), EDGE))); });
+        If(col.x.greaterThan(col.y.mul(-0.8 * GROW)), () => { const g = this.depth(m, alt, col, fine, fine ? smoothstep(9000, 3500, t) : undefined); under.assign(g.d); crease.assign(g.k); slope.assign(g.g); d.assign(this.dense(under, alt, max(t.mul(0.005), EDGE))); });
         If(d.lessThan(0.004), () => { clear.assign(select(walk.greaterThan(0), float(-1), t)); walk.subAssign(1); t.addAssign(ds); })
         .ElseIf(clear.greaterThan(0), () => { t.assign(clear.add(S0.mul(SHORT))); clear.assign(-1); walk.assign(6); })
         .Else(() => {
@@ -104,7 +110,7 @@ export class Clouds {
           tau.mulAssign(this.sigma);
           const mu = sun.y.add(dot(h, sun.xz).div(EARTH)), E = light.E.mul(atm.lightT(max(alt, 0).div(1000), mu)), rel = alt.sub(this.base).div(this.top.sub(this.base)), cap = max(col.y.sub(alt.sub(this.base)), 0).mul(this.sigma).mul(saturate(col.x.div(col.y.mul(0.8))));
           // direct light: single scattering and two octaves standing in for light scattered many times
-          const S = E.mul(P0.mul(exp(tau.negate())).add(P1.mul(0.6).mul(exp(tau.mul(-0.27)))).add(exp(tau.mul(-0.035)).mul(saturate(face.mul(0.8).add(0.2)).mul(0.17).add(0.045)))).toVar(), open = crease.mul(-0.55).add(1);
+          const S = E.mul(P0.mul(exp(tau.negate())).add(P1.mul(0.6).mul(exp(tau.mul(-0.27)))).add(exp(tau.mul(-0.035)).mul(saturate(face.mul(0.8).add(0.2)).mul(0.17).add(0.045)))).mul(crease.mul(-0.34).add(1.06)).toVar(), open = crease.mul(-0.55).add(1);
           S.addAssign(skyT.mul(exp(cap.mul(-0.05)).mul(0.40).add(0.12)).add(skyB.mul(exp(max(rel, 0).mul(-3)).mul(0.3).add(0.1))).mul(open));
           S.addAssign(town.mul(townLux(F.camPos.xz.add(h).div(1000).add(F.originKm))).mul(exp(max(rel, 0).mul(-2.6)).mul(0.55).add(0.05)));
           const st = exp(d.mul(this.sigma).mul(ds).negate()).toVar(), w = T.mul(st.oneMinus()).toVar(); L.addAssign(S.mul(w)); wsum.addAssign(w); tsum.addAssign(w.mul(t)); If(first.lessThan(0), () => { first.assign(t.sub(ds.mul(0.5))); });
@@ -194,10 +200,13 @@ export class Clouds {
   }
   /** Move with the wind at cloud height. `from` in degrees. */
   move(dt: number, wind: number, from: number) { const v = wind * 1.5 + 2, a = from * DEG; this.drift[0] += Math.sin(a) * v * dt; this.drift[1] -= Math.cos(a) * v * dt; this.rise = (this.rise + dt * 0.4) % BASE_M; }
-  /** Shift the cloud field so that the sun reaches a place through a gap; for staged scenes. */
-  part(p: V3) {
-    const L = this.e.sun.y > 0 ? this.e.sun : this.e.moon, n = this.now, ly = Math.max(L.y, 0.03), N = 70, free = () => { let q = 0; for (let i = 0; i < N; i++) { const s = (n.base + ((i + 0.5) / N) * (n.top - n.base) - p[1]) / ly; for (const w of [-0.02, 0, 0.02]) q += this.cpu(p[0] + this.drift[0] + (L.x - L.z * w) * s, p[1] + L.y * s, p[2] + this.drift[1] + (L.z + L.x * w) * s); } return q; };
-    let best = 1e9, bx = 0, bz = 0; for (let i = 0; i < 260 && best > 0.02; i++) { const a = i * 2.39996, r = 900 * Math.sqrt(i); this.drift[0] = Math.cos(a) * r; this.drift[1] = Math.sin(a) * r; const q = free(); if (q < best) { best = q; bx = this.drift[0]; bz = this.drift[1]; } } this.drift[0] = bx; this.drift[1] = bz; this.cut();
+  /** Shift the cloud field so that the sun reaches a place, its surroundings and the way `ahead` (metres east and south) through a gap. */
+  part(p: V3, ahead: readonly [number, number] = [0, 0]) {
+    const L = this.e.sun.y > 0 ? this.e.sun : this.e.moon, n = this.now, ly = Math.max(L.y, 0.03), N = 48, l = Math.hypot(...ahead) || 1, sx = (-ahead[1] / l) * 450, sz = (ahead[0] / l) * 450;
+    // where light is wanted, the start itself first
+    const spots = [[0, 0, 3], [ahead[0] * 0.3, ahead[1] * 0.3, 2], [ahead[0] * 0.65, ahead[1] * 0.65, 1], [ahead[0], ahead[1], 1], [sx, sz, 1], [-sx, -sz, 1], [ahead[0] * 0.4 + sx, ahead[1] * 0.4 + sz, 0.5], [ahead[0] * 0.4 - sx, ahead[1] * 0.4 - sz, 0.5]];
+    const shade = (limit: number) => { let sum = 0; for (const [x, z, k] of spots) { let q = 0; for (let i = 0; i < N && q < 3; i++) { const s = (n.base + ((i + 0.5) / N) * (n.top - n.base) - p[1]) / ly; q += this.cpu(p[0] + this.drift[0] + x + L.x * s, p[1] + L.y * s, p[2] + this.drift[1] + z + L.z * s); } sum += Math.min(q, 3) * k; if (sum >= limit) break; } return sum; };
+    let best = 1e9, bx = 0, bz = 0; for (let i = 0; i < 700 && best > 0.02; i++) { const a = i * 2.39996, r = 700 * Math.sqrt(i); this.drift[0] = Math.cos(a) * r; this.drift[1] = Math.sin(a) * r; const q = shade(best); if (q < best) { best = q; bx = this.drift[0]; bz = this.drift[1]; } } this.drift[0] = bx; this.drift[1] = bz; this.cut();
   }
   /** Redraw everything at once after a cut, a change of hour or of weather. */
   cut() { this.reset = 3; this.full = 1; }
@@ -218,8 +227,9 @@ export class Clouds {
   private cpu(mx: number, alt: number, mz: number): number {
     const n = this.now, t = (alt - n.base) / (n.top - n.base); if (t <= 0 || t >= 1 || n.cover <= 0.001) return 0;
     const M = MAP_N, u = (((mx / MAP_M) % 1) + 1) % 1 * M - 0.5, v = (((mz / MAP_M) % 1) + 1) % 1 * M - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, g = (x: number, y: number, c: number) => this.d.map[(((y + M) % M) * M + ((x + M) % M)) * 4 + c] / 255, bl = (c: number) => (g(i, j, c) * (1 - a) + g(i + 1, j, c) * a) * (1 - b) + (g(i, j + 1, c) * (1 - a) + g(i + 1, j + 1, c) * a) * b;
-    const H = (bl(2) * (n.top - n.base)) / (1 + GROW), z = alt - n.base, D = (bl(0) + bl(1) / 255 - n.level) * bl(3) ** 2 * SPAN, r = Math.hypot(1 - clamp(D / (0.8 * H), -1, 1), z / H); if (r > 1 + GROW) return 0;
-    const d = Math.min(((1 + GROW - r) * 0.85 - (1 - this.vol(mx / BASE_M, (alt + this.rise) / BASE_M, mz / BASE_M)) * LUMP) * H, z * BASE) - 0.33 * Math.min(H * 0.2, BILLOW); return clamp(d / EDGE, 0, 1) * (0.5 + 0.9 * t);
+    const s = bl(3) ** 2 * SPAN, P = bl(2), H = Math.min(Math.max(0, P - n.level) * s * RISE + LOW, ((n.top - n.base) * (0.5 + 0.5 * clamp(P * 1.5 - 0.35, 0, 1))) / (1 + GROW)), z = alt - n.base, D = (bl(0) + bl(1) / 255 - n.level) * s, y = z / H - WAIST, r = Math.hypot(1 - clamp(D / (0.8 * H), -1, 1), y > 0 ? y / (1 - WAIST) : (-y * TUCK) / WAIST); if (r > 1 + GROW) return 0;
+    const X = mx / BASE_M, Y = (alt + this.rise) / BASE_M, Z = mz / BASE_M, big = smooth(350, 900, H), lump = (big > 0 ? (1 - this.vol(X, Y, Z)) * big * LUMP : 0) + (big < 1 ? (1 - this.vol(Y * FINER, Z * FINER, X * FINER)) * (1 - big) * SMALL : 0);
+    const d = Math.min(((1 + GROW - r) * 0.85 - lump) * H, z * BASE) - 0.33 * Math.min(H * 0.3, BILLOW) * (0.28 + 0.72 * clamp(z / Math.min(H * 0.35, 240), 0, 1)); return clamp(d / EDGE, 0, 1) * (0.5 + 0.9 * t);
   }
   private vol(x: number, y: number, z: number) {
     const n = BASE_N, w = n - 1, u = x * n - 0.5, v = y * n - 0.5, q = z * n - 0.5, i = Math.floor(u), j = Math.floor(v), k = Math.floor(q), a = u - i, b = v - j, c = q - k, d = this.d.base, g = (X: number, Y: number, Z: number) => d[(((Z & w) * n) + (Y & w)) * n + (X & w)];

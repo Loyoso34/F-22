@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Fn, Loop, abs, attribute, cameraProjectionMatrix, cameraViewMatrix, exp, float, floor, fract, instanceIndex, int, length, max, min, mix, normalize, pow, saturate, screenCoordinate, dot, smoothstep, texture, uniform, uniformArray, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
-import { clamp, lerp, sat } from '../core/math';
+import { clamp, lerp, sat, smooth } from '../core/math';
 import { rawMaterial } from '../render/gpu';
 import type { RenderEngine } from '../render/engine';
 import { LC, LIGHT_STRIDE, LightList } from '../render/lights';
@@ -46,9 +46,9 @@ export class Plumes {
         const p = r.o.add(r.d.mul(t)).toVar(), s = p.z.div(r.L).toVar(), k = saturate(p.z.div(2.6)).toVar();
         // cross section: the flat nozzle opening, rounding off downstream; its edge is torn by turbulence that grows with distance
         const w = mix(float(HALF_W * 0.95), float(0.50), k).mul(s.mul(-0.25).add(1)), h = mix(r.half.mul(0.92), float(0.36), k).mul(s.mul(-0.2).add(1)), q = abs(vec2(p.x.div(w), p.y.div(h))).toVar(), n = texture(nz, vec2(p.z.mul(0.026).sub(T.mul(1.6)).add(seed), p.x.mul(0.27).add(p.y.mul(0.37)).add(seed))).level(0).rg.sub(0.5).mul(0.55).add(texture(nz, vec2(p.z.mul(0.062).sub(T.mul(3.3)).add(seed), p.x.mul(0.9).sub(p.y.mul(1.15)).sub(seed))).level(0).gr.sub(0.5).mul(0.42)).add(texture(nz, vec2(p.z.mul(0.13).sub(T.mul(6.1)).sub(seed), p.x.mul(2.3).add(p.y.mul(2.9)).add(seed))).level(0).rg.sub(0.5).mul(0.34)).toVar();
-        const rho = mix(max(q.x, q.y), length(q), k.mul(0.8).add(0.2)).add(n.x.mul(s.mul(0.42).add(0.03))).toVar();
-        // shock cells: bright diamonds that touch at their tips, fading as mixing destroys them
-        const c = p.z.div(r.cell).add(0.12).toVar(), ph = fract(c).sub(0.5).toVar(), cells = exp(c.mul(-0.20)).mul(smoothstep(0, 0.5, c)).mul(smoothstep(0.98, 0.5, s)).toVar(), dia = smoothstep(1.02, 0.35, rho.mul(0.95).add(abs(ph).mul(1.75))).toVar(), disk = exp(ph.mul(ph).mul(-260)).mul(smoothstep(0.55, 0.1, rho)).toVar();
+        const tube = mix(max(q.x, q.y), length(q), k.mul(0.8).add(0.2)).toVar(), rho = tube.add(n.x.mul(s.mul(0.42).add(0.03))).toVar();
+        // shock cells: bright diamonds that touch at their tips, fading as mixing destroys them. They sit in the core, which turbulence reaches last: their outline stays crisp
+        const c = p.z.div(r.cell).add(0.12).toVar(), ph = fract(c).sub(0.5).toVar(), cells = exp(c.mul(-0.26)).mul(smoothstep(0, 0.5, c)).mul(smoothstep(0.92, 0.45, s)).toVar(), rod = tube.add(n.x.mul(s.mul(0.13).add(0.01))).toVar(), dia = smoothstep(1.0, 0.45, rod.mul(1.02).add(abs(ph).mul(1.85))).toVar(), disk = exp(ph.mul(ph).mul(-260)).mul(smoothstep(0.55, 0.1, rod)).toVar();
         const body = smoothstep(1.05, 0.15, rho).mul(pow(saturate(s.oneMinus()), 1.6)).toVar(), wave = n.y.mul(s.mul(0.9).add(0.22)).add(1).max(0);
         const core = mix(vec3(1.0, 0.40, 0.095), vec3(0.95, 0.20, 0.045), smoothstep(0.10, 0.70, s)), col = core.mul(body.mul(wave).mul(cells.mul(0.45).add(0.95))).toVar(); hot.addAssign(vec3(1.0, 0.54, 0.19).mul(dia.mul(cells).mul(2.3)).add(vec3(1.0, 0.70, 0.36).mul(disk.mul(cells).mul(3.6))));
         // blue-violet edge where fresh fuel meets the shear layer near the nozzle
@@ -56,16 +56,17 @@ export class Plumes {
       });
       // brightness is held against the current exposure so that flame keeps its colour however dark the scene is
       const k = dt.mul(r.fire.mul(this.flick.x)).mul(min(F.pre.mul(NIT * 17000), mix(float(0.72), float(1.05), F.night).div(exposure))), keep = (c: N, top: number) => { const x = c.mul(k).toVar(); return x.div(dot(x, vec3(0.3, 0.6, 0.1)).mul(exposure).div(top).add(1)); };
-      return vec4(keep(sum, 0.62).add(keep(hot, 1.8)), 0);
+      // the densest part of the flame hides a little of what is behind it: orange stays orange in front of a blue sky
+      const glow = keep(sum, 0.62).add(keep(hot, 1.8)).toVar(); return vec4(glow, saturate(dot(glow, vec3(0.45, 0.5, 0.05)).mul(exposure).mul(0.85)).mul(0.62));
     })();
-    const m = rawMaterial('plume', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendEquation = THREE.AddEquation; return m;
+    const m = rawMaterial('plume', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
   }
   /** Screen-space displacement from density differences in the hot jet. */
   private shimmer() {
     const { vertex, ray } = this.hull(2.4, 1.5), nz = this.e.noise, T = this.e.frame.time;
     const fragment = Fn(() => {
       const r = ray(), m = r.t0.add(r.t1).mul(0.5).toVar(), p = r.o.add(r.d.mul(m)).toVar(), s = saturate(p.z.div(r.L)).toVar(), thick = saturate(r.t1.sub(r.t0).div(1.2)), rho = length(vec2(p.x.div(s.mul(0.8).add(0.75)), p.y.div(s.mul(0.8).add(0.55)))).toVar();
-      const u = vec2(p.z.mul(0.42).sub(T.mul(6.1)), p.x.mul(0.85).add(p.y.mul(1.15))), a = texture(nz, u).level(0).rg.sub(0.5), b = texture(nz, u.mul(2.3).add(0.31)).level(0).gr.sub(0.5), k = smoothstep(1.15, 0.2, rho).mul(smoothstep(0, 0.10, p.z)).mul(pow(s.oneMinus(), 1.2)).mul(thick);
+      const u = vec2(p.z.mul(0.42).sub(T.mul(6.1)), p.x.mul(0.85).add(p.y.mul(1.15))), a = texture(nz, u).level(0).rg.sub(0.5), b = texture(nz, u.mul(2.3).add(0.31)).level(0).gr.sub(0.5), calm = saturate(r.fire).mul(smoothstep(0.42, 0.30, s)).mul(smoothstep(1.25, 0.75, rho)), k = smoothstep(1.15, 0.2, rho).mul(smoothstep(0, 0.10, p.z)).mul(pow(s.oneMinus(), 1.2)).mul(thick).mul(calm.mul(-0.88).add(1));        // hot air bends what is seen through it, not the flame inside it
       // a few hundredths of a metre at the jet, whatever the distance
       return vec4(a.add(b.mul(0.6)).mul(k.mul(r.heat)).mul(float(0.085).div(max(m, 4))), 0, 1);
     })();
@@ -81,7 +82,7 @@ export class Plumes {
       d[k].set(O.x, O.y, O.z, lerp(4.2, 8.6, ab[i]) * (1 + 0.35 * kick[i]) * (0.75 + 0.25 * thin)); d[k + 1].set(Z.x, Z.y, Z.z, half); d[k + 2].set(Y.x, Y.y, Y.z, cell); d[k + 3].set(X.x, X.y, X.z, fire); const q = O.clone().negate();
       // hidden behind the aircraft when seen from ahead: no shimmer drawn over the airframe
       const front = clamp((q.dot(Z) / Math.max(1, q.length()) + 0.75) / 0.6, 0, 1); d[k + 4].set(q.dot(X), q.dot(Y), q.dot(Z), h * front); glow += fire; lit = Math.max(lit, fire); heat = Math.max(heat, h);
-      const o = i * LIGHT_STRIDE; ap[o] = O.x + Z.x * 1.5; ap[o + 1] = O.y + Z.y * 1.5; ap[o + 2] = O.z + Z.z * 1.5; ap[o + 6] = fire * 42000;
+      const o = i * LIGHT_STRIDE; ap[o] = O.x + Z.x * 1.5; ap[o + 1] = O.y + Z.y * 1.5; ap[o + 2] = O.z + Z.z * 1.5; ap[o + 6] = fire * 42000 * smooth(120, 600, O.length());        // from afar, where the volume is smaller than a pixel, a point of light takes over
       if (!i) { const g = e.light.glowPos.value as THREE.Vector3; g.copy(O).addScaledVector(Z, 2.2).addScaledVector(X, N0.exit[0]).add(cam); }
     }
     const f = 1 + 0.10 * Math.sin(this.t * 71) * Math.sin(this.t * 43.7) + 0.06 * Math.sin(this.t * 133); this.flick.value.set(f, f, 0, 0); this.hot = heat; this.mesh.visible = lit > 0.004; this.halo.visible = lit > 0.004; if (this.halo.visible) { this.haloBuf.needsUpdate = true; this.halo.position.copy(cam); }

@@ -8,7 +8,7 @@ export interface Settings {
   dynamicWeather: boolean; timeFlow: boolean;
 }
 export const DEFAULTS: Settings = {
-  lang: 'en', quality: 'auto', motionBlur: true, strain: true, outsideHud: true, shake: 1, overlay: false, fov: 58,
+  lang: 'en', quality: 'auto', motionBlur: true, strain: true, outsideHud: true, shake: 1, overlay: false, fov: 54,
   sensitivity: 1, deadzone: 0.05, curve: 0.45, invert: false, stick: 'float', size: 1, tilt: false, tiltGain: 1, lookReturn: true,
   master: 0.9, engine: 1, systems: 0.9, ambience: 0.8, hudBright: 0.8, dynamicWeather: false, timeFlow: true,
 };

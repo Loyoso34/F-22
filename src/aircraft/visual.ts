@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, atan, attribute, cameraProjectionMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, length, max, min, mix, modelViewMatrix, normalize, normalGeometry, positionGeometry, pow, saturate, screenUV, select, sin, smoothstep, step, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, If, abs, atan, attribute, cameraProjectionMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, length, max, min, mix, modelViewMatrix, modelWorldMatrix, normalize, normalGeometry, positionGeometry, pow, reflect, saturate, screenUV, select, sin, smoothstep, step, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { AssetLoader } from '../core/assets';
 import { readGlb } from '../core/assets';
@@ -10,7 +10,10 @@ import { LAYER } from '../render/shadows';
 import type { Atmosphere } from '../render/atmosphere/sky';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
-import { depthMode, mirrorY, mirrored } from '../render/space';
+import { depthMode, makeCurve, mirrorY, mirrored, toClip } from '../render/space';
+import { NIT } from '../render/units';
+import { groundLight } from '../world/terrain';
+import type { SurfaceDeps } from '../world/terrain';
 import { KIND, SURFACES } from './materials';
 import { PartRig } from './parts';
 import type { CockpitPose, Manifest } from './parts';
@@ -31,6 +34,8 @@ export async function loadAircraft(a: AssetLoader): Promise<AircraftAssets> {
   };
 }
 
+/** How a copy of the model stands in the world: turns a vector, gives the place of a point relative to the camera and its altitude. */
+interface Stand { turn(v: N): N; rel(local: N, turned: N): N; alt(rel: N): N; /** set for parked aircraft */ deps?: SurfaceDeps; /** 1 inside a lit hangar */ indoor?: N; }
 export interface AircraftContext { frame: FrameUniforms; light: Lighting; shadows: Shadows; atm: Atmosphere; noise: THREE.Texture; displays: THREE.Texture; }
 
 /** The F-22A: rigid-skinned groups with shared part matrices, one draw per group and LOD. */
@@ -84,9 +89,18 @@ export class AircraftVisual {
   }
 
   // ---------------------------------------------------------------- vertex stage
-  private vertex() {
+  /** The flown aircraft: its own uniforms, exact to the last bit close to the eye. */
+  private readonly flown: Stand = { turn: (v) => this.rot.mul(v), rel: (_, turned) => turned.add(this.rel), alt: (rel) => this.altitude.add(rel.y).sub(this.rel.y) };
+  /** Material for further aircraft standing in the world: the same paint and markings, one fixed pose, placed by the object's matrix. */
+  standing(pose: Float32Array, deps: SurfaceDeps) {
+    const rows = uniformArray(Array.from({ length: pose.length / 4 }, (_, i) => new THREE.Vector4(...pose.subarray(i * 4, i * 4 + 4))), 'vec4'), F = this.ctx.frame, curve = makeCurve(F), place = (l: N) => modelWorldMatrix.mul(vec4(l, 1)).xyz;
+    const st: Stand = { turn: (v) => modelWorldMatrix.mul(vec4(v, 0)).xyz, rel: (l) => place(l).sub(F.camPos), alt: (rel) => F.camAlt.add(rel.y), deps, indoor: uniform(0).onObjectUpdate(({ object }: { object: THREE.Object3D }) => object.userData.indoor ?? 0) };
+    const vtx = this.vertex(rows), clip = Fn(() => toClip(curve(place(vtx.local))))(), shadow = rawMaterial('standing-shadow', clip, vec4(0), { side: THREE.DoubleSide }); shadow.colorWrite = false;
+    return { skin: rawMaterial('standing', clip, this.exterior(vtx, st)), glass: rawMaterial('standing-glass', clip, this.goldGlass(vtx, st)), shadow };
+  }
+  private vertex(rows: N = this.rows) {
     const ids = attribute('ids', 'uvec4'), pid = int(ids.x), at = pid.mul(3);
-    const r0 = this.rows.element(at), r1 = this.rows.element(at.add(1)), r2 = this.rows.element(at.add(2));
+    const r0 = rows.element(at), r1 = rows.element(at.add(1)), r2 = rows.element(at.add(2));
     const p = vec4(positionGeometry.xyz.mul(this.man.positionScale), 1), lp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
     const nn = normalGeometry.xyz, ln = vec3(dot(r0.xyz, nn), dot(r1.xyz, nn), dot(r2.xyz, nn));
     // in the water mirror depth follows the same rule as everything else there, see toClip
@@ -105,12 +119,12 @@ export class AircraftVisual {
     for (const name of this.man.materials) { const s = SURFACES[name]; if (!s) throw new Error('no surface for ' + name); a.push(new THREE.Vector4(...s.c, s.r)); b.push(new THREE.Vector4(s.m, s.k, 0, 0)); }
   }
   /** Shared fragment inputs in world orientation. */
-  private surface(v: ReturnType<AircraftVisual['vertex']>) {
+  private surface(v: ReturnType<AircraftVisual['vertex']>, st: Stand = this.flown) {
     this.table();
     const mi = int(v.mat.add(0.5)), A = this.matA.element(mi), B = this.matB.element(mi);
-    const pw = this.rot.mul(v.local).toVar(), rel = pw.add(this.rel).toVar(), dist = length(rel).toVar(), V = rel.div(dist).negate().toVar();
-    const n0 = normalize(this.rot.mul(v.normal)).toVar(), Nn = select(dot(n0, V).lessThan(-0.12), n0.negate(), n0).toVar();
-    return { A, B, pw, rel, dist, V, N: Nn, alt: this.altitude.add(pw.y) };
+    const pw = st.turn(v.local).toVar(), rel = st.rel(v.local, pw).toVar(), dist = length(rel).toVar(), V = rel.div(dist).negate().toVar();
+    const n0 = normalize(st.turn(v.normal)).toVar(), Nn = select(dot(n0, V).lessThan(-0.12), n0.negate(), n0).toVar();
+    return { A, B, pw, rel, dist, V, N: Nn, alt: st.alt(rel) };
   }
   private finish(c: N, dist: N) {
     const T = exp(dist.mul(this.inCloud.w).negate());
@@ -118,10 +132,10 @@ export class AircraftVisual {
   }
 
   // ---------------------------------------------------------------- airframe and landing gear
-  private exterior(v: ReturnType<AircraftVisual['vertex']>) {
+  private exterior(v: ReturnType<AircraftVisual['vertex']>, st: Stand = this.flown) {
     const { light, shadows, noise } = this.ctx;
     return Fn(() => {
-      const s = this.surface(v), kind = s.B.y.toVar();
+      const s = this.surface(v, st), kind = s.B.y.toVar();
       const alb = s.A.rgb.toVar(), rough = s.A.w.toVar(), metal = s.B.x.toVar(), emis = vec3(0).toVar(), ao = v.ao.mul(v.ao).toVar(), n = s.N.toVar();
       const nTex = texture(noise, v.raw.xz.mul(0.31).add(v.raw.y.mul(0.17))).toVar();
       const nFine = texture(noise, v.raw.xz.mul(2.7).add(v.raw.yy.mul(vec2(1.9, 1.3)))).toVar();
@@ -149,11 +163,15 @@ export class AircraftVisual {
       metal.assign(mix(metal, metal.mul(mk.b.mul(-0.55).add(1)), isSkin).mul(seam.oneMinus()));
       rough.assign(rough.add(mk.b.mul(0.20).add(nTex.g.sub(0.5).mul(0.16)).add(mark.mul(0.14)).mul(isSkin)));
       rough.assign(mix(rough, float(1), seam.mul(0.5)));
-      rough.assign(mix(rough, float(0.24), this.wetness.mul(painted).mul(0.7)));
+      rough.assign(mix(rough, float(0.24), (st.deps ? this.ctx.frame.wet.mul((st.indoor as N).oneMinus()) : this.wetness).mul(painted).mul(0.7)));
       // gentle oil-canning keeps long reflections from looking machined
       const wv = texture(noise, v.raw.xz.mul(0.83).add(v.raw.y.mul(0.6))).rg.sub(0.5).mul(isSkin.mul(0.020));
-      n.assign(normalize(n.add(this.rot.mul(vec3(wv.x, 0, wv.y)))));
+      n.assign(normalize(n.add(st.turn(vec3(wv.x, 0, wv.y)))));
       ao.mulAssign(mk.a.mul(isSkin).mul(0.7).oneMinus());
+      if (st.deps) {                                                                    // cold and dark: no glow, no lamps, light of the place it stands in
+        const r = light.filterRough(rough, n).toVar(), P = s.rel.add(this.ctx.frame.camPos).toVar(), hall = st.indoor as N, open = hall.mul(-0.85).add(1), below = this.fromBelow(n, s.V, r, vec4(3.6, 2.45, 1.9, 1), float(1)), lamps = alb.mul(vec3(1, 0.82, 0.58)).mul(n.y.mul(0.35).add(0.65)).mul(ao).mul(hall.mul(330 * NIT)).mul(this.ctx.frame.pre);
+        return vec4(this.ctx.atm.aerial(light.shade({ albedo: alb, N: n, V: s.V, rough: r, metal, ao, shadow: groundLight(st.deps, P, s.N).mul(hall.oneMinus()), light: light.lightAt(s.alt), bounce: below.bounce, env: below.env, envScale: open }).mul(open).add(lamps).add(alb.mul(light.local(P, n))), s.dist, screenUV), 1);
+      }
       // --- heated metal inside the exhaust
       const isHot = step(abs(kind.sub(KIND.HOT)), 0.5), side = step(0, v.raw.x);
       const hq = mix(this.heat.x, this.heat.y, side), ab = mix(this.heat.z, this.heat.w, side), depthIn = saturate(float(6.4).sub(v.raw.z).div(2.4));
@@ -165,10 +183,10 @@ export class AircraftVisual {
       const navC = select(v.raw.x.greaterThan(3), this.nav.element(1), select(v.raw.x.lessThan(-3), this.nav.element(0), select(v.raw.z.greaterThan(5), this.nav.element(2), this.nav.element(3))));
       emis.addAssign(navC.mul(isNav)); emis.addAssign(vec3(1, 0.93, 0.82).mul(this.landing).mul(isLens)); emis.addAssign(g.rgb.mul(0));
       // --- shade
-      const r = light.filterRough(rough, n), L = light.lightAt(s.alt);
+      const r = light.filterRough(rough, n).toVar(), L = light.lightAt(s.alt), below = this.fromBelow(n, s.V, r, this.under, this.sunVis.mul(0.7).add(0.3));
       const sh = shadows.onAircraft(s.pw.add(shadows.air.center), s.N).mul(this.sunVis);
       // light spilled by the plume on the tail surfaces
-      const c = light.shade({ albedo: alb, N: n, V: s.V, rough: r, metal, ao, shadow: sh, light: L, coat: undefined }).toVar();
+      const c = light.shade({ albedo: alb, N: n, V: s.V, rough: r, metal, ao, shadow: sh, light: L, bounce: below.bounce, env: below.env }).toVar();
       c.addAssign(emis);
       c.addAssign(this.plumeSpill(v, n, alb));
       return this.finish(c, s.dist);
@@ -179,6 +197,13 @@ export class AircraftVisual {
   private readonly nav: N = uniformArray(this.navData, 'vec3');
   /** cloud and terrain shading of the direct light at the aircraft, 0..1 */
   readonly sunVis = uniform(1);
+  /** Ground or water near the aircraft compared with the average surface the ambient light assumes: colour factor minus one; w = 1 when it stands so low that it shades that ground itself. */
+  readonly under = uniform(new THREE.Vector4(0, 0, 0, 0));
+  /** Light coming up from there: diffuse part and what a glossy surface mirrors. */
+  private fromBelow(n: N, V: N, rough: N, under: N, lit: N) {
+    const L = this.ctx.light.ground.mul(under.xyz).mul(lit), R = reflect(V.negate(), n), own = (y: N) => saturate(y.negate()).mul(under.w).mul(0.6).oneMinus();
+    return { bounce: L.mul(n.y.mul(-0.5).add(0.5)).mul(own(n.y)), env: this.ctx.light.env(R, rough).add(L.mul(smoothstep(rough.mul(0.45), rough.mul(-0.7).sub(0.03), R.y)).mul(own(R.y))) };
+  }
   readonly spill = uniform(new THREE.Color());
   private plumeSpill(v: ReturnType<AircraftVisual['vertex']>, n: N, alb: N) {
     const src = vec3(0, 0.05, 8.2), d = src.sub(v.local), q = dot(d, d);
@@ -194,8 +219,8 @@ export class AircraftVisual {
       const isPanel = is(KIND.PANEL).toVar(), isScr = is(KIND.SCREEN).toVar(), isFab = is(KIND.FABRIC).toVar(), isLamp = is(KIND.LAMP).toVar(), isGloss = is(KIND.GLOSS).toVar();
       const nz = texture(noise, v.raw.xz.mul(3.1).add(v.raw.yy.mul(vec2(2.3, 2.9)))).toVar();
       const at = texture(this.assets.atlas, v.uv).toVar();
-      alb.assign(mix(alb, vec3(pow(at.r, 2.2)).mul(vec3(0.97, 1, 1.03)), isPanel));
-      alb.mulAssign(nz.g.sub(0.5).mul(0.22).add(1)); rough.assign(clamp(rough.add(nz.r.sub(0.5).mul(0.16)), 0.05, 1));
+      alb.assign(mix(alb, vec3(pow(at.r, 1.9).mul(0.88).add(at.r.mul(0.06)).add(0.014)).mul(vec3(0.97, 1, 1.03)), isPanel));        // matt dark grey enamel, never black
+      alb.mulAssign(nz.g.sub(0.5).mul(0.10).add(1)); rough.assign(clamp(rough.add(nz.r.sub(0.5).mul(0.06)), 0.05, 1));
       // woven cloth: thread-scale normal variation that fades out before it can alias
       const thread = vec2(sin(v.raw.y.mul(5200).add(v.raw.z.mul(3300))), sin(v.raw.x.mul(5200).sub(v.raw.z.mul(4100)))), tf = smoothstep(0.0004, 0.00012, s.dist.mul(frame.pixel));
       alb.mulAssign(thread.x.mul(thread.y).mul(0.16).mul(isFab).mul(tf).add(1));
@@ -203,8 +228,9 @@ export class AircraftVisual {
       emis.addAssign(vec3(0.36, 0.80, 0.55).mul(at.g).mul(isPanel).mul(this.panelLight));
       emis.addAssign(g.rgb.mul(isLamp));
       emis.addAssign(texture(displays, this.displayUv(v)).rgb.mul(isScr).mul(this.displayGain));
-      const floodL = this.flood.mul(vec3(0.42, 0.75, 0.60)).mul(ao);
-      const c = light.shade({ albedo: alb, N: n, V: s.V, rough: light.filterRough(rough, n), metal: s.B.x, ao: ao.mul(ao), shadow: shadows.onAircraft(s.pw.add(shadows.air.center), s.N).mul(0.88).mul(this.sunVis), light: light.lightAt(s.alt), bounce: floodL.mul(saturate(n.y.mul(0.5).add(0.6))), coat: isGloss.mul(0.9).add(isScr.mul(0.55)), envScale: mix(ao, float(0.55), isScr) });
+      // daylight thrown back by the pilot, the seat and the consoles, and an eye that adapts to the shade under the hood: the panel stays readable against a bright sky
+      const floodL = this.flood.mul(vec3(0.42, 0.75, 0.60)).mul(ao), raw = light.skyDiffuse(n).mul(1.7).add(light.skyDiffuse(vec3(0, 1, 0)).mul(1.0)), bounce = mix(raw, vec3(dot(raw, vec3(0.2126, 0.7152, 0.0722))), 0.62);        // light that has bounced around between dark panels, suit and seat: most of the blue of the sky is gone
+      const c = light.shade({ albedo: alb, N: n, V: s.V, rough: light.filterRough(rough, n), metal: s.B.x, ao: ao.mul(0.68).add(0.32), shadow: shadows.onAircraft(s.pw.add(shadows.air.center), s.N).mul(0.88).mul(this.sunVis), light: light.lightAt(s.alt), bounce: floodL.mul(saturate(n.y.mul(0.5).add(0.6))).add(bounce), coat: isGloss.mul(0.9).add(isScr.mul(0.55)), envScale: mix(ao, float(0.55), isScr) });
       return this.finish(c.add(emis), s.dist);
     })();
   }
@@ -216,6 +242,16 @@ export class AircraftVisual {
   }
 
   // ---------------------------------------------------------------- canopy and HUD glass
+  /** Canopy of a standing aircraft: opaque, because nobody can look inside from where it is seen. */
+  private goldGlass(v: ReturnType<AircraftVisual['vertex']>, st: Stand) {
+    const { light, frame } = this.ctx;
+    return Fn(() => {
+      const s = this.surface(v, st), n = s.N, nv = saturate(dot(n, s.V)).toVar(), F = pow(nv.oneMinus(), 5).mul(0.9).add(0.10), open = (st.indoor as N).mul(-0.85).add(1), P = s.rel.add(frame.camPos), sh = groundLight(st.deps!, P, n), E = light.lightAt(s.alt).mul(sh);
+      const H = normalize(s.V.add(light.dir)), nh = saturate(dot(n, H)), q = nh.mul(nh).mul(0.0009 - 1).add(1), spec = min(float(0.0009 / Math.PI).div(q.mul(q)), 500).mul(0.25).mul(saturate(dot(n, light.dir)));
+      const film = mix(vec3(1.0, 0.76, 0.40), vec3(1.0, 0.95, 0.86), pow(nv.oneMinus(), 3)), c = light.env(s.V.negate().sub(n.mul(dot(s.V.negate(), n).mul(2))), float(0.05)).mul(F.add(0.10)).mul(film).add(light.skyDiffuse(n).mul(vec3(0.045, 0.036, 0.022))).add(E.mul(spec).mul(F).mul((st.indoor as N).oneMinus()));
+      return vec4(this.ctx.atm.aerial(c.mul(open), s.dist, screenUV), 1);
+    })();
+  }
   private canopyGlass(v: ReturnType<AircraftVisual['vertex']>) {
     const { light, shadows, noise } = this.ctx, hud = this.man.materials.indexOf('hud_glass');
     return Fn(() => {
@@ -231,7 +267,7 @@ export class AircraftVisual {
       const smudge = texture(noise, v.raw.xz.mul(0.9).add(v.raw.y)).b.mul(0.0045);
       const inner = light.env(R, float(0.12)).mul(F.mul(0.20)).add(E.mul(smudge).mul(0.10));
       const cCan = mix(inner, outer, front), tCan = mix(vec3(0.965, 0.955, 0.93), vec3(0.80, 0.76, 0.68), front).mul(F.oneMinus());
-      const cHud = light.env(R, float(0.03)).mul(F.mul(0.20)).mul(vec3(0.6, 1, 0.7)), tHud = vec3(0.93);
+      const cHud = light.env(R, float(0.03)).mul(F.mul(0.20)).mul(vec3(0.6, 1, 0.7)), tHud = vec3(0.80);        // the coated combiner takes a fifth of the outside light, which keeps symbology readable over cloud
       const cR = light.skyDiffuse(n).mul(0.02);
       const c = mix(mix(cCan, cHud, isHud), cR, rim).toVar(), t = mix(mix(tCan, tHud, isHud), vec3(0), rim).toVar();
       If(this.drops.x.greaterThan(0.02).and(isHud.add(rim).add(front).lessThan(0.5)), () => {

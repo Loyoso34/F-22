@@ -6,11 +6,11 @@ import { EAST, QUAYS, SHORES, YARD, ZONE } from './port';
 
 /** Cars parked bumper to bumper in blocks of `rows`, with an aisle behind each block: colour and coverage. */
 function cars(x: N, y: N, fx: N, fy: N, rows: number, aisle: number, share: number, batch: number): N {
-  const P = rows * 4.95 + aisle, b = floor(y.div(P)), yy = y.sub(b.mul(P)).toVar(), row = floor(yy.div(4.95)).toVar(), sy = yy.sub(row.mul(4.95)).toVar(), i = floor(x.div(2.5)).toVar(), sx = x.sub(i.mul(2.5)).toVar(), h = hash21(vec2(i, row.add(b.mul(7)))).toVar(), g = mix(h, hash21(vec2(floor(i.div(batch)), b.mul(3).add(row.mul(batch > 1 ? 0 : 1)))), step(1.5, batch)).toVar();
+  const P = rows * 4.95 + aisle, b = floor(y.div(P)), yy = y.sub(b.mul(P)).toVar(), row = floor(yy.div(4.95)).toVar(), sy = yy.sub(row.mul(4.95)).toVar(), i = floor(x.div(2.5)).toVar(), sx = x.sub(i.mul(2.5)).toVar(), h = hash21(vec2(i, row.add(b.mul(7)))).toVar(), g = mix(h, hash21(vec2(floor(i.div(batch)), b.mul(3).add(batch > 1 ? floor(row.div(2)) : row))), batch > 1 ? step(h, 0.8) : float(0)).toVar();
   const body = mix(vec3(0.62), mix(vec3(0.32, 0.33, 0.35), mix(vec3(0.025), mix(vec3(0.03, 0.08, 0.24), vec3(0.32, 0.02, 0.02), step(0.92, g)), step(0.80, g)), step(0.58, g)), step(0.36, g)), glass = bandAA(sy, float(1.35), float(2.05), fy).add(bandAA(sy, float(3.55), float(4.05), fy));
-  const there = step(row, rows - 0.5).mul(step(h, share)), at = (q: number) => bandAA(sx, float(0.36 - q), float(2.16 + q), fx).mul(bandAA(sy, float(0.25 - q), float(4.7 + q), fy)).mul(there), car = at(0).toVar(), far = smoothstep(1.4, 4, max(fx, fy));
-  // up close the shade between the cars, from afar the average of the block
-  return vec4(mix(mix(vec3(0.03), mix(body, vec3(0.02, 0.022, 0.026), glass.mul(0.9)), car), vec3(0.25), far), mix(max(car, at(0.22).mul(0.6)), float((rows * 4.95 * share) / P), far));
+  const there = step(row, rows - 0.5).mul(step(h, share)), block = mix(bandAA(yy, float(0), float(rows * 4.95), fy), float((rows * 4.95) / P), smoothstep(9, 22, fy)), at = (q: number) => bandAA(sx, float(0.36 - q), float(2.16 + q), fx).mul(bandAA(sy, float(0.25 - q), float(4.7 + q), fy)).mul(there), car = at(0).toVar(), far = smoothstep(1.4, 4, max(fx, fy));
+  // up close the shade between the cars, from afar rows and aisles, and the colour of a batch or the average of a mixed lot
+  return vec4(mix(mix(vec3(0.03), mix(body, vec3(0.02, 0.022, 0.026), glass.mul(0.9)), car), batch > 1 ? mix(body.mul(0.62).add(0.04), vec3(0.23), smoothstep(8, 26, max(fx, fy))) : vec3(0.23), far), mix(max(car, at(0.22).mul(0.6)), block.mul(share), far));
 }
 
 /** `X`, `Z` world position, `dx`, `dy` its screen derivatives, `n(scale, amount)` world-space noise. Returns colour and the light level at night in lux. */
@@ -32,10 +32,10 @@ export function portGround(X: N, Z: N, dx: N, dy: N, n: (s: number, r: N) => N, 
   // ---- cruise terminal: forecourt and passenger parking
   const fc = box(20, 676, 86, 284).mul(a).toVar(); paint(fc, tar); const lot1 = cars(s, o.sub(116), fs, fo, 2, 6.6, 0.7, 1), l1 = box(60, 640, 116, 266).mul(a).mul(step(5.5, mod(s, 63))).toVar(); paint(box(60, 640, 116, 266).mul(a).mul(step(mod(s, 63), 5.5)), lawn); paint(l1.mul(lot1.w), lot1.xyz);
   // ---- courts for trucks, trailer parks and tank farm
-  paint(across(ZONE.court[0], ZONE.court[1]), tar); const tp = box(428, 1392, 536, 668).mul(a).toVar(); paint(tp.mul(bandAA(fract(s.div(3.5)), float(0), float(0.035), fs.div(3.5))).mul(step(mod(o.sub(536), 45), 26)).mul(wear), white);
+  paint(across(ZONE.court[0], ZONE.court[1]), tar); const tp = mix(box(24, 512, 536, 668), box(428, 1392, 536, 668), a).toVar(); paint(tp.mul(bandAA(fract(s.div(3.5)), float(0), float(0.035), fs.div(3.5))).mul(step(mod(o.sub(536), 45), 26)).mul(wear), white);
   const tf = box(18, 408, 494, 672).mul(a).toVar(); paint(tf, vec3(0.32, 0.285, 0.225).mul(big.add(small).add(1))); paint(tf.mul(max(bandAA(abs(fract(s.sub(15).div(130)).sub(0.5)), float(0.494), float(0.5), fs.div(130)), max(across(494, 496), across(670, 672)))), vec3(0.42, 0.41, 0.39)); lux.assign(mix(lux, float(9), tf));
   // ---- new cars waiting for shipment
-  const lot2 = cars(s, o.sub(312), fs, fo, 6, 6.2, 0.95, 24), l2 = box(16, 1072, 312, 676).mul(a.oneMinus()).mul(step(7, mod(s.sub(16), 132))).toVar(); paint(l2.mul(lot2.w), lot2.xyz);
+  const lot2 = cars(s, o.sub(312), fs, fo, 6, 6.2, 0.95, 24), l2 = box(548, 1072, 312, 676).mul(a.oneMinus()).toVar(), strip = step(mod(s.sub(548), 132), 9).toVar(); paint(l2.mul(strip), lawn); paint(l2.mul(strip.oneMinus()).mul(lot2.w), lot2.xyz);
   // ---- north of the main road: depot for empty containers, offices, logistics yard
   const north = smoothstep(-0.5, 0.5, o.sub(712).div(max(fo, 0.4))).toVar(), depot = north.mul(a).mul(smoothstep(-0.5, 0.5, s.sub(318).div(max(fs, 0.4)))).toVar(); paint(north, tar); paint(depot, concrete); paint(north.mul(a).mul(depot.oneMinus()), lawn);
   const lot3 = cars(s, o.sub(716), fs, fo, 2, 6.6, 0.66, 1), l3 = box(-70, 296, 716, 748).mul(a).toVar(); paint(l3, tar); paint(l3.mul(lot3.w), lot3.xyz);

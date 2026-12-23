@@ -3,6 +3,7 @@ import { createRenderer, makeTarget } from './gpu';
 import type { GpuInfo } from './gpu';
 import { Atmosphere } from './atmosphere/sky';
 import { FrameUniforms, Lighting } from './lighting';
+import type { CloudDeck } from './lighting';
 import { Shadows } from './shadows';
 import { Mirror } from './mirror';
 import { Post } from './post/post';
@@ -42,7 +43,7 @@ export class RenderEngine {
   /** scenes of their own that effects draw into some target; listed here so that their pipelines are prepared too */ readonly extras: { scene: THREE.Scene; target: THREE.RenderTarget | null; camera: THREE.Camera }[] = [];
   /** hooks run after shadows, right before the main pass */ readonly beforeMain: ((r: THREE.WebGPURenderer) => void)[] = [];
   readonly onOrigin: ((o: V3) => void)[] = [];
-  moonLight = 0; overcast = 0; groundAlbedo: RGB = [0.07, 0.09, 0.10];
+  moonLight = 0; overcast = 0; readonly deck: CloudDeck = { cover: 0, above: 0, cirrus: 0 }; groundAlbedo: RGB = [0.07, 0.09, 0.10];
   shadowTarget: THREE.Vector3 | null = null; worldShadows = true;
   private frameNo = 0; private lastAmb = new THREE.Vector4(9, 9, 9, 9); private lastTown = 0;
   private readonly sunE = new THREE.Color(); private readonly moonE = new THREE.Color();
@@ -113,10 +114,10 @@ export class RenderEngine {
     atm.model.sunColor(h, light.dir.value.y, light.sunAtCam as RGB); atm.model.sunColor(0.002, light.dir.value.y, T); light.sea.value.copy(light.E.value); light.sea.value.r *= T[0]; light.sea.value.g *= T[1]; light.sea.value.b *= T[2];
     // towns light the haze and the clouds above them, and whatever flies low over them
     const x = this.camAbs[0] / 1000, z = this.camAbs[2] / 1000, up = (townLuxAt(x, z) * NIT * pre * frame.night.value * Math.exp(-h / 2.5)) / Math.PI; atm.town.value = NIT * pre * frame.night.value; (atm.camKm.value as THREE.Vector2).set(x, z);
-    const k = this.lastAmb, key = [sun.y, h, pre, this.overcast];
+    const k = this.lastAmb, key = [sun.y, h, pre, this.overcast + this.deck.cover * 0.6 + this.deck.above * 0.5 + this.deck.cirrus * 0.2];
     if (Math.abs(k.x - key[0]) > 0.0015 || Math.abs(k.y - key[1]) > 0.02 + h * 0.03 || Math.abs(k.z / key[2] - 1) > 0.015 || Math.abs(k.w - key[3]) > 0.02 || this.frameNo % 90 === 0 || Math.abs(up - this.lastTown) > 0.04 * (this.lastTown + 0.02)) {
       k.set(key[0], key[1], key[2], key[3]); this.lastTown = up;
-      light.updateAmbient(h, sun, this.sunE, moon, this.moonE, floor, this.groundAlbedo, this.overcast, up);
+      light.updateAmbient(h, sun, this.sunE, moon, this.moonE, floor, this.groundAlbedo, this.overcast, up, this.deck);
     }
   }
   private sunOnScreen() {

@@ -46,7 +46,7 @@ export class Traffic {
   private static instanced(g: THREE.BufferGeometry, b: THREE.InstancedInterleavedBuffer): THREE.InstancedBufferGeometry { const o = new THREE.InstancedBufferGeometry(); for (const k of Object.keys(g.attributes)) o.setAttribute(k, g.getAttribute(k)); o.setIndex(g.getIndex()); for (let i = 0; i < 4; i++) o.setAttribute('s' + i, new THREE.InterleavedBufferAttribute(b, 4, i * 4)); o.instanceCount = b.count; return o; }
   /** Detailed vehicle with lamps. Palette index 63 stands for the vehicle's own colour. */
   private static model(k: (typeof TYPES)[number]) {
-    const b = new MeshBuf(1), z0 = { car: -2.27, suv: -2.27, pickup: -2.27, van: -2.82, truck: -4.62, bus: -5.92 }[k], z1 = { car: 2.22, suv: 2.22, pickup: 2.22, van: 2.82, truck: 4.62, bus: 5.92 }[k], w = k === 'truck' ? 1.0 : k === 'bus' || k === 'van' ? 0.82 : 0.66, y = k === 'truck' ? 0.9 : k === 'bus' ? 0.75 : 0.62; vehicle(b, k, 0, 0, 0, 0, 63, 5); b.frame(0, 0, 0);
+    const b = new MeshBuf(1), z0 = { car: -2.27, suv: -2.27, pickup: -3.01, van: -2.82, truck: -4.62, bus: -5.92 }[k], z1 = { car: 2.22, suv: 2.22, pickup: 3.02, van: 2.82, truck: 4.62, bus: 5.92 }[k], w = k === 'truck' ? 1.0 : k === 'bus' || k === 'van' ? 0.82 : 0.66, y = k === 'truck' ? 0.9 : k === 'bus' ? 0.75 : 0.62; vehicle(b, k, 0, 0, 0, 0, 63, 5); b.frame(0, 0, 0);
     for (const s of [-1, 1]) { const a = s * w - 0.17, c = s * w + 0.17; b.use(MAT.LAMP, 0, 1, 200); b.quad([c, y, z0], [a, y, z0], [a, y + 0.14, z0 + 0.02], [c, y + 0.14, z0 + 0.02]); b.use(MAT.LAMP, 24, 1, 60); b.quad([a, y + 0.06, z1], [c, y + 0.06, z1], [c, y + 0.2, z1], [a, y + 0.2, z1]); }
     const m = b.done(), g = StructureKit.geometry(m); return g;
   }

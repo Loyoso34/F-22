@@ -23,7 +23,7 @@ export class CameraRig {
   /** eye position in the aircraft frame, valid in the cockpit */
   readonly eye = new THREE.Vector3(0, 1.185, -6.35);
   /** pilot's field of view, look angles and orbit distance; set by touch */
-  cockpitFov = 58; lookYaw = 0; lookPitch = 0; orbitYaw = 0; orbitPitch = 0; zoom = 1; looking = false; recentre = true; shake = 1;
+  cockpitFov = 54; lookYaw = 0; lookPitch = 0; orbitYaw = 0; orbitPitch = 0; zoom = 1; looking = false; recentre = true; shake = 1;
   private yv = 0; private pv = 0;
   private readonly head = new THREE.Vector3(); private readonly headV = new THREE.Vector3();
   private readonly frame = new THREE.Quaternion(); private readonly off = new THREE.Vector3(0, 3, 20); private readonly offV = new THREE.Vector3(); private primed = false; private t = 0;
@@ -56,7 +56,7 @@ export class CameraRig {
       const tx = clamp(-g('ny') * 0.010, -0.03, 0.03), ty = clamp(-(g('nz') - 1) * 0.0065, -0.05, 0.03), tz = clamp((g('nx') - 0) * 0.030, -0.05, 0.04), h = this.head, hv = this.headV; for (const [a, tgt] of [['x', tx], ['y', ty], ['z', tz]] as const) { hv[a] += ((tgt - h[a]) * 160 - hv[a] * 19) * dt; h[a] += hv[a] * dt; }
       const yw = this.lookYaw, lean = smooth(1.2, 2.6, Math.abs(yw)) * Math.sign(yw); this.eye.set(h.x + Math.sin(yw) * 0.045 + lean * 0.10, 1.185 + h.y + smooth(0.5, 1.2, this.lookPitch) * -0.03, -6.35 + h.z + (1 - Math.cos(yw)) * 0.05 - smooth(0.2, 0.9, -this.lookPitch) * 0.05);
       const k = rough * 0.0026; this.eye.x += wobble(this.t, 1) * k; this.eye.y += wobble(this.t, 2) * k; out.copy(this.eye).applyQuaternion(ac); this.rel.copy(out);
-      this.q.copy(ac).multiply(_q.setFromEuler(_e.set(this.lookPitch - 0.045 + wobble(this.t, 3) * rough * 0.0012, -yw, 0, 'YXZ'))); fov = this.cockpitFov;
+      this.q.copy(ac).multiply(_q.setFromEuler(_e.set(this.lookPitch - 0.055 + wobble(this.t, 3) * rough * 0.0012, -yw, 0, 'YXZ'))); fov = this.cockpitFov;
     } else if (this.mode === 'wing' || this.mode === 'tail') {
       const w = this.mode === 'wing'; out.set(w ? 6.1 : 0, w ? 0.62 : 3.35, w ? 3.6 : 10.8); out.x += wobble(this.t, 4) * rough * 0.004; out.y += wobble(this.t, 5) * rough * 0.006; const look = w ? _w.set(-0.6 + 6.1, 0.15, -14).sub(out).add(_u.set(-5.2, 0, 0)) : _w.set(0, 0.6, -14).sub(out);
       _m.lookAt(_u.set(0, 0, 0), look, _e2.set(0, 1, 0)); this.q.setFromRotationMatrix(_m).multiply(_q.setFromEuler(_e.set(this.lookPitch, -this.lookYaw, 0, 'YXZ'))); this.q.premultiply(ac); out.applyQuaternion(ac); this.rel.copy(out); fov = clamp((w ? 62 : 66) * Math.sqrt(this.zoom), 30, 85);

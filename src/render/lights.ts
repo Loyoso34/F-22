@@ -30,7 +30,7 @@ export class LightSprites {
   }
   /** share of light that passes the clouds between a point and the camera: (distance, screen position) */ through?: (dist: N, suv: N) => N;
   private build() {
-    const F = this.F, curve = makeCurve(F), vQ = varyingProperty('vec2', 'lQ'), vC = varyingProperty('vec3', 'lC');
+    const F = this.F, curve = makeCurve(F), vQ = varyingProperty('vec3', 'lQ'), vC = varyingProperty('vec3', 'lC');
     const vertex = Fn(() => {
       const a = attribute('l0', 'vec4'), b = attribute('l1', 'vec4'), c = attribute('l2', 'vec4'), q = attribute('position', 'vec3').xy;
       const p = curve(modelWorldMatrix.mul(vec4(a.xyz, 1)).xyz).toVar(), dv = p.sub(F.camPos).toVar(), d = max(length(dv), 0.5).toVar(), m = floor(b.w).toVar(), ph = fract(b.w), t = F.time;
@@ -40,10 +40,10 @@ export class LightSprites {
       const e = b.z.mul(lobe).mul(blink).div(d.mul(d)).mul(2.0e-4).mul(exp(d.mul(this.haze).negate())).mul(this.gain).toVar();      // illuminance at the eye, in radiance units
       const px = F.pixel, sz = max(float(0.10).div(d), px.mul(1.25)).toVar(), L = e.mul(F.pre).div(sz.mul(sz).mul(1.6)).toVar(), grow = saturate(L.div(6).log2().mul(0.12)).mul(3.5).add(1).toVar();
       const sx = fract(ph.sub(this.signal.div(8)).add(2)).mul(8), sig = select(sx.greaterThan(7.65).or(sx.lessThan(2.6)), vec3(0.08, 1, 0.55), select(sx.greaterThan(7.0), vec3(1, 0.62, 0.10), vec3(1, 0.05, 0.02)));
-      const col = select(m.equal(6), sig, select(m.equal(5), mix(vec3(1, 0.05, 0.02), vec3(1, 0.93, 0.8), smoothstep(-0.0009, 0.0009, to.y.asin().sub(c.z))), vec3(a.w, b.x, b.y))); vC.assign(col.mul(min(L, 60)).mul(step(0.002, L))); vQ.assign(q.mul(grow));
+      const col = select(m.equal(6), sig, select(m.equal(5), mix(vec3(1, 0.05, 0.02), vec3(1, 0.93, 0.8), smoothstep(-0.0009, 0.0009, to.y.asin().sub(c.z))), vec3(a.w, b.x, b.y))); vC.assign(col.mul(min(L, 60)).mul(step(0.002, L))); vQ.assign(vec3(q.mul(grow), float(1).div(grow.mul(grow))));
       const cp = toClipNear(p, 0.0012).toVar(), sc = cp.xy.div(max(cp.w, 1e-3)).toVar(); if (this.through) vC.mulAssign(mix(this.through(d, vec2(sc.x.mul(0.5).add(0.5), sc.y.mul(-0.5).add(0.5))), float(1), mirrored)); return vec4(cp.xy.add(q.mul(sz).mul(grow).mul(d).mul(vec2(cameraProjectionMatrix.element(0).x, abs(cameraProjectionMatrix.element(1).y)))), cp.z, select(L.lessThan(0.002), float(-1), cp.w));
     })();
-    const fragment = Fn(() => { const r = dot(vQ, vQ); return vec4(vC.mul(exp(r.mul(-3.2))).add(vC.mul(0.012).div(r.add(0.35)).mul(saturate(r.mul(-0.08).add(1)))), 0); })();
+    const fragment = Fn(() => { const r = dot(vQ.xy, vQ.xy).toVar(), rim = r.mul(vQ.z); /* glow ends in a circle inside the square */ return vec4(vC.mul(exp(r.mul(-3.2)).add(float(0.012).div(r.add(0.35)))).mul(saturate(rim.mul(rim).oneMinus())), 0); })();
     const m = rawMaterial('lights', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendEquation = THREE.AddEquation; return m;
   }
   /** Sprites positioned relative to the returned mesh's position. */

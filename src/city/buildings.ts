@@ -2,7 +2,7 @@ import type { LightList } from '../render/lights';
 import { LC, LM } from '../render/lights';
 import { Dice, disc } from './houses';
 import { MAT, MeshBuf } from './mesh';
-import { ellipse, lattice, palm, rectPts, rot } from './parts';
+import { ellipse, lattice, palm, parapet, rectPts, rot } from './parts';
 
 type P2 = number[];
 /** Collects everything a block produces: geometry, obstacles for collision, night lights. */
@@ -17,10 +17,12 @@ const notch = (w: number, d: number, c: number): P2[] => [[-w / 2 + c, -d / 2], 
 /** Slab with one or two bowed long sides. */
 const bow = (w: number, d: number, s: number, s2: number, n = 9): P2[] => { const o: P2[] = []; for (let i = 0; i < n; i++) { const t = i / (n - 1); o.push([-w / 2 + w * t, -d / 2 - s * 4 * t * (1 - t)]); } for (let i = 0; i < n; i++) { const t = 1 - i / (n - 1); o.push([-w / 2 + w * t, d / 2 + s2 * 4 * t * (1 - t)]); } return o; };
 
+/** Roof upstand: modelled close by, only its outer face further off. */
+const rim = (b: MeshBuf, lod: number, p: P2[], y0: number, y1: number) => { if (lod) b.prism(p, y0, y1, 0); else parapet(b, p, y0, y1, 0.35); };
 /** Flat roof with parapet, plant and access boxes. */
 export function roofTop(q: Build, pts: P2[], y: number, r: Dice, o: { plant?: number; helipad?: boolean; col?: number } = {}) {
   const { b, lod } = q, a = area(pts), s = Math.floor(r.next() * 255); b.use(MAT.FLAT, o.col ?? r.pick([1, 2, 0, 40]), s); b.cap(pts, y);
-  if (lod < 2) { b.use(MAT.CONCRETE, 1, s); b.prism(pts, y, y + 1.1, 0); if (lod === 0) { const inner = scaleP(pts, 1 - 0.7 / Math.max(6, a.w), 1 - 0.7 / Math.max(6, a.d)); b.prism([...inner].reverse(), y, y + 1.1, 0); for (let i = 0; i < pts.length; i++) { const j = (i + 1) % pts.length; b.quad([pts[i][0], y + 1.1, pts[i][1]], [inner[i][0], y + 1.1, inner[i][1]], [inner[j][0], y + 1.1, inner[j][1]], [pts[j][0], y + 1.1, pts[j][1]]); } } }
+  if (lod < 2) { b.use(MAT.CONCRETE, 1, s); rim(b, lod, pts, y, y + 1.1); }
   const pw = a.w * r.range(0.3, 0.5), pd = a.d * r.range(0.35, 0.55), ph = (o.plant ?? 1) * r.range(3, 5.5); b.use(MAT.METAL, r.pick([1, 2, 29]), s); b.box(a.cx + a.w * r.range(-0.1, 0.1), a.cz, pw, pd, y, y + ph);
   if (lod === 0) { const n = 2 + r.int(5); for (let i = 0; i < n; i++) { const x = a.cx + a.w * r.range(-0.38, 0.38), z = a.cz + a.d * (r.chance(0.5) ? 1 : -1) * r.range(0.3, 0.38); b.use(MAT.METAL, r.pick([1, 31, 2]), s + i); b.box(x, z, r.range(1.6, 3.4), r.range(1.4, 2.6), y, y + r.range(1.1, 2.2)); } if (a.w > 16 && r.chance(0.5)) for (let i = 0; i < 2; i++) { b.use(MAT.STEEL, 31, s); b.cyl(a.cx + pw * (0.25 - i * 0.5), a.cz, 1.5, 1.6, y + ph, y + ph + 2.2, 10); b.use(MAT.STEEL, 7, s); b.cap(disc(a.cx + pw * (0.25 - i * 0.5), a.cz, 1.3, 10), y + ph + 2.21); } }
   if (o.helipad && a.w > 22 && a.d > 22) { b.use(MAT.HELIPAD, 2, s); b.box(a.cx, a.cz, 24, 24, y + ph, y + ph + 0.8); }
@@ -42,7 +44,7 @@ export function tower(q: Build, seed: number, w: number, d: number, H: number, o
   // ---- podium: shops, parking decks, pool terrace
   const pf = o.podium ?? (r.chance(0.8) ? 2 + r.int(office ? 4 : 6) : 0), ph = pf * 3.1 + (pf ? 4.6 : 0);
   if (pf) {
-    const pp = r.chance(0.3) ? chamfer(w, d, 5) : rectPts(0, 0, w, d); b.use(MAT.GLASS, 22, s, 90); b.prism(scaleP(pp, 1 - 1.6 / w, 1 - 1.6 / d), -0.5, 4.6); b.use(MAT.PARKING, r.pick([0, 1, 4, 6]), s); b.prism(pp, 4.6, ph, 0); b.use(MAT.CONCRETE, 1, s); b.prism(pp, ph, ph + 1.2, 0); b.use(MAT.SLAB, r.pick([44, 39, 1]), s); b.cap(pp, ph + 0.05);
+    const pp = r.chance(0.3) ? chamfer(w, d, 5) : rectPts(0, 0, w, d); b.use(MAT.GLASS, 22, s, 90); b.prism(scaleP(pp, 1 - 1.6 / w, 1 - 1.6 / d), -0.5, 4.6); b.use(MAT.PARKING, r.pick([0, 1, 4, 6]), s); b.prism(pp, 4.6, ph, 0); b.use(MAT.CONCRETE, 1, s); rim(b, lod, pp, ph, ph + 1.2); b.use(MAT.SLAB, r.pick([44, 39, 1]), s); b.cap(pp, ph + 0.05);
     if (near) { b.use(MAT.CONCRETE, 1, s); b.quad([-w / 2, 4.6, -d / 2], [w / 2, 4.6, -d / 2], [w / 2, 4.6, d / 2], [-w / 2, 4.6, d / 2]); }
     q.solid(0, 0, w / 2, d / 2, 0, ph + 1);
   }
@@ -53,7 +55,7 @@ export function tower(q: Build, seed: number, w: number, d: number, H: number, o
   const nf = Math.max(3, Math.round((H - ph) / fh)), y1 = ph + nf * fh, W = (p: P2[], a: number, z: number, m = mat, c = col, sm = smooth, ext = 0) => { b.use(m, c, s, ext); b.prism(p, a, z, a - ph, sm); };
   const at = area(pts);
   if (st === 5 && office) { // setbacks
-    const k = [1, 0.82, 0.62, 0.42], f = [0, 0.45, 0.72, 0.9, 1]; for (let i = 0; i < 4; i++) { const p = scaleP(pts, k[i]), a = ph + (y1 - ph) * f[i], z = ph + (y1 - ph) * f[i + 1]; W(p, a, z); b.use(MAT.FLAT, 2, s); b.cap(p, z); if (near) { b.use(MAT.CONCRETE, 1, s); b.prism(p, z, z + 1, 0); } } b.use(MAT.STEEL, 31, s); b.cyl(0, 0, 0.9, 0.15, y1, y1 + H * 0.18, 8); top = y1 + H * 0.18;
+    const k = [1, 0.82, 0.62, 0.42], f = [0, 0.45, 0.72, 0.9, 1]; for (let i = 0; i < 4; i++) { const p = scaleP(pts, k[i]), a = ph + (y1 - ph) * f[i], z = ph + (y1 - ph) * f[i + 1]; W(p, a, z); b.use(MAT.FLAT, 2, s); b.cap(p, z); if (near) { b.use(MAT.CONCRETE, 1, s); rim(b, lod, p, z, z + 1); } } b.use(MAT.STEEL, 31, s); b.cyl(0, 0, 0.9, 0.15, y1, y1 + H * 0.18, 8); top = y1 + H * 0.18;
   } else if (st === 4 && !office) { // a slow twist
     const seg = lod > 1 ? 5 : 12, tot = r.range(0.5, 1.2); for (let i = 0; i < seg; i++) { const a = rot(pts, (tot * i) / seg), z = rot(pts, (tot * (i + 1)) / seg), y = ph + ((y1 - ph) * i) / seg; b.use(mat, col, s); b.prism(a, y, y + (y1 - ph) / seg, y - ph, false, z); } pts = rot(pts, tot); top = roofTop(q, pts, y1, r);
   } else if (st === 6) { // two interlocking volumes of different height
@@ -90,7 +92,7 @@ export function midrise(q: Build, seed: number, w: number, d: number, floors: nu
 
 /** Shops: a row of units with glazed fronts and lit signs, or a single large store. Front at local -z. */
 export function shops(q: Build, seed: number, w: number, d: number, big: boolean) {
-  const { b, lod } = q, r = new Dice(seed, 333), s = seed & 255, H = big ? r.range(7, 10) : r.range(4.4, 5.6), col = r.pick([0, 6, 4, 5, 1, 46, 8]); b.use(MAT.CONCRETE, col, s); b.walls(0, 0, w, d, -0.4, H); b.use(MAT.FLAT, r.pick([0, 1, 0, 2]), s); b.flat(-w / 2, -d / 2, w / 2, d / 2, H - 0.6); q.solid(0, 0, w / 2, d / 2, 0, H + 1.5);
+  const { b, lod } = q, r = new Dice(seed, 333), s = seed & 255, H = big ? r.range(7, 10) : r.range(4.4, 5.6), col = r.pick([0, 6, 4, 5, 1, 46, 8]); b.use(MAT.CONCRETE, col, s); b.walls(0, 0, w, d, -0.4, H - 0.6); rim(b, lod, rectPts(0, 0, w, d), H - 0.6, H); b.use(MAT.FLAT, r.pick([0, 1, 0, 2]), s); b.flat(-w / 2, -d / 2, w / 2, d / 2, H - 0.6); q.solid(0, 0, w / 2, d / 2, 0, H + 1.5);
   if (lod < 2) { b.use(MAT.GLASS, 22, s, 200); const z = -d / 2 - 0.05; if (big) { b.quad([w * 0.12, 0.2, z], [-w * 0.12, 0.2, z], [-w * 0.12, H * 0.6, z], [w * 0.12, H * 0.6, z]); b.use(MAT.CONCRETE, r.pick([24, 25, 26, 27, 7]), s); b.box(0, -d / 2 - 0.6, w * 0.3, 1.4, H * 0.62, H + 2.4, true, true); b.use(MAT.NEON, r.pick([0, 10, 8]), s, 140); b.box(0, -d / 2 - 1.36, w * 0.18, 0.12, H * 0.8, H * 0.8 + 1.7, false); } else { b.quad([w / 2 - 0.6, 0.2, z], [-w / 2 + 0.6, 0.2, z], [-w / 2 + 0.6, 3.1, z], [w / 2 - 0.6, 3.1, z]); const n = Math.max(2, Math.round(w / 11)); for (let i = 0; i < n; i++) { const x = -w / 2 + ((i + 0.5) * w) / n, e = r.range(0, 1.4); b.use(MAT.CONCRETE, r.pick([col, col, 0, 5]), s + i); if (lod === 0) b.box(x, -d / 2 - 0.2, w / n - 0.2, 0.5, 3.3, H + e, true, true); b.use(MAT.NEON, r.pick([24, 0, 25, 26, 10, 27, 45]), s + i, 90 + r.int(120)); b.quad([x + w / n * 0.32, 3.7, -d / 2 - 0.5], [x - w / n * 0.32, 3.7, -d / 2 - 0.5], [x - w / n * 0.32, 4.5, -d / 2 - 0.5], [x + w / n * 0.32, 4.5, -d / 2 - 0.5]); } if (lod === 0) { b.use(MAT.CONCRETE, 1, s); b.box(0, -d / 2 - 1.7, w, 3.2, 3.15, 3.35, true, true); for (let i = 0; i <= n; i++) b.box(-w / 2 + (i * w) / n, -d / 2 - 3.1, 0.3, 0.3, 0, 3.15, false); } } }
   if (lod === 0) { const n = Math.ceil((w * d) / 260); for (let i = 0; i < n; i++) { b.use(MAT.METAL, r.pick([1, 31, 0]), s + i); b.box(r.range(-w * 0.44, w * 0.44), r.range(-d * 0.3, d * 0.42), r.range(1.8, 3.6), r.range(1.6, 2.4), H - 0.6, H + r.range(0.5, 1.2)); } }
 }

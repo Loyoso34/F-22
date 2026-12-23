@@ -49,6 +49,12 @@ export class Environment {
   set(id: WeatherId, seconds = 0) { if (seconds <= 0) { this.soaked = 0; this.holdWet = false; } this.id = id; this.target = { ...WEATHER[id] }; Object.assign(this.from, this.now); this.span = Math.max(0.001, seconds); this.left = seconds; if (seconds <= 0) { Object.assign(this.now, this.target); this.apply(true); } }
   /** Adjust the present weather, for staged scenes. */
   tune(o: Partial<Weather>) { Object.assign(this.target, o); Object.assign(this.now, o); this.apply(true); }
+  private readonly hour: Weather = { ...WEATHER.fair };
+  /** The weather with the clouds of this hour: fair-weather cumulus live on the warmth of the ground, so towards evening they shrink. */
+  get sky(): Weather {
+    const o = Object.assign(this.hour, this.now), k = smooth(0.8, 0.4, o.cover), heat = smooth(0.05, 0.45, this.e.sun.y);
+    o.cover *= lerp(1, lerp(0.45, 1, heat), k); o.top = o.base + (o.top - o.base) * lerp(1, lerp(0.8, 1, heat), k); return o;
+  }
   /** 0..1 how dark clouds make the ground */
   get overcast() { return smooth(0.45, 0.98, this.now.cover) * 0.9; }
   update(dt: number) {
@@ -58,7 +64,7 @@ export class Environment {
     if (!this.holdWet && now0(this) < this.soaked) this.soaked = Math.max(now0(this), this.soaked - dt / 500); this.wait -= dt; this.apply(false);
   }
   private apply(force: boolean) {
-    const { e, w, now } = this; sunDirection(this.hours, e.sun); e.sun.normalize(); sunDirection(this.hours + 11.2, e.moon, 12 * DEG); e.moon.normalize(); e.moonLight = 0.85; e.overcast = this.overcast; if (!this.holdWet) this.soaked = Math.max(now.wet, this.soaked); e.frame.wet.value = sat(Math.max(now.wet, this.soaked));
+    const { e, w, now } = this; sunDirection(this.hours, e.sun); e.sun.normalize(); sunDirection(this.hours + 13.4, e.moon, 12 * DEG); e.moon.normalize(); e.moonLight = 0.85; const q = this.sky, above = smooth(q.base + (q.top - q.base) * 0.25, q.top, e.camAbs[1]); e.overcast = this.overcast * (1 - above); e.deck.cover = q.cover; e.deck.above = above; e.deck.cirrus = q.cirrus * smooth(12800, 12000, e.camAbs[1]); if (!this.holdWet) this.soaked = Math.max(now.wet, this.soaked); e.frame.wet.value = sat(Math.max(now.wet, this.soaked));
     this.wind.settings = { speed: now.wind, from: now.from, turbulence: now.turb, gust: now.gust };
     if (this.wait > 0 && !force) return; this.wait = 1.0;
     // the scattering tables and the wave spectrum are rebuilt only when conditions have really changed

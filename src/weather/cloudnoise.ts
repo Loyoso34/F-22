@@ -61,23 +61,27 @@ export function equalise(a: Uint16Array): Uint8Array {
   for (let i = 0; i < a.length; i++) o[i] = lut[a[i]]; return o;
 }
 /**
- * Regional map. Red and green hold one 16-bit field that says how readily cloud forms, blue how tall a column can grow
- * and alpha (as a square root) how many metres one unit of the field spans here. Field less threshold, times that
- * span, is the distance in metres to the rim of the cloud, so the noise that shapes the surface can be given in metres
- * too and looks the same on small and large clouds. Cumulus come as clusters of thermals with a wide range of sizes.
+ * Regional map. Red and green hold one 16-bit field that says how readily cloud forms, blue the peak of that field in the
+ * neighbourhood and alpha (as a square root) how many metres one unit of the field spans here. Field less threshold, times
+ * that span, is the distance in metres to the rim of the cloud, and peak less threshold gives the half width of the whole
+ * cloud, from which its height follows. So the noise that shapes the surface can be given in metres too and looks the same
+ * on small and large clouds. Cumulus come as clusters of thermals with a wide range of sizes.
  */
 export function cloudMap(): Uint8Array {
-  const n = MAP_N, cell = MAP_M / n, r = new Rng(77), v = new Float32Array(n * n), tall = new Float32Array(n * n), low = field(n, 6, 5, r), mid = field(n, 26, 4, r), turret = field(n, 100, 3, r), at = (x: number, y: number) => ((y + n) % n) * n + ((x + n) % n);
+  const n = MAP_N, cell = MAP_M / n, r = new Rng(77), v = new Float32Array(n * n), low = field(n, 6, 5, r), mid = field(n, 26, 4, r), turret = field(n, 100, 3, r), at = (x: number, y: number) => ((y + n) % n) * n + ((x + n) % n);
   for (let k = 0; k < 15000; k++) {
     const x = r.next() * n, y = r.next() * n, L = low[(y | 0) * n + (x | 0)]; if (r.next() > smooth(-0.35, 0.5, L) * 0.95 + 0.05) continue;
-    const big = r.next() ** 5, rad = 2.2 + 13 * big + 2.5 * Math.max(0, L), amp = 0.45 + 0.55 * r.next(), h = Math.min(1, (0.12 + rad * 0.075) * (0.75 + 0.5 * r.next())), x0 = Math.floor(x - rad), y0 = Math.floor(y - rad), m = Math.ceil(rad * 2) + 1, asp = 0.75 + 0.5 * r.next();
-    for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) { const X = x0 + i, Y = y0 + j, d = Math.hypot((X - x) * asp, (Y - y) / asp) / rad; if (d >= 1) continue; const e = (1 - d) * amp, q = at(X, Y); if (e > v[q]) v[q] = e; const t = h * Math.min(1, (1 - d) * 3); if (t > tall[q]) tall[q] = t; }
+    const rad = 2.2 + 13 * r.next() ** 5 + 2.5 * Math.max(0, L), amp = 0.45 + 0.55 * r.next(), x0 = Math.floor(x - rad), y0 = Math.floor(y - rad), m = Math.ceil(rad * 2) + 1, asp = 0.75 + 0.5 * r.next();
+    for (let j = 0; j <= m; j++) for (let i = 0; i <= m; i++) { const X = x0 + i, Y = y0 + j, d = Math.hypot((X - x) * asp, (Y - y) / asp) / rad; if (d >= 1) continue; const e = (1 - d) * amp, q = at(X, Y); if (e > v[q]) v[q] = e; }
   }
   for (let i = 0; i < v.length; i++) v[i] = clamp(v[i] * 0.66 + (mid[i] * 0.5 + 0.5) * 0.16 + (low[i] * 0.5 + 0.5) * 0.18, 0, 1);
   let g = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) g[y * n + x] = Math.hypot(v[at(x + 1, y)] - v[at(x - 1, y)], v[at(x, y + 1)] - v[at(x, y - 1)]) / (2 * cell);
   // an even slope around each cloud: average over about 600 m, along one axis and then the other
   for (const [dx, dy] of [[1, 0], [0, 1]]) { const b = new Float32Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let q = 0; for (let k = -2; k <= 2; k++) q += g[at(x + dx * k, y + dy * k)]; b[y * n + x] = q / 5; } g = b; }
-  const o = new Uint8Array(n * n * 4); for (let i = 0; i < v.length; i++) { const q = Math.round(v[i] * 65025), a = Math.floor(q / 255); o[i * 4] = a; o[i * 4 + 1] = q - a * 255; o[i * 4 + 2] = clamp(0.14 + tall[i] * (0.72 + 0.62 * turret[i] + 0.2 * mid[i]), 0.12, 1) * 255; o[i * 4 + 3] = Math.sqrt(clamp(1 / Math.max(g[i], 1e-5) / SPAN, 0.004, 1)) * 255; } return o;
+  // peaks: every value spreads over its surroundings and fades with distance; the second round closes the edges of the map
+  const top = v.slice(), F = 0.012, G = F * Math.SQRT2;
+  for (let k = 0; k < 2; k++) for (const s of [1, -1]) for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const y = s > 0 ? a : n - 1 - a, x = s > 0 ? b : n - 1 - b, q = y * n + x; top[q] = Math.max(top[q], top[at(x - s, y)] - F, top[at(x, y - s)] - F, top[at(x - s, y - s)] - G, top[at(x + s, y - s)] - G); }
+  const o = new Uint8Array(n * n * 4); for (let i = 0; i < v.length; i++) { const q = Math.round(v[i] * 65025), a = Math.floor(q / 255); o[i * 4] = a; o[i * 4 + 1] = q - a * 255; o[i * 4 + 2] = clamp(top[i] + 0.05 * turret[i], 0, 1) * 255; o[i * 4 + 3] = Math.sqrt(clamp(1 / Math.max(g[i], 1e-5) / SPAN, 0.004, 1)) * 255; } return o;
 }
 /** For each of 256 levels the share of the map above it; `levelFor` finds the level that a given share exceeds. */
 export function coverLevels(map: Uint8Array): Float32Array { const h = new Float32Array(257), n = map.length / 4; for (let i = 0; i < map.length; i += 4) h[map[i]]++; for (let v = 255; v >= 0; v--) h[v] = h[v] / n + h[v + 1]; return h; }

@@ -12,6 +12,7 @@ export class Post {
   /** pilot effects: grey-out and tunnel vision under load, red-out under negative load */
   readonly blackout = uniform(0); readonly redout = uniform(0);
   readonly fade = uniform(1); readonly saturation = uniform(1.04);
+  /** strength of the lower end of the tone curve by day: the film curve's own 0.0246 turns everything in shade black, cameras and eyes open it up */ lift = 0.05; private readonly toe = uniform(0.0246);
   /** blur of moving scenery: focus of expansion xy, radial amount, rotation */ readonly motion = uniform(new THREE.Vector4(0.5, 0.5, 0, 0));
   /** the same for a turning camera, in uv; z is the aspect ratio */ readonly pan = uniform(new THREE.Vector3(0, 0, 2)); /** disc on screen that stays sharp: centre, radius in picture heights */ readonly still = uniform(new THREE.Vector3(0.5, 0.5, 0));
   /** position of the sun on screen (uv, 1 when it can be seen), its disc radius in uv, its colour, and tangents of the half field of view */
@@ -36,7 +37,7 @@ export class Post {
     this.build();
   }
   /** Night settings: a darker target and less automatic gain, so night stays night. */
-  setDark(k: number) { this.dark.value = k; this.key.value = 0.235 + (0.10 - 0.235) * k; (this.limits.value as THREE.Vector2).set(0.3, 5 + (1.7 - 5) * k); }
+  setDark(k: number) { this.dark.value = k; this.key.value = 0.235 + (0.10 - 0.235) * k; this.toe.value = this.lift + (0.0246 - this.lift) * k; (this.limits.value as THREE.Vector2).set(0.3, 5 + (1.7 - 5) * k); }
   /** Current exposure multiplier, for materials that must hold a constant screen brightness. */
   get exposure(): N { return this.expCur.sample(vec2(0.5)).level(0).r; }
 
@@ -86,7 +87,7 @@ export class Post {
     const aces = fn(([c]) => {
       // row-major order
       const i = mat3(0.59719, 0.35458, 0.04823, 0.076, 0.90834, 0.01566, 0.0284, 0.13383, 0.83777), o = mat3(1.60475, -0.53108, -0.07367, -0.10208, 1.10813, -0.00605, -0.00327, -0.07276, 1.07602);
-      const v = i.mul(c), a = v.mul(v.add(0.0245786)).sub(0.000090537), b = v.mul(v.mul(0.983729).add(0.432951)).add(0.238081);
+      const v = i.mul(c), a = v.mul(v.add(this.toe)).sub(0.000090537), b = v.mul(v.mul(0.983729).add(0.432951)).add(0.238081);
       return saturate(o.mul(a.div(b)));
     });
     const bloom = texture(this.ups[0].texture);
@@ -97,7 +98,7 @@ export class Post {
       const keep = length(q.sub(this.still.xy).mul(vec2(asp, 1))), vel = r.mul(amt).mul(smoothstep(0.12, 0.75, length(r))).add(tan).add(this.pan.xy).mul(smoothstep(this.still.z.mul(0.8), this.still.z.mul(1.5).add(0.02), keep)).toVar();
       const n = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))))).toVar();
       const c = this.src.sample(q).level(0).rgb.toVar();
-      If(length(vel).greaterThan(0.0006), () => { const b = c.toVar(); for (let k = 1; k <= 5; k++) b.addAssign(min(this.src.sample(q.add(vel.mul(n.add(k - 1).div(5).sub(0.5)))).level(0).rgb, vec3(40))); c.assign(b.div(6)); });
+      If(length(vel).greaterThan(0.0006), () => { const b = c.toVar(); for (let k = 1; k <= 5; k++) { const s = this.src.sample(q.add(vel.mul(n.add(k - 1).div(5).sub(0.5)))).level(0).rgb.toVar(); b.addAssign(s.mul(min(float(40).div(max(s.r, max(s.g, s.b)).add(1e-3)), 1))); } c.assign(b.div(6)); });
       c.assign(mix(c, bloom.sample(q).level(0).rgb, this.bloomStrength));
       // light of the sun scattered inside the lens: a tight core and a faint wide veil
       const g = length(q0.sub(this.sunUv.xy).mul(this.tan).mul(2 * 57.3)).toVar(), sv = this.expCur.sample(vec2(0.5)).level(0).g;
@@ -112,7 +113,10 @@ export class Post {
       const tun = smoothstep(float(1.05).sub(this.blackout.mul(1.25)), float(1.35).sub(this.blackout.mul(0.95)), length(p.mul(vec2(1.7, 2.0))));
       c.assign(mix(c, vec3(dot(c, LUMA)), saturate(this.blackout.mul(1.6)))); c.mulAssign(tun.mul(saturate(this.blackout.mul(3))).oneMinus()); c.mulAssign(saturate(this.blackout.sub(0.8).mul(5)).oneMinus());
       c.assign(mix(c, c.mul(vec3(1.5, 0.35, 0.3)), this.redout));
-      const t = aces(c.mul(1.55)).mul(this.fade);
+      // Curves that treat each channel alone turn bright orange into yellow. Warm highlights keep half of their own hue,
+      // and what is far brighter than the picture can show (the sun itself, burner cores) goes white.
+      const hot = max(c.r, max(c.g, c.b)).add(1e-5).toVar(), peak = aces(vec3(hot.mul(1.55))).g, own = mix(c.div(hot).mul(peak), vec3(peak), peak.mul(peak).mul(peak).mul(0.35).add(smoothstep(7, 70, hot).mul(0.6))), warm = smoothstep(0.08, 0.55, c.r.sub(c.b).div(hot)).mul(0.55);
+      const t = mix(aces(c.mul(1.55)), own, warm).mul(this.fade);
       const s = select(t.lessThanEqual(vec3(0.0031308)), t.mul(12.92), pow(max(t, vec3(1e-6)), vec3(1 / 2.4)).mul(1.055).sub(0.055));
       return vec4(s.add(n.sub(0.5).div(255)), 1);
     })(), 'composite');
