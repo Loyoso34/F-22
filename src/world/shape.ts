@@ -100,6 +100,12 @@ export class WorldShape {
     if (!c) { if (this.cells.size > 4000) this.cells.clear(); c = { r: this.hash.get(k) ?? NONE, ...this.shapesIn(i * CELL, j * CELL, (i + 1) * CELL, (j + 1) * CELL) }; this.cells.set(k, c); }
     this.nearRiver(x, z, c.r); return this.finish(x, z, h, sx, sz, spacing, this.rb, this.rh, this.rl, c.f, c.a, c.road);
   }
+  /** Level of the nearest river or lake within `reach` metres of a point, or 0 where there is only the sea. */
+  freshWater(x: number, z: number, reach: number): number {
+    let b = reach, level = 0; if (this.base(x, z) < 0) return 0;
+    for (const l of this.lakes) { const dx = x - l.x, dz = z - l.z, d = (hyp((dx * l.c + dz * l.s) / l.a, (-dx * l.s + dz * l.c) / l.b) - 1) * Math.min(l.a, l.b); if (d < b) { b = d; level = l.level; } }
+    this.nearRiver(x, z, this.riversIn(x - reach, z - reach, x + reach, z + reach)); return this.rb < b ? this.rl : level;
+  }
   private rb = 1e9; private rh = 0; private rl = 0;
   private nearRiver(x: number, z: number, riv: number[]) {
     const R = this.river; let b = 1e9;

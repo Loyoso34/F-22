@@ -8,7 +8,7 @@ import type { Lighting } from '../render/lighting';
 import type { Shadows } from '../render/shadows';
 import type { Atmosphere } from '../render/atmosphere/sky';
 import { LAYER } from '../render/shadows';
-import { makeCurve, toClip, toned } from '../render/space';
+import { makeCurve, mirrored, toClip, toned } from '../render/space';
 import { PatchMesh, morphed, patchVertex, tileHeight, tileUv } from './patch';
 import type { PatchList } from './quadtree';
 import type { TileStore } from './store';
@@ -36,7 +36,7 @@ export class Terrain {
     const vertex = Fn(() => {
       const v = patchVertex(F), h = morphed(tileHeight(store, v.own), v);
       // just below the waterline the ground dips a little, so the shoreline is decided per pixel by the depth map
-      const y = h.sub(smoothstep(1.0, -0.4, h).mul(v.spacing.mul(0.03).add(0.15))).sub(v.skirt);
+      const y = h.sub(smoothstep(1.0, -0.4, h).mul(v.spacing.mul(0.03).add(0.15))).sub(v.skirt.mul(mirrored.oneMinus()));        // seen from below, in the water, the skirts would hang in front of everything
       const p = vec3(v.p.x, y, v.p.z).toVar(); vP.assign(p); vA.assign(vec3(tileUv(v.own.xy), v.own.z)); vB.assign(vec4(tileUv(v.par.xy), v.par.z, v.k)); return toClip(curve(p));
     })();
     const fragment = Fn(() => {
@@ -54,13 +54,18 @@ export class Terrain {
       const rock = smoothstep(0.16, 0.34, steep.add(d2.g.sub(0.5).mul(0.12))).mul(smoothstep(0.98, 0.9, m)).toVar(), wood = smoothstep(0.62, 0.78, m).mul(smoothstep(0.95, 0.85, m)).toVar(), sand = smoothstep(0.30, 0.10, m).toVar();
       // desert: bright mineral ground between beach sand and grassland
       const dry = smoothstep(0.11, 0.17, m).mul(smoothstep(0.44, 0.30, m)).mul(smoothstep(0.13, 0.22, alb.r)).mul(rock.oneMinus()).mul(step(0.3, dep)).toVar();
-      const pick = (t: N) => mix(mix(mix(t.r, t.b, max(sand, dry)), t.a, wood), t.g, rock);
-      const L = pick(d1).sub(0.5).mul(near).mul(1.15).add(pick(d2).sub(0.5).mul(mid).mul(vary).mul(mix(float(0.8), float(1.7), rock))).mul(sand.mul(-0.55).add(1)).toVar();
+      // the ground of a wood: crowns from afar, a floor of grass and leaf litter where the trees themselves are drawn
+      const under = smoothstep(900, 250, dist).mul(wood).toVar(), pick = (t: N) => mix(mix(mix(t.r, t.b, max(sand, dry)), t.a, wood.sub(under)), t.g, rock);
+      const L = pick(d1).sub(0.5).mul(near).mul(1.15).add(pick(d2).sub(0.5).mul(mid).mul(vary).mul(mix(float(0.8), float(1.7), rock))).mul(sand.mul(-0.55).add(1)).mul(step(0, dep)).toVar();
       const tile = vec3(alb).toVar(), cityE = vec3(0).toVar(), cityR = float(0.9).toVar(), town = float(0).toVar(), dPx = dFdx(P.xz).toVar(), dPy = dFdy(P.xz).toVar(); alb.mulAssign(max(L.mul(1.35).add(1), 0.2));
+      If(under.greaterThan(0.01), () => {
+        const k = 97 / T, litter = smoothstep(0.36, 0.60, texture(noise, W.xz.mul(k)).grad(dPx.mul(k), dPy.mul(k)).r.mul(0.65).add(d2.r.mul(0.35))).mul(rock.oneMinus());
+        alb.assign(mix(alb, vec3(0.080, 0.058, 0.035).mul(d1.b.sub(0.5).mul(1.9).add(d1.r.sub(0.5).mul(0.9)).mul(near).add(d2.b.sub(0.5).mul(1.2)).add(1).max(0.25)), litter.mul(under).mul(0.8)));
+      });
       // woods seen from afar: groups of crowns with a lit and a shaded side, older and younger stands
-      If(wood.greaterThan(0.01), () => {
+      If(wood.greaterThan(0.01).and(dist.greaterThan(300)), () => {
         const at = (p: N, k: number) => texture(noise, p.mul(k / T)).grad(dPx.mul(k / T), dPy.mul(k / T)), h = at(W.xz, 43).r.toVar(), stand = at(W.xz, 11).g.sub(0.5).toVar(), slope = h.sub(at(W.xz.add(light.dir.xz.mul(11)), 43).r);
-        alb.mulAssign(mix(vec3(1), vec3(1.35, 1, 0.8), stand.mul(1.6)).mul(max(h.sub(0.5).mul(0.7).add(slope.mul(2.6)).add(stand.mul(0.8)).add(1), 0.3)).sub(1).mul(wood).add(1));
+        alb.mulAssign(mix(vec3(1), vec3(1.35, 1, 0.8), stand.mul(1.6)).mul(max(h.sub(0.5).mul(0.7).add(slope.mul(2.6)).add(stand.mul(0.8)).add(1), 0.3)).sub(1).mul(wood).mul(smoothstep(300, 1400, dist)).add(1));
       });
       // desert floor: creosote bushes with their shadows, stones, and washes of paler sand
       If(dry.greaterThan(0.01), () => {
@@ -74,7 +79,7 @@ export class Terrain {
           alb.mulAssign(tiny.oneMinus().mul(share * Math.PI * ((r0 + (r1 - r0) / 3) / size) ** 2 * 0.9).mul(dry).oneMinus());        // too small to see one by one: their share of the colour
         }
       });
-      if (this.urban) { const tm = smoothstep(0.88, 0.97, m).mul(step(0.6, dep)).toVar(); If(tm.greaterThan(0.004), () => { const g = this.urban!.surface(P, dPx, dPy, dist, tile, tm); alb.assign(mix(alb, g.alb, g.mask)); cityE.assign(g.emit.mul(tm)); cityR.assign(g.rough); town.assign(g.mask); }); }
+      if (this.urban) { const tm = smoothstep(0.88, 0.97, m).mul(step(0.6, dep)).toVar(); If(dep.greaterThan(0.6).and(tm.greaterThan(0.004).or(this.urban.near(P))), () => { const g = this.urban!.surface(P, dPx, dPy, dist, tile, tm, dep, smoothstep(0.945, 0.985, m)); alb.assign(mix(alb, g.alb, g.mask)); cityE.assign(g.emit); cityR.assign(mix(cityR, g.rough, g.mask)); town.assign(g.mask); rock.mulAssign(town.oneMinus()); sand.mulAssign(town.oneMinus()); }); }
       // strata: fine horizontal bands on bare steep rock
       const band = texture(noise, vec2(W.y.mul(1 / 37), q.x.mul(3 / T))).r.sub(0.5).mul(0.55).add(texture(noise, vec2(W.y.mul(1 / 7.3), q.x.mul(5 / T))).g.sub(0.5).mul(0.35));
       alb.mulAssign(band.mul(rock).mul(mid).mul(smoothstep(0.02, 0.10, alb.r.sub(alb.b))).add(1));
@@ -83,11 +88,13 @@ export class Terrain {
       const sh = groundLight(this.d, P, N0).toVar(), Lc = light.lightAt(P.y).toVar(), ao = mix(a.w, float(1), step(dep, 0)).toVar(), out = vec3(0).toVar();
       If(dep.lessThan(0), () => {
         // rivers, lakes and distant sea: calm water using the same colour data as the ocean surface
-        const w1 = texture(noise, W.xz.mul(173 / T).add(vec2(F.time.mul(0.013), F.time.mul(0.009)))).rg.sub(0.5), w2 = texture(noise, W.zx.mul(411 / T).sub(vec2(F.time.mul(0.021), F.time.mul(0.017)))).rg.sub(0.5);
-        const wn = normalize(vec3(w1.x.add(w2.x).mul(near.mul(0.05).add(0.03)), 1, w1.y.add(w2.y).mul(near.mul(0.05).add(0.03)))), nv = saturate(dot(wn, V)), R = reflect(V.negate(), wn).toVar(); R.y.assign(max(R.y, 0.01));
+        // two crossing wave trains, livelier where a gust touches the water, smoothed with distance before the pattern could show
+        const tm = F.time, w1 = texture(noise, W.xz.mul(173 / T).add(vec2(tm.mul(0.013), tm.mul(0.009)))).rg.sub(0.5), w2 = texture(noise, vec2(W.x.mul(290).add(W.z.mul(173)), W.z.mul(290).sub(W.x.mul(173))).div(T).sub(vec2(tm.mul(0.021), tm.mul(0.017)))).rg.sub(0.5);
+        const gust = texture(noise, W.xz.mul(19 / T).add(vec2(tm.mul(0.0011), tm.mul(0.0007)))).g.mul(2.2).sub(0.35).clamp(0.2, 1.6), calm = smoothstep(2600, 260, dist).toVar(), amp = near.mul(0.05).add(0.03).mul(gust).mul(calm);
+        const wn = normalize(vec3(w1.x.add(w2.x).mul(amp), 1, w1.y.add(w2.y).mul(amp))), nv = saturate(dot(wn, V)), R = reflect(V.negate(), wn).toVar(); R.y.assign(max(R.y, 0.01));
         const fr = pow(nv.oneMinus(), 5).mul(0.86).add(0.02), H = normalize(V.add(light.dir)), g = max(dot(wn, H), 0), a2 = 0.0032, dd = g.mul(g).mul(a2 - 1).add(1), spec = min(float(a2 / Math.PI).div(dd.mul(dd)), 220).mul(0.25);
         const up = alb.div(Math.PI).mul(Lc.mul(sh).mul(max(light.dir.y, 0))).add(alb.mul(light.skyDiffuse(vec3(0, 1, 0))));
-        const sky = light.env(normalize(R), float(0.12)); out.assign(mix(up, this.d.mirror ? this.d.mirror.reflect(P, normalize(R), float(0.03), sky, screenUV, dist) : sky, fr).add(Lc.mul(sh).mul(spec).mul(fr.add(0.02))));
+        const sky = light.env(normalize(R), mix(float(0.24), float(0.12), calm)); out.assign(mix(up, this.d.mirror ? this.d.mirror.reflect(P, normalize(R), float(0.03), sky, screenUV, dist) : sky, fr).add(Lc.mul(sh).mul(spec).mul(fr.add(0.02))));
       }).Else(() => {
         const wet = smoothstep(0.35, 0.02, dep).mul(sand).add(F.wet.mul(0.6)).add(smoothstep(0.3, 0.1, cityR).mul(town)).toVar(); alb.mulAssign(mix(float(1), float(0.55), wet.min(1).mul(step(0.3, cityR))));
         const nl = saturate(dot(n, light.dir)), nl0 = saturate(dot(N0, light.dir)).toVar(), nv0 = saturate(dot(N0, V)), lv = dot(light.dir, V).toVar(), micro = saturate(nl0.mul(3)), amb = light.skyDiffuse(n);

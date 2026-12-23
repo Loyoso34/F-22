@@ -11,7 +11,7 @@ import type { Forest } from '../nature/forest';
 import type { Highways } from '../city/highways';
 import type { Traffic } from '../city/traffic';
 import type { Boats } from '../city/boats';
-import { NIT, StructureKit } from '../city/material';
+import { NIT, StructureKit, setSigns } from '../city/material';
 import type { AssetLoader } from '../core/assets';
 import { DEG, clamp, damp, hyp } from '../core/math';
 import type { V3 } from '../core/math';
@@ -71,7 +71,7 @@ export class Session {
   /** Build everything. Progress is reported by the asset loader and by `step` for the rest. */
   static async create(canvas: HTMLCanvasElement, a: AssetLoader, o: EngineOptions & { layers?: number }, step: (id: string) => void): Promise<Session> {
     const e = await RenderEngine.create(canvas, o); step('gpu'); const files: Record<string, Uint8Array> = {};
-    const [acA, font] = await Promise.all([loadAircraft(a), a.rdt('ui/font.rdt'), ...WORLD_FILES.map(async (f) => { files[f] = await a.bytes('world/' + f); })]); step('assets'); setFont(font as never);
+    const [acA, font, names] = await Promise.all([loadAircraft(a), a.rdt('ui/font.rdt'), a.rdt('ui/signs.rdt'), ...WORLD_FILES.map(async (f) => { files[f] = await a.bytes('world/' + f); })]); step('assets'); setFont(font as never); setSigns(names as never);
     const w = await World.create(e, files, { layers: o.layers }), kit = new StructureKit(w.deps), sprites = new LightSprites(e.frame), fields = new Airfields(w, kit, sprites), sim = new Simulator(w.sim), env = new Environment(e, w, sim.wind), displays = new Displays(); step('world');
     const ac = new AircraftVisual(acA, { frame: e.frame, light: e.light, shadows: e.shadows, atm: e.atm, noise: e.noise, displays: displays.target.texture }), lamps = new AircraftLamps(e, ac, sprites); step('aircraft');
     for (const k of [0, 1]) void w.pool.request<{ img: Uint8Array }>({ kind: 'chart', level: k } as never, 1).then((r) => displays.setChart(k, r.img));
@@ -117,7 +117,7 @@ export class Session {
     const v = this.view, fdt = live ? run : this.replay.paused ? 0 : dt * this.replay.rate; env.update(run); this.fields.socks.set(env.now.wind, env.now.from); if (this.clouds) { this.clouds.set(env.sky, this.quality.clouds); this.clouds.move(run, env.now.wind, env.now.from); } w.waves.state; rig.update(v, Math.min(dt, 0.05)); e.setCamera(rig.pos, rig.q, rig.fov);
     // --- aircraft pose and its light environment
     e.rel([v[CH.x], v[CH.y], v[CH.z]], this.acPos); this.acQ.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]); this.cockpit(v, dt); ac.update(v, this.pose, fdt); ac.place(this.acPos, this.acQ, e.camera.position); ac.root.visible = v[CH.crashed] < 1.5; e.shadowTarget = this.acPos;
-    const dist = this.acPos.distanceTo(e.camera.position); ac.showPilotHead = !rig.inside; ac.selectLod(rig.inside ? 1000 : e.height / (2 * Math.tan((rig.fov * DEG) / 2) * Math.max(1, dist)), rig.inside); const pool = this.puddles(rig.pos); e.mirror.plane = pool; ac.reflect((v[CH.agl] < 110 && v[CH.surf] === 0) || (pool > 0 && v[CH.agl] < 60)); this.lights(v, dt); this.lamps.update(v, this.acPos, this.acQ, fdt);
+    const dist = this.acPos.distanceTo(e.camera.position); ac.showPilotHead = !rig.inside; ac.selectLod(rig.inside ? 1000 : e.height / (2 * Math.tan((rig.fov * DEG) / 2) * Math.max(1, dist)), rig.inside); const pool = this.puddles(rig.pos); if (this.frames++ % 15 === 0) this.level = this.w.shape.freshWater(rig.pos[0], rig.pos[2], 3000); e.mirror.follow(pool || this.level, dt); ac.reflect((v[CH.agl] < 110 && v[CH.surf] === 0) || (pool > 0 && v[CH.agl] < 60)); this.lights(v, dt); this.lamps.update(v, this.acPos, this.acQ, fdt);
     // --- instruments
     const m = sim.wind.mean; data.windKt = hyp(m[0], m[2]) / 0.514444; data.windDir = ((Math.atan2(-m[0], m[2]) * 180) / Math.PI + 360) % 360; const ap = sim.ap; data.ap.on = ap.on; data.ap.alt = !Number.isNaN(ap.alt); data.ap.hdg = !Number.isNaN(ap.hdg); data.update(v, fdt, live);
     this.eyeM.copy(ac.root.matrix).invert(); _eye.copy(e.camera.position).applyMatrix4(this.eyeM); const sw = sim.ac.sys.sw; this.hud.conformal = rig.inside; this.hud.brightness = 0.35 + sw.kn_hud * 0.8; this.hud.update(v, data, e.camera, e.outH, _eye, dt, e.frame.night.value as number); this.hud.mesh.visible &&= this.showHud && !this.hudOff && v[CH.crashed] < 0.5 && (rig.inside || (this.outsideHud && live));
@@ -125,6 +125,8 @@ export class Session {
     for (const f of this.followers) f.update(v, this, fdt, live); w.update(dt, this.time); if (draw) e.render(dt, this.time);
   }
   /** Level of the wet airfield the camera is on, 0 when there is none: rain water there mirrors its surroundings. */
+  /** Height of the water around the camera, looked up now and then. */
+  private level = 0; private frames = 0;
   private puddles(c: V3): number { if ((this.e.frame.wet.value as number) < 0.04) return 0; for (const a of this.w.shape.fields) if (c[1] - a.elev < 70 && a.ground.sd(c[0], c[2]) > -300) return a.elev + 0.02; return 0; }
   /** cloud density at a point, provided by the cloud system */
   cloudAt?: (p: V3) => number;

@@ -11,9 +11,9 @@ import type { RoadOut } from './roadmesh';
 import type { Traffic } from './traffic';
 import { hyp3 } from '../core/math';
 
-interface Part { state: 0 | 1 | 2; o: THREE.Object3D | null; lamps: THREE.Mesh | null; solids: Float32Array | null; used: number; x: number; z: number; cars: Float32Array | null; }
+interface Part { state: 0 | 1 | 2; o: THREE.Object3D | null; lamps: THREE.Mesh | null; solids: Float32Array | null; used: number; x: number; y: number; z: number; cars: Float32Array | null; }
 interface Item { path: Path; sec: number; bridge: number; x: number; y: number; z: number; r: number; up: boolean; lods: Part[]; }
-const part = (): Part => ({ state: 0, o: null, lamps: null, solids: null, used: 0, x: 0, z: 0, cars: null });
+const part = (): Part => ({ state: 0, o: null, lamps: null, solids: null, used: 0, x: 0, y: 0, z: 0, cars: null });
 
 export class Highways {
   detail = 1; loading = 0; private readonly items: Item[] = []; private readonly root = new THREE.Group(); private readonly wire: THREE.NodeMaterial; private readonly shown: Part[] = []; private tick = 0; private readonly cam: V3 = [0, 0, 0];
@@ -24,14 +24,14 @@ export class Highways {
     }
     this.wire = wireMaterial(w.deps); this.root.name = 'roads'; w.e.scene.add(this.root); w.e.onOrigin.push(() => { for (const i of this.items) for (const p of i.lods) this.place(i, p); }); w.onUpdate.push((c) => this.update(c)); w.solids.push((x, y, z) => this.hit(x, y, z));
   }
-  private place(i: Item, p: Part) { const o = this.w.e.origin; for (const m of [p.o, p.lamps]) m?.position.set(i.x - o[0], 0, i.z - o[2]); }
+  private place(i: Item, p: Part) { const o = this.w.e.origin; p.o?.position.set(i.x - o[0], p.y, i.z - o[2]); p.lamps?.position.set(i.x - o[0], 0, i.z - o[2]); }
   private want(i: Item, lod: number, d: number): boolean {
     const p = i.lods[lod]; p.used = this.tick; if (!p.state) this.load(i, p, lod, d); return p.state === 2;
   }
   private load(i: Item, p: Part, lod: number, d: number) {
     p.state = 1; this.loading++; const big = i.bridge >= 0;
     this.w.pool.run<RoadOut>({ kind: big ? 'bridge' : 'road', path: i.path.id, n: big ? i.bridge : i.sec, lod } as never, () => (this.tick - p.used > 40 ? -1 : 3.02e5 - d * 0.3), (r) => {
-      this.loading--; p.state = 2; p.solids = r.solids; p.cars = r.cars; p.x = i.x; p.z = i.z; const g = new THREE.Group(); if (r.m) g.add(this.kit.make(r.m, big ? 8 : 1, 'road' + lod, i.r + 40, big || lod < 2)); if (r.wires.length) g.add(makeWires(r.wires, this.wire, i.r + 300)); if (g.children.length) { p.o = g; g.visible = false; this.root.add(g); }
+      this.loading--; p.state = 2; p.solids = r.solids; p.cars = r.cars; p.x = i.x; p.y = r.m?.y ?? 0; p.z = i.z; const g = new THREE.Group(); if (r.m) g.add(this.kit.make(r.m, big ? 8 : 1, 'road' + lod, i.r + 40, big || lod < 2)); if (r.wires.length) g.add(makeWires(r.wires, this.wire, i.r + 300)); if (g.children.length) { p.o = g; g.visible = false; this.root.add(g); }
       if (r.lights.length) { p.lamps = this.sprites.make(r.lights, i.r + 60); p.lamps.visible = false; this.root.add(p.lamps); } this.place(i, p);
     }, () => { this.loading--; p.state = 0; });
   }

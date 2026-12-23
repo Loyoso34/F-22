@@ -2,18 +2,20 @@ import { smooth, hyp } from '../core/math';
 import { LC, LM, LightList } from '../render/lights';
 import { hash01, fbm2 } from '../world/noise';
 import type { WorldShape } from '../world/shape';
-import { construction, midrise, shops, tower, warehouse } from './buildings';
+import { construction, midrise, shops, storage, tankFarm, tower, warehouse } from './buildings';
 import type { Build } from './buildings';
 import { corridor } from './corridor';
 import { Dice, dock, dwelling, villa } from './houses';
 import { hoods, walk } from './hoods';
-import { LANDMARKS, landmark } from './landmarks';
+import { LANDMARKS, landmark, onPlaza } from './landmarks';
 import { SITES, harbour } from './harbour';
 import { GRIDS, K, isArt, toGrid, toWorld } from './lattice';
 import type { BlockMap } from './lattice';
 import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, lotHash, place } from './lots';
+import { vacant } from './vacant';
 import type { Block, House } from './lots';
-import { MAT, MeshBuf } from './mesh';
+import { MAT, MeshBuf, baseFor } from './mesh';
+import { parkedCars } from './parking';
 import { buildWall, seawalls } from './seawall';
 import { CLS, CYCLE, Slots } from './slots';
 import type { MeshData } from './mesh';
@@ -22,28 +24,42 @@ import type { MeshData } from './mesh';
 export const CELL = [512, 512, 1024, 4096] as const, MESH_K = [1, 1, 2, 8] as const;
 /** x, z, heading, half width, half depth, bottom, top; relative to the chunk centre horizontally */
 export const SOLID_N = 7;
-export interface ChunkOut { m: MeshData | null; solids: Float32Array; lights: Float32Array; cars: Float32Array; }
+export interface ChunkOut { m: MeshData | null; solids: Float32Array; lights: Float32Array; cars: Float32Array; parked: Float32Array; }
 const W: number[] = [0, 0], A: number[] = [0, 0], H0: House = { h: 0, w: 0, d: 0, setback: 0, side: 0, roof: 0, pool: false, px: 0 };
 
 class Out implements Build {
-  readonly b: MeshBuf; readonly lights = new LightList(); readonly cars = new Slots(); readonly solids: number[] = [];
+  readonly b: MeshBuf; readonly lights = new LightList(); readonly cars = new Slots(); readonly solids: number[] = []; readonly parked: number[] = []; /** x, z, heading, half width, half depth of what stands on the block at hand */ readonly taken: number[] = [];
   constructor(readonly lod: number, k: number) { this.b = new MeshBuf(k); }
   private at(x: number, z: number) { const { b } = this, c = Math.cos(b.heading), s = Math.sin(b.heading); A[0] = b.ox + x * c - z * s; A[1] = b.oz + x * s + z * c; }
-  solid(x: number, z: number, hw: number, hd: number, y0: number, y1: number) { this.at(x, z); this.solids.push(A[0], A[1], this.b.heading, hw, hd, this.b.oy + y0 - 1, this.b.oy + y1); }
+  solid(x: number, z: number, hw: number, hd: number, y0: number, y1: number) { this.at(x, z); this.solids.push(A[0], A[1], this.b.heading, hw, hd, this.b.oy + y0 - 1, this.b.oy + y1); this.taken.push(A[0], A[1], this.b.heading, hw, hd); }
+  keep(x: number, z: number, hw: number, hd: number) { this.at(x, z); this.taken.push(A[0], A[1], this.b.heading, hw, hd); }
+  /** Is this spot, relative to the chunk centre, within `m` metres of something built on the current block? */
+  occupied(x: number, z: number, m: number) { const t = this.taken; for (let i = 0; i < t.length; i += 5) { const dx = x - t[i], dz = z - t[i + 1], c = Math.cos(t[i + 2]), s = Math.sin(t[i + 2]); if (Math.abs(dx * c + dz * s) < t[i + 3] + m && Math.abs(-dx * s + dz * c) < t[i + 4] + m) return true; } return false; }
+  /** Remember what has been built so far, to be able to take back what follows. */
+  mark() { const { b } = this; return { nv: b.nv, ni: b.ni, s: this.solids.length, t: this.taken.length, l: this.lights.d.length }; }
+  undo(m: ReturnType<Out['mark']>) { this.b.nv = m.nv; this.b.ni = m.ni; this.solids.length = m.s; this.taken.length = m.t; this.lights.d.length = m.l; }
+  /** Does anything built since `m` reach over the edge of a main road, or into the deck of an elevated one? */
+  onRoad(S: WorldShape, m: ReturnType<Out['mark']>, cx: number, cz: number) {
+    const s = this.solids; for (let i = m.s; i < s.length; i += SOLID_N) {
+      const hw = s[i + 3], hd = s[i + 4]; if (corridor(cx + s[i], cz + s[i + 1]) > hyp(hw, hd)) continue; const c = Math.cos(s[i + 2]), n = Math.sin(s[i + 2]);
+      for (let a = -1; a <= 1; a += 0.5) for (let e = -1; e <= 1; e += 0.5) if (corridor(cx + s[i] + a * hw * c - e * hd * n, cz + s[i + 1] + a * hw * n + e * hd * c, 9) < 1.5 && S.roads.y - s[i + 6] < 1) return true;
+    }
+    return false;
+  }
   light(x: number, y: number, z: number, kind: 'beacon' | 'flood' | 'lamp', cd = 700) { if (this.lod > 2 && cd < 1000) return; this.at(x, z); this.lights.add(A[0], this.b.oy + y, A[1], kind === 'beacon' ? LC.red : LC.white, cd, kind === 'beacon' ? { mode: LM.RED_BLINK, phase: hash01(Math.round(A[0]), Math.round(A[1]), 3) } : {}); }
 }
 const seedOf = (b: Block, n: number) => (b.i * 7919 + b.j * 104729 + n * 1299709 + b.g.id * 31) & 0x3fffffff;
 
 /** Everything standing in one cell of the world. */
 export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: number, cz: number): ChunkOut {
-  const size = CELL[level], x0 = cx - size / 2, z0 = cz - size / 2, q = new Out(level, MESH_K[level]), { b } = q;
+  const size = CELL[level], x0 = cx - size / 2, z0 = cz - size / 2, q = new Out(level, MESH_K[level]), { b } = q; b.base = baseFor(S.at(cx, cz));
   for (const g of GRIDS) {
     const R = Math.max(g.ni * g.cu, g.nj * g.cv); if (Math.abs(g.ox + ((g.i0 + g.ni / 2) * g.cu) * g.c - cx) > R + size || Math.abs(g.oz + (g.j0 + g.nj / 2) * g.cv - cz) > R + size) continue;
     let i0 = 1e9, i1 = -1e9, j0 = 1e9, j1 = -1e9; for (let k = 0; k < 9; k++) { toGrid(g, x0 + ((k % 3) * size) / 2, z0 + (Math.floor(k / 3) * size) / 2, W); i0 = Math.min(i0, W[0]); i1 = Math.max(i1, W[0]); j0 = Math.min(j0, W[1]); j1 = Math.max(j1, W[1]); }
     i0 = Math.max(g.i0, Math.floor(i0 / g.cu) - 1); i1 = Math.min(g.i0 + g.ni - 1, Math.ceil(i1 / g.cu) + 1); j0 = Math.max(g.j0, Math.floor(j0 / g.cv) - 1); j1 = Math.min(g.j0 + g.nj - 1, Math.ceil(j1 / g.cv) + 1);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, W); if (W[0] < x0 || W[0] >= x0 + size || W[1] < z0 || W[1] >= z0 + size) continue;
-      const k = blockAt(g, map, i, j); if (k) block(q, S, k, cx, cz);
+      const k = blockAt(g, map, i, j); if (!k) continue; q.taken.length = 0; block(q, S, k, cx, cz); if (level < 2) parkedCars(S, k, cx, cz, (x, z) => q.occupied(x - cx, z - cz, 1.1) || onPlaza(x, z, 1.1), q.parked);
     }
   }
   if (level < 2) for (const h of hoods(S)) for (const l of h.lots) if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(q, S, l, cx, cz);
@@ -51,16 +67,17 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
   if (level < 2) for (const w of seawalls(S)) { const x = (w.ax + w.bx) / 2, z = (w.az + w.bz) / 2; if (x >= x0 && x < x0 + size && z >= z0 && z < z0 + size && w.name !== 'ramp') buildWall(b, w, cx, cz, level === 0); }
   for (const l of LANDMARKS) if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) { b.frame(l.x - cx, S.at(l.x, l.z), l.z - cz, l.a); landmark(q, l.kind, 77 + l.x); }
   for (const l of SITES) if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) { b.frame(l.x - cx, l.h, l.z - cz, l.a); harbour(q, l); }
-  return { m: b.empty ? null : b.done(), solids: new Float32Array(q.solids), lights: q.lights.done(), cars: q.cars.done() };
+  return { m: b.empty ? null : b.done(), solids: new Float32Array(q.solids), lights: q.lights.done(), cars: q.cars.done(), parked: new Float32Array(q.parked) };
 }
+
+/** What stands on one block, for trees that have to keep clear of it. Positions are asked relative to (cx, cz). */
+export function footprints(S: WorldShape, k: Block, cx: number, cz: number): { occupied(x: number, z: number, m: number): boolean } { const q = new Out(2, 2); block(q, S, k, cx, cz); return q; }
 
 function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
   const { b, lod } = q, spec = LOTS[k.k], big = !isHouses(k.k); if (lod < 2) { streetLamps(q, S, k, cx, cz); traffic(q, S, k, cx, cz); }
-  if (!spec || (lod >= 2 && !big)) return; const [n, rows] = spec, L = k.P - k.p0 - k.p1, Q = k.Q - k.q0 - k.q1, LW = L / n, D = Q / rows, water = (k.flags & 16) !== 0;
+  if (!spec || (lod >= 2 && !big)) return; const [n, rows] = spec, L = k.P - k.p0 - k.p1, Q = k.Q - k.q0 - k.q1, LW = L / n, D = Q / rows;
   for (let row = 0; row < rows; row++) for (let i = 0; i < n; i++) {
-    const s = seedOf(k, row * 16 + i), pc = k.p0 + (i + 0.5) * LW, qc = k.q0 + (row + 0.5) * D; place(k, pc, qc, W); const x = W[0], z = W[1], h = S.at(x, z); if (S.inland || h < 1.15) continue;
-    if (water) { let ok = true; for (const [a, c] of [[-0.42, -0.4], [0.42, -0.4], [0.42, 0.4], [-0.42, 0.4]]) { place(k, pc + a * LW, qc + c * D, W); if (S.at(W[0], W[1]) < 0.95 || S.inland) ok = false; } if (!ok) continue; }
-    if (corridor(x, z) < Math.min(LW, D) * 0.5 + 6) continue; if (LANDMARKS.some((l) => hyp(l.x - x, l.z - z) < l.r)) continue;
+    const s = seedOf(k, row * 16 + i), pc = k.p0 + (i + 0.5) * LW, qc = k.q0 + (row + 0.5) * D; if (vacant(S, k, i, row)) continue; place(k, pc, qc, W); const x = W[0], z = W[1], h = S.at(x, z);
     const a = angle(k, pc, qc) + (row ? Math.PI : 0);
     if (isHouses(k.k)) {
       place(k, row ? pc + LW / 2 : pc - LW / 2, row ? k.Q - k.q1 : k.q0, W); const hh = lotHash(k.seed, i, row); b.frame(W[0] - cx, h, W[1] - cz, a);
@@ -68,7 +85,7 @@ function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
       house(hh, LW, H0); const R = k.k === K.DESERT ? ROOFS_DESERT : ROOFS, H = dwelling(b, H0, LW, D, R[H0.roof], k.seed, lod); q.solid(LW / 2, H0.setback + H0.d / 2, H0.w / 2, H0.d / 2, 0, H + 2.4); continue;
     }
     // larger lots: origin in the middle, front at local -z
-    const frame = (p: number, r: number, turn = 0) => { place(k, pc + p, qc + r, W); b.frame(W[0] - cx, h, W[1] - cz, a + turn); }; frame(0, 0); lot(q, k, i, row, s, LW, D, x, z, frame);
+    const frame = (p: number, r: number, turn = 0) => { place(k, pc + p, qc + r, W); b.frame(W[0] - cx, h, W[1] - cz, a + turn); }; frame(0, 0); const back = q.mark(); lot(q, k, i, row, s, LW, D, x, z, frame); if (q.onRoad(S, back, cx, cz)) q.undo(back);
   }
 }
 function lot(q: Out, k: Block, i: number, row: number, s: number, w: number, d: number, x: number, z: number, frame: (p: number, r: number, turn?: number) => void) {
@@ -91,7 +108,15 @@ function lot(q: Out, k: Block, i: number, row: number, s: number, w: number, d: 
     else { frame(-w * 0.24, 0, turn); midrise(q, s, w * 0.3, d * 0.5, 3 + r.int(5), { office: true }); frame(w * 0.24, -f * d * 0.26, turn + Math.PI); shops(q, s + 1, w * 0.36, d * 0.36, r.chance(0.5)); }
     return;
   }
-  if (kd === K.INDUSTRIAL) { frame(0, d * 0.10); if (r.chance(0.1)) return; warehouse(q, s, w * r.range(0.68, 0.9), d * r.range(0.44, 0.62)); return; }
+  if (kd === K.INDUSTRIAL) {
+    // one use for the whole block, so that neighbouring blocks differ: pairs of halls, one long hall, workshops, storage, tanks
+    const t = hash01(k.i, k.j, 611), yard = i === (k.seed & 1);
+    if (t < 0.18) { if (i) return; const dd = d * r.range(0.45, 0.68); frame(w / 2, (d - dd) * r.range(0, 0.25), r.chance(0.4) ? Math.PI : 0); warehouse(q, s, w * r.range(1.45, 1.86), dd); return; }
+    if (t < 0.40) { const n = 2 + r.int(3), uw = w / n; for (let e = 0; e < n * 2; e++) { if (r.chance(0.15)) continue; const f = e & 1 ? 1 : -1, dd = d * r.range(0.24, 0.35); frame(((e >> 1) + 0.5) * uw - w / 2, f * (d / 2 - 9 - dd / 2), f < 0 ? 0 : Math.PI); warehouse(q, s + e * 5, uw - 4.5, dd, true); } return; }
+    if (t < 0.54 && yard) { frame(0, 0); storage(q, s, w, d); return; }
+    if (t > 0.95 && yard) { frame(0, 0); tankFarm(q, s, w, d); return; }
+    if (r.chance(0.07)) return; const ww = w * r.range(0.55, 0.92), dd = d * r.range(0.40, 0.72); frame((w - ww) * r.range(-0.4, 0.4), (d - dd) * r.range(-0.06, 0.28), r.chance(0.25) ? Math.PI : 0); warehouse(q, s, ww, dd); return;
+  }
   if (kd === K.CAMPUS) { frame(0, 0, r.chance(0.5) ? 0 : Math.PI / 2); midrise(q, s, 46 * r.range(0.7, 1), 22, 2 + r.int(4), { office: true }); }
 }
 function villaLot(q: Out, S: WorldShape, l: { x: number; z: number; hdg: number; w: number; d: number; seed: number; water: boolean; big: boolean }, cx: number, cz: number) {
@@ -112,7 +137,7 @@ const nor = (a: number[], c: number[]) => { const dx = c[0] - a[0], dz = c[1] - 
 export function strip(b: MeshBuf, l0: number[], r0: number[], r1: number[], l1: number[], w: number, v0: number, v1: number) { const m = Math.floor(v0 / 1000) * 1000, k = b.v(l0[0], l0[1], l0[2], 0, 1, 0, 0, v0 - m); b.v(r0[0], r0[1], r0[2], 0, 1, 0, w, v0 - m); b.v(r1[0], r1[1], r1[2], 0, 1, 0, w, v1 - m); b.v(l1[0], l1[1], l1[2], 0, 1, 0, 0, v1 - m); b.tri(k, k + 1, k + 2); b.tri(k, k + 2, k + 3); const p = [l0, r0, r1].map((q) => q), ny = (p[1][2] - p[0][2]) * (p[2][0] - p[0][0]) - (p[1][0] - p[0][0]) * (p[2][2] - p[0][2]); if (ny < 0) { b.swap(6); } }
 
 export function lampPost(q: Out | Build, x: number, z: number, y: number, dir: number, h: number, cd: number, cx: number, cz: number, white = false) {
-  const { b } = q; b.frame(x - cx, y, z - cz, dir); if (q.lod === 0) { b.use(MAT.STEEL, 29, 1); b.beam([0, 0, 0], [0, h, 0], 0.16); b.beam([0, h, 0], [1.8, h + 0.25, 0], 0.1); b.use(MAT.LAMP, white ? 0 : 10, 1, 60); b.box(1.8, 0, 0.7, 0.26, h + 0.12, h + 0.22, false, true); } const c = Math.cos(dir), s = Math.sin(dir); q.lights.add(x - cx + 1.8 * c, y + h, z - cz + 1.8 * s, white ? LC.white : LC.sodium, cd);
+  const { b } = q; b.frame(x - cx, y, z - cz, dir); if (q.lod === 0) { b.use(MAT.STEEL, 29, 1); b.beam([0, 0, 0], [0, h, 0], 0.16); b.beam([0, h, 0], [1.8, h + 0.25, 0], 0.1); b.flat(1.45, -0.13, 2.15, 0.13, h + 0.22); b.use(MAT.LAMP, white ? 0 : 10, 1, 60); b.box(1.8, 0, 0.7, 0.26, h + 0.12, h + 0.22, false, true); } const c = Math.cos(dir), s = Math.sin(dir); q.lights.add(x - cx + 1.8 * c, y + h, z - cz + 1.8 * s, white ? LC.white : LC.sodium, cd);
 }
 function streetLamps(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
   const { g } = k, f = k.flags; for (const [bit, along, line, art] of [[1, 'u', k.j, isArt(k.j, g.av)], [4, 'v', k.i, isArt(k.i, g.au)], [2, 'u', k.j + 1, isArt(k.j + 1, g.av)], [8, 'v', k.i + 1, isArt(k.i + 1, g.au)]] as const) {

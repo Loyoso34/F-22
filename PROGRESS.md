@@ -1,21 +1,21 @@
 # PROJECT RAPTOR - progress log
 
-Living document: what works, what is left, decisions, measurements, known issues. The checklist per requirement is in docs/REQUIREMENTS.md.
+Living document: what works, what is left, decisions, measurements, known issues, next steps. The checklist per requirement is in docs/REQUIREMENTS.md, the structure of the code in docs/ARCHITECTURE.md.
 
 ## Status by phase
 | # | Phase | State |
 |---|---|---|
-| 1-2 | Toolchain, rendering pipeline | done; look development continues |
-| 3, 10 | F-22A model and animation | done; last close-up inspection open |
+| 1-2 | Toolchain, rendering pipeline | done |
+| 3, 10 | F-22A model and animation | done; four airframe levels, stitched mesh, rebuilt intakes and gear doors |
 | 4-6 | Flight physics, control laws, engines, gear, playable from cold start to landing | done, tested |
-| 7-9 | Terrain, ocean, streaming, city, air base, airport | done; detail inspection open |
-| 11-12 | Cockpit, displays, HUD, touch controls | done; legibility check at phone resolution open |
+| 7-9 | Terrain, ocean, streaming, city, air base, airport | done; see known issues for small visual flaws |
+| 11-12 | Cockpit, displays, HUD, touch controls | done |
 | 13-14 | Atmosphere, clouds, weather, effects | done |
-| 15-16 | Sound, cameras, replay | done; replay and crash screens need a scripted check |
-| 17 | Loading screen, menu, settings, 13 flights, two languages | in progress: title picture, preview pictures |
-| 18 | Optimisation | open |
-| 19 | QA | open |
-| 20 | Documentation, final production check | open |
+| 15-16 | Sound, cameras, replay | done; sound has been measured, not judged by ear |
+| 17 | Loading screen, menu, settings, 13 flights, two languages | done except for the preview pictures of the flights |
+| 18 | Optimisation | script time, passes and memory traffic reduced and measured on a desktop CPU; GPU time on the phone unknown |
+| 19 | QA | automated tests and scripted runs pass; phone test open |
+| 20 | Documentation, final production check | in progress |
 
 ## Technical decisions
 - Three.js `WebGPURenderer` + TSL; WebGL2 fallback compiled from the same node graphs. No runtime dependencies beyond three, the meshoptimizer decoder and fonts.
@@ -23,17 +23,55 @@ Living document: what works, what is left, decisions, measurements, known issues
 - Aircraft model axes: X right, Y up, Z aft, origin at the nominal CG. Rigid-skinned: one part-matrix table, one material table, one draw per group.
 - Simulation: fixed 120 Hz; everything outside `src/sim` reads a flat snapshot (`src/sim/snapshot.ts`), which is also the replay format.
 - Flight control laws: original dynamic-inversion design; aerodynamic data are engineering estimates calibrated to public performance.
-- All surfaces are evaluated by shaders from small data maps; there are no colour textures, so nothing repeats visibly and nothing needs transcoding.
+- All surfaces are evaluated by shaders from small data maps; there are no colour textures, so nothing repeats visibly and nothing needs transcoding. KTX2 was evaluated and dropped for that reason.
 - All sound is synthesised in one AudioWorklet.
-- Shading runs once per pixel with 4x MSAA on edges; no temporal anti-aliasing of the whole picture, which would smear HUD-speed motion. Clouds have their own temporal resolve.
+- Shading runs once per pixel with 4x MSAA on edges, resolved with brightness weights so that sunlit edges stay smooth. No temporal anti-aliasing of the whole picture, which would smear motion at flying speed. Clouds have their own temporal resolve.
+- Terrain patches: level choice and vertex morphing use one common distance, which rules out gaps between levels by construction.
+- Whatever exists both as painted ground and as an object (streets, lots, car parks, parked cars, vacant plots) follows one rule set that the ground shader and the TypeScript generators share, so that both always agree.
+- Buildings, trees and villas are placed after the main roads and give way to them; building meshes in the mountains store heights relative to a base height.
+- The planar mirror follows the nearest water level (sea, river, lake, wet airfield).
+- Three.js refreshes every object with a custom material on every draw. Own culling, shared parameter buffers and a "still object" mode avoid that; see "Keeping the CPU side cheap" in docs/ARCHITECTURE.md.
+- The title picture is path traced from the simulator's own aircraft, hangar and sky, so that it can dissolve into the live menu at the same viewpoint.
 
 ## Verified results (automated, in Node or a headless browser with a software GPU)
+Flight
 - Military power at 12,200 m: Mach 1.80. Afterburner: Mach 2.23 at 15,240 m. Sea level: Mach 1.05 dry, 1.26 with afterburner.
-- Afterburner take-off at full fuel: about 300 m ground roll, lift-off near 150 KCAS. Peak 9.3 g with full command.
+- Afterburner take-off at full fuel: about 300 m ground roll, lift-off near 150 KCAS. Peak 9.3 g with full command, roll rate 246 degrees per second at Mach 0.85.
 - 24 random flights without NaN; sustained flight beyond 60 degrees angle of attack with recovery.
-- One physics step: 0.05 ms in Node on this machine.
-- Production bundle served below `/F-22/` and driven with real touch events: starts, flies, pauses, no errors.
-- No physical device has been used. Frame rates on the phone are unknown until the device test (Settings, Graphics) is run there.
+- A whole mission is flown by a scripted pilot in the real world data: cold start, taxi, take-off, circuit, landing, stop (`tests/mission.test.ts`).
+- The landing gear survives a sink rate of 3.05 m/s at every fuel load and collapses between 4.2 and 4.7 m/s.
+- One physics step: 0.05 ms in Node on the build machine.
+
+World
+- 113 tests in 16 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
+- A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
+
+Application
+- Production bundle served below `/F-22/` and driven with real touch events: loads, starts, flies, pauses, no errors.
+- Impact, loss screen, replay, scrubbing, restart, saved state and restored flight run in sequence without errors.
+- No pipeline is compiled after loading in the nine flights that were checked.
+- WebGPU and WebGL2 draw the same pictures in six compared scenes.
+
+Drawing cost on the build machine (desktop CPU, software GPU, 480 x 220, quality level 4; not a phone)
+| | before | now |
+|---|---|---|
+| Script time per frame, downtown | 41 ms | 12-13 ms (median) |
+| Queue submissions per frame | 54 | 3.2 |
+| Render passes per frame | 110 | 84, of these 44 mipmap steps |
+| Memory allocated per frame, downtown | 593 KB | 367 KB |
+
+No physical device has been used. Frame rates, heat and memory on the phone are unknown until the device test (Settings, Graphics) is run there.
+
+## Remaining
+- Preview pictures of the 13 flights (`public/assets/ui/presets`), to be taken last because they show the final look.
+- Phone: device test, 20-minute session, listening test, tilt control, legibility of the displays at arm's length.
 
 ## Known issues
-- See the list at the end of docs/REQUIREMENTS.md sections marked `[~]`.
+- Small detached cloud puffs look a little coarse from close by.
+- Pictures from the software renderer show a faint dotted line where terrain patches meet below airport concrete; it snaps vertices to 1/16 pixel, phone GPUs use 1/256.
+- Painted desert bushes are flat when seen from standing height.
+- Building the road network takes about 0.3 s per thread while loading.
+
+## How to continue
+- `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time. All of them work on a machine without a GPU.
+- `npm test` covers simulation, world data, terrain joints, visibility and audio; `node tools/dev/run.mjs tools/dev/holes.ts` looks for holes and flipped triangles in generated buildings.

@@ -112,7 +112,7 @@ export class Clouds {
           // direct light: single scattering and two octaves standing in for light scattered many times
           const S = E.mul(P0.mul(exp(tau.negate())).add(P1.mul(0.6).mul(exp(tau.mul(-0.27)))).add(exp(tau.mul(-0.035)).mul(saturate(face.mul(0.8).add(0.2)).mul(0.17).add(0.045)))).mul(crease.mul(-0.34).add(1.06)).toVar(), open = crease.mul(-0.55).add(1);
           S.addAssign(skyT.mul(exp(cap.mul(-0.05)).mul(0.40).add(0.12)).add(skyB.mul(exp(max(rel, 0).mul(-3)).mul(0.3).add(0.1))).mul(open));
-          S.addAssign(town.mul(townLux(F.camPos.xz.add(h).div(1000).add(F.originKm))).mul(exp(max(rel, 0).mul(-2.6)).mul(0.55).add(0.05)));
+          S.addAssign(town.mul(townLux(F.camPos.xz.add(h).div(1000).add(F.originKm))).mul(exp(max(rel, 0).mul(-2.6)).mul(0.22).add(0.02)));
           const st = exp(d.mul(this.sigma).mul(ds).negate()).toVar(), w = T.mul(st.oneMinus()).toVar(); L.addAssign(S.mul(w)); wsum.addAssign(w); tsum.addAssign(w.mul(t)); If(first.lessThan(0), () => { first.assign(t.sub(ds.mul(0.5))); });
           T.mulAssign(st); t.addAssign(ds); last.assign(t);
         });

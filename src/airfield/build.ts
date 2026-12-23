@@ -1,8 +1,9 @@
 import type { Solid } from './solid';
 import { DEG, hyp } from '../core/math';
-import { MAT, MeshBuf } from '../city/mesh';
+import { hash01 } from '../world/noise';
+import { MAT, MeshBuf, coarse, join } from '../city/mesh';
 import type { MeshData } from '../city/mesh';
-import { airliner, disc, ellipse, lattice, parapet, powerCart, rectPts, vehicle as machine, wheel } from '../city/parts';
+import { NAME, airliner, board, disc, ellipse, lattice, parapet, powerCart, rectPts, vehicle as machine, wheel } from '../city/parts';
 import type { Vehicle } from '../city/parts';
 import { LC, LM, LightList } from '../render/lights';
 import type { Airfield } from '../world/design';
@@ -12,9 +13,9 @@ import { Clutter, bulkhead, fixture, papi, perimeter, signs } from './detail';
 import { SDF_CELL, SDF_RANGE, fieldFrame, fieldSdf } from './surface';
 
 /** Oriented solid used for collisions: centre, half sizes, heading, height above the field. */
-export interface FieldBuild { sdf: Uint8Array; parts: { x: number; z: number; m: MeshData; /** drawn within this distance */ r?: number }[]; /** fence: segments as for makeWires, in clusters */ wires: { x: number; z: number; w: Float32Array }[]; decals: { x: number; z: number; m: MeshData }[]; lights: Float32Array; lx: number; lz: number; solids: Solid[]; glow: Uint8Array; }
+export interface FieldBuild { sdf: Uint8Array; parts: { x: number; z: number; m: MeshData; /** drawn within this distance */ r: number; /** and from this distance on */ r0?: number }[]; /** fence: segments as for makeWires, in clusters */ wires: { x: number; z: number; w: Float32Array }[]; decals: { x: number; z: number; m: MeshData }[]; lights: Float32Array; lx: number; lz: number; solids: Solid[]; glow: Uint8Array; }
 
-type Ctx = { b: MeshBuf; L: LightList; S: Solid[]; M: number[]; ox: number; oz: number; y: number };
+type Ctx = { b: MeshBuf; /** simple aircraft shapes for the distant versions, and the index ranges of `b` they replace */ far: MeshBuf; skip: [number, number][]; L: LightList; S: Solid[]; M: number[]; ox: number; oz: number; y: number };
 /** Vehicles one can taxi up to. */
 const vehicle = (b: MeshBuf, k: Vehicle, x: number, y: number, z: number, hdg: number, col: number, seed: number) => machine(b, k, x, y, z, hdg, col, seed, true);
 /** Aircraft hangar with an arched roof, sliding doors (0 closed .. 1 open), steel frames and lit interior. Doors face local +z. */
@@ -57,13 +58,17 @@ function block(c: Ctx, x: number, z: number, hdg: number, w: number, d: number, 
   const n = 2 + (seed % 3); for (let i = 0; i < n; i++) { const px = ((i + 0.5) / n - 0.5) * w * 0.7, pz = ((seed * 7 + i * 13) % 10) / 10 - 0.5; b.box(px, pz * d * 0.5, 3.2, 2.2, h + 0.35, h + 2.1); b.cyl(px, pz * d * 0.5, 0.7, 0.7, h + 2.1, h + 2.35, 10); }
   c.S.push({ x, z, hw: w / 2, hd: d / 2, hdg, y0: c.y, y1: c.y + h + 1 });
 }
+/** Parked airliner or tanker, near and far version at once. Position relative to the cluster. */
+function plane(c: Ctx, x: number, z: number, hdg: number, k: number, livery: number, lod: number, tanker = false) { const i = c.b.ni; airliner(c.b, x, 0.02, z, hdg, k, livery, lod, tanker); c.skip.push([i, c.b.ni]); airliner(c.far, x, 0.02, z, hdg, k, livery, 2, tanker); }
 const floodMast = (c: Ctx, x: number, z: number, h = 24, hdg = 0) => { const { b } = c; b.frame(x - c.ox, 0, z - c.oz, hdg); b.use(MAT.STEEL, 31, 3); b.cyl(0, 0, 0.32, 0.16, 0, h, 8); b.box(0, 0, 3.6, 0.5, h, h + 0.5); b.use(MAT.LAMP, 0, 3, 60); for (let i = -1; i <= 1; i++) b.quad([i * 1.2 - 0.5, h + 0.05, 0.28], [i * 1.2 + 0.5, h + 0.05, 0.28], [i * 1.2 + 0.5, h + 0.45, 0.28], [i * 1.2 - 0.5, h + 0.45, 0.28]); c.L.add(x, c.y + h + 0.2, z, LC.cool, 1500); c.M.push(x + Math.sin(-hdg) * 14, z + Math.cos(hdg) * 14, h, 1); };
 
 /** Build all geometry and lights for one airfield. */
 export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
   const sdf = fieldSdf(a), fr = fieldFrame(a), cxz = a.runways[0], lx = Math.round(cxz.x * 1000), lz = Math.round(cxz.z * 1000), L = new LightList(), S: Solid[] = [], M: number[] = [], parts: FieldBuild['parts'] = [], decals: FieldBuild['decals'] = [], y = a.elev;
   const D = (x: number, z: number) => { const i = Math.round((x - fr.x0) / SDF_CELL - 0.5), j = Math.round((z - fr.z0) / SDF_CELL - 0.5); return i < 0 || j < 0 || i >= fr.nx || j >= fr.nz ? -99 : ((sdf[(j * fr.nx + i) * 2] - 127.5) / 127.5) * SDF_RANGE; };
-  const cluster = (x: number, z: number, f: (c: Ctx) => void) => { const b = new MeshBuf(1); f({ b, L, S, M, ox: x, oz: z, y }); if (!b.empty) parts.push({ x, z, m: b.done() }); };
+  const cluster = (x: number, z: number, f: (c: Ctx) => void) => { const b = new MeshBuf(1), fb = new MeshBuf(1), skip: [number, number][] = []; f({ b, far: fb, skip, L, S, M, ox: x, oz: z, y }); if (b.empty) return;
+    // from afar without the details that would be smaller than a pixel
+    const m = b.done(), body = fb.empty ? null : fb.done(), thin = (area: number) => { const q = coarse(m, area, 1, skip); return body ? join(q, body) : q; }, mid = thin(24), far = thin(150); parts.push({ x, z, m, r: 2200 }); if (mid.tris) parts.push({ x, z, m: mid, r0: 2200, r: 5500 }); if (far.tris) parts.push({ x, z, m: far, r0: 5500, r: 14000 }); };
   const cl = new Clutter(); lighting(a, L, D, cl); lines(a, decals, D); signs(a, cl, D); perimeter(a, cl, shape, D);
   if (a.id === 'halcyon') { base(cluster); bulkhead(cl, shape, 'ramp', a.elev); } else if (a.id === 'solana') airport(a, cluster, decals); else lake(a, cluster);
   const ld = L.done(); for (let i = 0; i < ld.length; i += 12) { ld[i] -= lx; ld[i + 2] -= lz; }
@@ -91,7 +96,8 @@ function lighting(a: Airfield, L: LightList, D: (x: number, z: number) => number
       for (let s = 30; s <= 900; s += 30) for (const sd of [-1, 1]) for (let q = 0; q < 3; q++) at(e * (hl - s), sd * (9 + q * 1.5), { hdg: h, beam: 0.35, elev: 0.05, h: -0.3 }, LC.white, 110);
       if (a.id === 'mirage') continue;
       for (let s = 30; s <= 720; s += 30) { const n = s === 300 ? 10 : 2; for (let q = -n; q <= n; q++) { const ac = q * (s === 300 ? 1.5 : 1.05); fixture(c, cx + ux * e * (hl + s) - uz * ac, cz + uz * e * (hl + s) + ux * ac, 0.62 + s * 0.004, 'bar'); at(e * (hl + s), q * (s === 300 ? 1.5 : 1.05), { hdg: h, beam: 0.45, elev: 0.07, h: 0.3 + s * 0.004 }, LC.white, 900); } if (s > 300) at(e * (hl + s), 0, { hdg: h, beam: 0.6, elev: 0.08, mode: LM.SEQUENCE, phase: 1 - (s - 300) / 420 * 0.45, h: 1 + s * 0.004 }, LC.cool, 9000); if (s < 300) for (const sd of [-1, 1]) for (let q = 0; q < 3; q++) at(e * (hl + s), sd * (9 + q * 1.5), { hdg: h, beam: 0.45, elev: 0.06 }, LC.red, 420); }
-      for (let q = 0; q < 4; q++) { const ac = -e * (hw + 14 + q * 9); papi(c, cx + ux * e * (hl - 310) - uz * ac, cz + uz * e * (hl - 310) + ux * ac, h); at(e * (hl - 310), -e * 1 * (hw + 14 + q * 9) , { hdg: h, beam: 0.35, elev: (2.5 + q * 0.33) * DEG, mode: LM.PAPI, h: 0.15 }, LC.white, 5200); }
+      let near = 310; for (const free = (s: number) => [0, 1, 2, 3].every((q) => { const al = e * (hl - s), ac = e * (r.wid / 2 + 15 + q * 9); return D(cx + ux * al - uz * ac, cz + uz * al + ux * ac) < -4; }); !free(near) && near < 420; ) near += 10;        // beside the aiming point, or as close to it as taxiways allow
+      for (let q = 0; q < 4; q++) { const al = e * (hl - near), ac = e * (r.wid / 2 + 15 + q * 9); papi(c, cx + ux * al - uz * ac, cz + uz * al + ux * ac, h); at(al, ac, { hdg: h, beam: 0.35, elev: (3.5 - q / 3) * DEG, mode: LM.PAPI, h: 0.15 }, LC.white, 5200); }        // left of the runway as the pilot sees it; the unit nearest to it is set steepest
     }
   }
   const seen = new Set<number>();
@@ -160,7 +166,7 @@ function base(cl: (x: number, z: number, f: (c: Ctx) => void) => void) {
     block(c, LINE.x + LINE.n * LINE.pitch + 26, LINE.z - 8, 0, 34, 16, 2, MAT.STUCCO, 6, 61);
   });
   // two tankers on the open ramp, with a fuel lorry and a crew car
-  cl(11740, -11850, (c) => { for (const [x, z, h] of [[11690, -11868, -60], [11806, -11846, -60]]) { const t = h * DEG; airliner(c.b, x - c.ox, 0.02, z - c.oz, t, 1.3, 29, 0, true); c.S.push({ x, z, hw: 3, hd: 24, hdg: t, y0: c.y, y1: c.y + 8 }, { x, z, hw: 21, hd: 6, hdg: t, y0: c.y + 2.5, y1: c.y + 6 }); } vehicle(c.b, 'fuel', 11664 - c.ox, 0.02, -11838 - c.oz, 1.1, 47, 3); vehicle(c.b, 'pickup', 11742 - c.ox, 0.02, -11884 - c.oz, 2.2, 0, 8); vehicle(c.b, 'van', 11752 - c.ox, 0.02, -11880 - c.oz, 2.0, 0, 9); });
+  cl(11740, -11850, (c) => { for (const [x, z, h] of [[11690, -11868, -60], [11806, -11846, -60]]) { const t = h * DEG; plane(c, x - c.ox, z - c.oz, t, 1.3, 29, 0, true); c.S.push({ x, z, hw: 3, hd: 24, hdg: t, y0: c.y, y1: c.y + 8 }, { x, z, hw: 21, hd: 6, hdg: t, y0: c.y + 2.5, y1: c.y + 6 }); } vehicle(c.b, 'fuel', 11664 - c.ox, 0.02, -11838 - c.oz, 1.1, 47, 3); vehicle(c.b, 'pickup', 11742 - c.ox, 0.02, -11884 - c.oz, 2.2, 0, 8); vehicle(c.b, 'van', 11752 - c.ox, 0.02, -11880 - c.oz, 2.0, 0, 9); });
   // aircraft standing on the base are solid: fuselage, wings, tail
   cl(11600, -12100, (c) => { for (const p of FLEET) { const h = p.hdg * DEG, at = (aft: number, hw: number, hd: number, y0: number, y1: number) => c.S.push({ x: p.x - Math.sin(h) * aft, z: p.z + Math.cos(h) * aft, hw, hd, hdg: h, y0: c.y + y0, y1: c.y + y1 }); at(-1, 1.7, 9.4, 0, 3.3); at(1.2, 6.6, 2.6, 1.4, 2.6); at(6, 3.6, 2.2, 1.4, 5); } });
   // the hangar by the water: background of the menu
@@ -197,18 +203,41 @@ function airport(a: Airfield, cl: (x: number, z: number, f: (c: Ctx) => void) =>
     b.quad(F(0, 0), F(0, m), F(n, m), F(n, 0)); c.S.push({ x: p[0], z: p[1], hw: w, hd: l, hdg: h, y0: c.y, y1: c.y + y1 + 6 });
   };
   const LIV = [25, 24, 27, 26, 43, 11, 8, 41];
-  for (let s = 0; s < 3; s++) { const al = -640 + s * 430, p = S(al, 0); cl(Math.round(p[0]), Math.round(p[1]), (c) => hall(c, al, 0, 432, 62, 17, true)); }
+  for (let s = 0; s < 3; s++) { const al = -640 + s * 430, p = S(al, 0); cl(Math.round(p[0]), Math.round(p[1]), (c) => { hall(c, al, 0, 432, 62, 17, true); if (s === 1) for (const k of [-1, 1]) board(c.b, k * 31, 0, k, 0, 23.4, 58, 7.4, NAME.AIRPORT, 25, 0); }); }
   [-700, -260, 180].forEach((al, n) => { for (const sd of [-1, 1]) { const p = S(al, sd * 165); cl(Math.round(p[0]), Math.round(p[1]), (c) => { hall(c, al, sd * 165, 34, 268, 11, false); for (let g = 0; g < 5; g++) for (const e of [-1, 1]) { const r = sd * (62 + g * 50), i = n * 20 + g * 2 + (e > 0 ? 1 : 0) + (sd > 0 ? 10 : 0); if ((i * 7) % 5 === 0) continue; pier(c, al, r, e, i); } }); } });
   function pier(c: Ctx, al: number, r: number, e: number, i: number) {
-    const { b } = c, k = 1, L = 37.6, ctr = S(al + e * (17 + 9 + L * 0.45), r), hd = h + (e > 0 ? Math.PI : 0); airliner(b, ctr[0] - c.ox, 0.02, ctr[1] - c.oz, hd, k, LIV[(i * 5) % LIV.length], 0); c.S.push({ x: ctr[0], z: ctr[1], hw: 5, hd: L / 2, hdg: hd, y0: c.y, y1: c.y + 6 });
+    const { b } = c, k = 1, L = 37.6, ctr = S(al + e * (17 + 9 + L * 0.45), r), hd = h + (e > 0 ? Math.PI : 0); plane(c, ctr[0] - c.ox, ctr[1] - c.oz, hd, k, LIV[(i * 5) % LIV.length], 0); c.S.push({ x: ctr[0], z: ctr[1], hw: 5, hd: L / 2, hdg: hd, y0: c.y, y1: c.y + 6 });
     b.frame(ctr[0] - c.ox, 0, ctr[1] - c.oz, hd); b.use(MAT.METAL, 1, i); const zz = -L * 0.45 + 6; b.box(-10.5, zz - 6, 2.9, 17, 3.0, 5.8, true, true); b.box(-6.2, zz + 1, 6.6, 3.0, 3.0, 5.8, true, true); b.use(MAT.STEEL, 31, 1); b.beam([-10.5, 0, zz], [-10.5, 3, zz], 0.6); const q = S(al + e * 44, r + 11); vehicle(b, i % 3 ? 'tug' : 'truck', q[0] - c.ox, 0.02, q[1] - c.oz, h + i, 28, i); if (i % 2) { const g = S(al + e * 52, r - 17); vehicle(b, 'fuel', g[0] - c.ox, 0.02, g[1] - c.oz, h, 0, i); }
-    dl(S(al + e * 24, r), S(al + e * 120, r), 0.25, 28);
+  }
+  // --- painted guidance: lead-in lines with stop bars, limits between the stands, taxi lanes with rounded turns, service roads behind the tails
+  const Y = 28, bend = (p: number[], c: number[], q: number[]) => { let a = p; for (let i = 1; i <= 8; i++) { const t = i / 8, m = (k: number) => (1 - t) ** 2 * p[k] + 2 * t * (1 - t) * c[k] + t * t * q[k], e = [m(0), m(1)]; dl(a, e, 0.22, Y); a = e; } };
+  /** A stand whose nose points against `e`; the taxi lane runs `lane` metres behind the nose, `turn` is the side the line leaves to. */
+  const stand = (nose: number, r: number, e: number, lane: number, turn: number) => {
+    dl(S(nose + e * 4, r), S(nose + e * (lane - 34), r), 0.2, Y); bend(S(nose + e * (lane - 34), r), S(nose + e * lane, r), S(nose + e * lane, r + turn * 34)); dl(S(nose + e * 5.1, r - 1.2), S(nose + e * 5.1, r + 1.2), 0.3, Y);
+    for (const s of [-1, 1]) dl(S(nose - e * 5, r + s * 24.5), S(nose + e * 44, r + s * 24.5), 0.18, 24);
+  };
+  const road = (a: number[], b: number[]) => { const l = hyp(b[0] - a[0], b[1] - a[1]), nx = (-(b[1] - a[1]) / l) * 4, nz = ((b[0] - a[0]) / l) * 4; for (const s of [-1, 1]) dl([a[0] + nx * s, a[1] + nz * s], [b[0] + nx * s, b[1] + nz * s], 0.15, 0); dl(a, b, 0.12, 0, 60); };
+  const RIM = 372, LANE = 69; for (const sd of [-1, 1]) {
+    dl(S(-1070, sd * RIM), S(1120, sd * RIM), 0.25, Y); for (const al of [-900, 0, 1000]) { dl(S(al, sd * 400), S(al, sd * (RIM + 30)), 0.25, Y); for (const t of [-1, 1]) bend(S(al, sd * (RIM + 30)), S(al, sd * RIM), S(al + t * 30, sd * RIM)); }
+    [-700, -260, 180].forEach((al) => { road(S(al - 81, sd * 312), S(al + 81, sd * 312)); for (const e of [-1, 1]) {
+      for (let g = 0; g < 5; g++) stand(al + e * 26, sd * (62 + g * 50), e, LANE, sd); const x = al + e * (26 + LANE); dl(S(x, sd * 62), S(x, sd * (RIM - 30)), 0.25, Y); for (const t of [-1, 1]) bend(S(x, sd * (RIM - 30)), S(x, sd * RIM), S(x + t * 30, sd * RIM)); road(S(al + e * 77, sd * 40), S(al + e * 77, sd * 312));
+    } });
+    // stands away from the terminal: two rows nose to nose along a service road, a part of them taken
+    for (const mid of [-480, -40, 400]) {
+      road(S(mid, sd * 76), S(mid, sd * 326)); if (mid === 400) { const x = mid + 125; dl(S(x, sd * 100), S(x, sd * (RIM - 30)), 0.25, Y); for (const t of [-1, 1]) bend(S(x, sd * (RIM - 30)), S(x, sd * RIM), S(x + t * 30, sd * RIM)); }
+      const o = S(mid, sd * 200); cl(Math.round(o[0]), Math.round(o[1]), (c) => { for (const e of [-1, 1]) for (let g = 1; g < 6; g++) {
+        const r = sd * (50 + g * 50), nose = mid + e * 14, i = Math.round(mid + g * 7 + e * 3 + sd * 31) & 255; stand(nose, r, e, 111, sd); if (hash01(i, g, 77) > 0.42) continue;
+        const p = S(nose + e * 17, r), hd = h + (e > 0 ? Math.PI : 0), at = (kind: Vehicle, da: number, dr: number, a: number, col: number) => { const q = S(nose + e * da, r + dr); vehicle(c.b, kind, q[0] - c.ox, 0.02, q[1] - c.oz, a, col, i + da); };
+        plane(c, p[0] - c.ox, p[1] - c.oz, hd, 1, LIV[i % LIV.length], hash01(i, g, 78) < 0.4 ? 0 : 1); c.S.push({ x: p[0], z: p[1], hw: 5, hd: 18.8, hdg: hd, y0: c.y, y1: c.y + 6 });
+        at('truck', 9, 7.5, h + Math.PI / 2, 0); if (i & 1) at('fuel', 19, -13, h, 0); if (i & 2) at('tug', -3, 0.5, hd + Math.PI, Y); if (i & 4) at('bus', 4, -14, h + 0.1, 25);
+      } });
+    }
   }
  
   const T = [a.tower[0] * 1000, a.tower[1] * 1000]; cl(Math.round(T[0]), Math.round(T[1]), (c) => tower(c, T[0], T[1], 74, true));
   for (const [al, r] of [[900, -150], [900, 150], [1010, -150], [1010, 150]]) { const p = S(al, r); cl(Math.round(p[0]), Math.round(p[1]), (c) => { const { b } = c; b.frame(p[0] - c.ox, 0, p[1] - c.oz, h); b.use(MAT.PARKING, 1, 9); b.walls(0, 0, 150, 78, 0, 18.6); b.use(MAT.SLAB, 42, 9); b.flat(-75, -39, 75, 39, 18.2); b.use(MAT.CONCRETE, 1, 9); parapet(b, rectPts(0, 0, 150.4, 78.4), 18.2, 19.4); for (let i = 0; i < 40; i++) { const q = S(al - 28 + ((i * 37) % 7) * 9, r - 62 + (i % 20) * 6.4); vehicle(b, i % 3 ? 'car' : 'suv', q[0] - c.ox, 18.2, q[1] - c.oz, h, [0, 7, 31, 24, 25, 29][i % 6], i); } c.S.push({ x: p[0], z: p[1], hw: 75, hd: 39, hdg: h, y0: c.y, y1: c.y + 19 }); }); }
   { const p = S(790, 0); cl(Math.round(p[0]), Math.round(p[1]), (c) => { const { b } = c; b.frame(p[0] - c.ox, 0, p[1] - c.oz, h); b.use(MAT.CURTAIN, 23, 77); b.prism(ellipse(0, 0, 46, 15, 28), 0, 39, 0, true); b.use(MAT.FLAT, 0, 7); b.cap(ellipse(0, 0, 46, 15, 28), 39); b.use(MAT.CONCRETE, 0, 7); parapet(b, ellipse(0, 0, 46.3, 15.3, 28), 38.4, 40.4, 0.4, 39); c.S.push({ x: p[0], z: p[1], hw: 44, hd: 14, hdg: h, y0: c.y, y1: c.y + 40 }); }); }
-  for (let i = 0; i < 4; i++) { const p = S(1430 + i * 170, 585); cl(Math.round(p[0]), Math.round(p[1]), (c) => { hangar(c, p[0], p[1], h + Math.PI / 2 + Math.PI, 118, 74, 27, i === 1 ? 0.9 : 0, i % 2 ? 0 : 1); const q = S(1430 + i * 170, 400); if (i !== 3) airliner(c.b, q[0] - c.ox, 0.02, q[1] - c.oz, h - Math.PI / 2, i === 0 ? 1.55 : 1, [27, 25, 0][i], 0); }); }
+  for (let i = 0; i < 4; i++) { const p = S(1430 + i * 170, 585); cl(Math.round(p[0]), Math.round(p[1]), (c) => { hangar(c, p[0], p[1], h + Math.PI / 2 + Math.PI, 118, 74, 27, i === 1 ? 0.9 : 0, i % 2 ? 0 : 1); const q = S(1430 + i * 170, 400); if (i !== 3) plane(c, q[0] - c.ox, q[1] - c.oz, h - Math.PI / 2, i === 0 ? 1.55 : 1, [27, 25, 0][i], 0); }); }
   for (let i = 0; i < 12; i++) { const p = S(-1000 + i * 190, i % 2 ? 415 : -405); cl(Math.round(p[0]), Math.round(p[1]), (c) => floodMast(c, p[0], p[1], 30, h + (i % 2 ? 0 : Math.PI))); }
   decals.push({ x: Math.round(C[0]), z: Math.round(C[1]), m: db.done() });
 }

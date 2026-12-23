@@ -6,7 +6,7 @@ import type { Bridge, Path } from '../world/roads';
 import { hash01 } from '../world/noise';
 import { strip } from './chunk';
 import { CLS, SLOT_LEN, Slots } from './slots';
-import { MAT, MeshBuf } from './mesh';
+import { MAT, MeshBuf, baseFor } from './mesh';
 import type { MeshData } from './mesh';
 import { hyp } from '../core/math';
 
@@ -18,11 +18,12 @@ export const TOWERS = { suspension: [0.27, 0.73], cable: [0.30, 0.70] } as const
 
 /** One streamed stretch of road, relative to its middle sample. */
 export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): RoadOut {
-  const p = S.roads.paths[id], i0 = sec * SEC, i1 = Math.min(p.n - 1, i0 + SEC), c = Math.min(p.n - 1, i0 + SEC / 2), cx = p.x[c], cz = p.z[c], b = new MeshBuf(1), lights = new LightList(), st = [1, 2, 4][lod], h = p.w / 2, dual = p.lanes >= 4, e = 0.4;
+  const p = S.roads.paths[id], i0 = sec * SEC, i1 = Math.min(p.n - 1, i0 + SEC), c = Math.min(p.n - 1, i0 + SEC / 2), cx = p.x[c], cz = p.z[c], b = new MeshBuf(1), lights = new LightList(), st = [1, 2, 4][lod], h = p.w / 2, dual = p.lanes >= 4, e = 0.4; b.base = baseFor(p.y[c]);
   const P = (i: number, o: number, dy: number) => [p.x[i] + p.rx[i] * o - cx, p.y[i] + dy, p.z[i] + p.rz[i] * o - cz], rib = (i: number, j: number, A: number[], B: number[]) => b.quad(P(i, A[0], A[1]), P(i, B[0], B[1]), P(j, B[0], B[1]), P(j, A[0], A[1]));
   const road = (i: number, j: number, a: number, w: number, ext: number, up: boolean) => { b.use(MAT.ROAD, p.kind === 'rural' ? 40 : 3, id * 7, ext | (up ? 0 : 64)); strip(b, P(i, a, 0), P(i, a + w, 0), P(j, a + w, 0), P(j, a, 0), w, p.s[i], p.s[j]); };
   for (let i = i0; i < i1; i += st) {
-    const j = Math.min(i1, i + st), up = p.mode[i] === 1; if (p.mode[i] === 2) { if (i > 0 && p.mode[i - 1] !== 2) portal(b, P, i, h, 1); if (p.mode[Math.min(p.n - 1, j)] !== 2) portal(b, P, j, h, -1); continue; } if (lod === 2 && !up) continue;
+    let j = Math.min(i1, i + st); const up = p.mode[i] === 1; if (p.deep[i] && p.deep[j]) continue; if (lod === 2 && !up) continue;
+    while (p.deep[i] && p.deep[i + 1]) i++; while (p.deep[j] && p.deep[j - 1]) j--;        // a coarse step may reach into a tunnel
     b.frame(0, 0, 0);
     // carriageways
     if (dual) { const n = p.lanes / 2, w = n * 3.5 + 2, in0 = 0.35, rest = h - e - in0 - w; road(i, j, -in0 - w, w, n, up); road(i, j, in0, w, n, up); if (rest > 0.1) { road(i, j, -h + e, rest, 32, up); road(i, j, in0 + w, rest, 32, up); } }
@@ -31,7 +32,7 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
     if (up) {
       const T = hung(p, i) ? 3.2 : p.w > 20 ? 1.9 : 1.6, k = hung(p, i) ? 0.72 : 0.55, R: [number[], number[]][] = [[[h, 0.95], [h, -0.5]], [[h, -0.5], [h * k, -T]], [[h * k, -T], [-h * k, -T]], [[-h * k, -T], [-h, -0.5]], [[-h, -0.5], [-h, 0.95]]];
       if (lod === 2) { rib(i, j, [h, 0.95], [h, -T]); rib(i, j, [h, -T], [-h, -T]); rib(i, j, [-h, -T], [-h, 0.95]); } else { for (const [A, B] of R) rib(i, j, A, B); rib(i, j, [h - e, 0.95], [h, 0.95]); rib(i, j, [-h, 0.95], [-h + e, 0.95]); rib(i, j, [h - e, 0], [h - e, 0.95]); rib(i, j, [-h + e, 0.95], [-h + e, 0]); }
-    } else if (p.kind !== 'rural' && lod === 0) { b.use(MAT.STEEL, 1, id); for (const s of [-1, 1]) { rib(i, j, [s * h, 0.45], [s * h, 0.78]); rib(i, j, [s * h, 0.78], [s * h, 0.45]); } }
+    } else if (p.kind !== 'rural') { rib(i, j, [h, 0], [h, -2.4]); rib(i, j, [-h, -2.4], [-h, 0]); if (lod === 0) { b.use(MAT.STEEL, 1, id); for (const s of [-1, 1]) { rib(i, j, [s * h, 0.45], [s * h, 0.78]); rib(i, j, [s * h, 0.78], [s * h, 0.45]); } } }
     if (dual && lod < 2) { b.use(MAT.CONCRETE, 1, id); rib(i, j, [-0.3, 0], [-0.12, 0.9]); rib(i, j, [-0.12, 0.9], [0.12, 0.9]); rib(i, j, [0.12, 0.9], [0.3, 0]); }
     for (let q = i; q < j; q++) {
       if (p.mode[q] === 1 && q % 2 === 0 && lod < 2 && !hung(p, q)) column(b, p, q, cx, cz, lod); if (p.kind === 'rural' || lod === 2) continue;
@@ -39,6 +40,7 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
       if (lod === 0 && p.kind === 'freeway' && q % 76 === 38) gantry(b, p, q, cx, cz, (q / 76) & 1 ? 1 : -1);
     }
   }
+  for (let i = Math.max(1, i0); i < i1; i++) if (p.mode[i] === 2) for (const d of [1, -1]) if (p.mode[i - d] !== 2) portal(b, lights, p, i, d, cx, cz, lod);
   const cars = new Slots(); if (lod < 2) laneSlots(cars, p, p.s[i0], i1 === p.n - 1 ? p.len : p.s[i1], cx, cz);
   return { m: b.empty ? null : b.done(), lights: lights.done(), wires: new Float32Array(0), solids: new Float32Array(0), cars: cars.done() };
 }
@@ -46,7 +48,7 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
 export function laneSlots(o: Slots, p: Path, s0: number, s1: number, cx: number, cz: number, far = false) {
   const at = (s: number, off: number) => { const f = Math.max(0, Math.min(p.n - 1.001, (s / p.len) * (p.n - 1))), i = Math.floor(f), t = f - i, m = (v: Float64Array) => v[i] + (v[i + 1] - v[i]) * t; return [m(p.x) + m(p.rx) * off - cx, m(p.y) + 0.02, m(p.z) + m(p.rz) * off - cz, m(p.rz), -m(p.rx), p.mode[i]]; };
   const lane = (off: number, dir: number, cls: number, dens: number, seed: number) => {
-    const L = SLOT_LEN[cls]; for (let k = Math.ceil(s0 / L - 1e-6); k * L < s1 && (k + 1) * L <= p.len; k++) { const a = at(k * L, off), b = at((k + 1) * L, off); if (a[5] === 2 || b[5] === 2) continue; const pull = a[5] === 0 ? 0.0024 : 0.0004; if (dir > 0) o.add(a, b, [a[3], a[4]], [b[3], b[4]], cls, dens, k, p.id * 16 + seed, -1, pull); else o.add(b, a, [-b[3], -b[4]], [-a[3], -a[4]], cls, dens, 4096 - k, p.id * 16 + seed + 8, -1, pull); }
+    const L = SLOT_LEN[cls]; for (let k = Math.ceil(s0 / L - 1e-6); k * L < s1 && (k + 1) * L <= p.len; k++) { const a = at(k * L, off), b = at((k + 1) * L, off); if (a[5] === 2 && b[5] === 2) continue; const pull = a[5] === 0 ? 0.0024 : 0.0004; if (dir > 0) o.add(a, b, [a[3], a[4]], [b[3], b[4]], cls, dens, k, p.id * 16 + seed, -1, pull); else o.add(b, a, [-b[3], -b[4]], [-a[3], -a[4]], cls, dens, 4096 - k, p.id * 16 + seed + 8, -1, pull); }
   };
   const mid = p.n >> 1, core = Math.exp(-((hyp(p.x[mid], p.z[mid]) / 14000) ** 2)), dens = (p.kind === 'freeway' ? 0.34 : p.kind === 'causeway' ? 0.32 : p.kind === 'ramp' ? 0.32 : 0.36) + 0.38 * core;
   if (p.kind === 'ramp') { lane(0, 1, CLS.RAMP, dens, 0); return; }
@@ -62,17 +64,32 @@ function column(b: MeshBuf, p: Path, i: number, cx: number, cz: number, lod: num
   if (wet && lod < 2) { b.use(MAT.CONCRETE, 2, i); b.box(0, 0, p.w * 0.62, 5, p.g[i] - 4 - p.y[i], p.g[i] + 1.1 - p.y[i]); }
 }
 function lamp(b: MeshBuf, L: LightList, p: Path, i: number, cx: number, cz: number, dual: boolean, lod: number) {
-  const H = 11, x = dual ? 0 : p.w / 2 - 0.2; place(b, p, i, cx, cz); for (const s of dual ? [-1, 1] : [-1]) { const X = x + s * 2.6, q = [p.x[i] + p.rx[i] * X - cx, p.y[i] + H, p.z[i] + p.rz[i] * X - cz]; L.add(q[0], q[1], q[2], LC.sodium, 1500); if (lod === 0) { b.use(MAT.STEEL, 29, 1); b.beam([x, H - 0.4, 0], [X, H + 0.1, 0], 0.12); b.use(MAT.LAMP, 10, 1, 60); b.box(X, 0, 0.8, 0.3, H - 0.02, H + 0.08, false, true); } }
+  const H = 11, x = dual ? 0 : p.w / 2 - 0.2; place(b, p, i, cx, cz); for (const s of dual ? [-1, 1] : [-1]) { const X = x + s * 2.6, q = [p.x[i] + p.rx[i] * X - cx, p.y[i] + H, p.z[i] + p.rz[i] * X - cz]; L.add(q[0], q[1], q[2], LC.sodium, 1500); if (lod === 0) { b.use(MAT.STEEL, 29, 1); b.beam([x, H - 0.4, 0], [X, H + 0.1, 0], 0.12); b.flat(X - 0.4, -0.15, X + 0.4, 0.15, H + 0.08); b.use(MAT.LAMP, 10, 1, 60); b.box(X, 0, 0.8, 0.3, H - 0.02, H + 0.08, false, true); } }
   if (lod === 0) { b.use(MAT.STEEL, 29, 1); b.beam([x, 0.5, 0], [x, H - 0.3, 0], 0.2); }
 }
 function gantry(b: MeshBuf, p: Path, i: number, cx: number, cz: number, s: number) {
   place(b, p, i, cx, cz); const h = p.w / 2 - 0.2, H = 7.2; b.use(MAT.STEEL, 29, 3); b.beam([0, 0, 0], [0, H, 0], 0.35); b.beam([s * h, 0, 0], [s * h, H, 0], 0.35); for (const y of [H - 1.2, H]) b.beam([0, y, 0], [s * h, y, 0], 0.22);
   for (const f of [0.28, 0.72]) { const x = s * h * f, w = 2.7, z = s * 0.25; b.use(MAT.GLOSS, 26, i); if (s > 0) b.quad([x - w, H - 1.9, z], [x + w, H - 1.9, z], [x + w, H + 0.9, z], [x - w, H + 0.9, z]); else b.quad([x + w, H - 1.9, z], [x - w, H - 1.9, z], [x - w, H + 0.9, z], [x + w, H + 0.9, z]); b.use(MAT.GLOSS, 0, i); const zz = z + s * 0.03; for (const [y0, y1, k] of [[H + 0.1, H + 0.5, 0.7], [H - 0.8, H - 0.4, 0.5], [H - 1.5, H - 1.2, 0.3]]) { const a = [x - w * k, y0, zz], c = [x + w * k, y0, zz], d = [x + w * k, y1, zz], e = [x - w * k, y1, zz]; if (s > 0) b.quad(a, c, d, e); else b.quad(c, a, e, d); } }
 }
-/** Tunnel mouth; `d` is +1 where traffic along the path enters. */
-function portal(b: MeshBuf, P: (i: number, o: number, dy: number) => number[], i: number, h: number, d: number) {
-  const a = P(i, 0, 0), q = P(i, 1, 0); b.frame(a[0], a[1], a[2], Math.atan2(q[2] - a[2], q[0] - a[0])); const z = (v: number) => -d * v, W = h + 1.2; b.use(MAT.CONCRETE, 2, i);
-  for (const s of [-1, 1]) b.box(s * (W + 1.6), z(9), 3.2, 20, -2, 7.4); b.box(0, z(9), 2 * W + 6.4, 20, 6.2, 9.4); b.use(MAT.CONCRETE, 7, i); if (d > 0) b.quad([-W, -0.5, z(6)], [W, -0.5, z(6)], [W, 6.3, z(6)], [-W, 6.3, z(6)]); else b.quad([W, -0.5, z(6)], [-W, -0.5, z(6)], [-W, 6.3, z(6)], [W, 6.3, z(6)]);
+/**
+ * Tunnel mouth at a sample; `d` is +1 where the tunnel lies ahead along the path. Local z points out of it. The headwall
+ * holds back a level fill that runs into the hillside, so that nothing shows of the hole behind.
+ */
+function portal(b: MeshBuf, L: LightList, p: Path, i: number, d: number, cx: number, cz: number, lod: number) {
+  const X = p.x[i] - cx, Y = p.y[i], Z = p.z[i] - cz, a = Math.atan2(p.rz[i] * d, p.rx[i] * d), h = p.w / 2, W = h + 1.2, H = 6.2, T = 9.6, E = h + 11, D = 10, g = (p.y[i + d] - Y) / STEP, stone = p.id & 1 ? 44 : 1; b.frame(X, Y, Z, a);
+  // walls, ceiling, carriageway and lamps, getting darker inwards
+  const far = 0.02, near = 0.55, face = (A: number[], B: number[], C: number[], G: number[], n: number[], w: number, v: number, ao: number[]) => { const q = [[0, 0], [w, 0], [w, v], [0, v]], k = [A, B, C, G].map((c, m) => b.v(c[0], c[1], c[2], n[0], n[1], n[2], q[m][0], q[m][1], ao[m])); b.tri(k[0], k[1], k[2]); b.tri(k[0], k[2], k[3]); };
+  b.use(MAT.CONCRETE, 1, i); face([-W, -1, -0.6], [-W, -1, -D], [-W, H, -D], [-W, H, -0.6], [1, 0, 0], D, H + 1, [near, far, far, near]); face([W, -1, -D], [W, -1, -0.6], [W, H, -0.6], [W, H, -D], [-1, 0, 0], D, H + 1, [far, near, near, far]);
+  b.use(MAT.CONCRETE, 2, i); face([-W, H, -D], [W, H, -D], [W, H, -0.6], [-W, H, -0.6], [0, -1, 0], 2 * W, D, [far, far, near, near]);
+  b.use(MAT.ROAD, p.kind === 'rural' ? 40 : 3, p.id * 7, 32); face([-W, 0, 0], [W, 0, 0], [W, g * D, -D], [-W, g * D, -D], [0, 1, 0], 2 * W, D, [near, near, far, far]);
+  b.use(MAT.CONCRETE, 30, i); face([-W, -1, -D], [W, -1, -D], [W, H, -D], [-W, H, -D], [0, 0, 1], 2 * W, H, [0, 0, 0, 0]);
+  if (lod < 2) { b.use(MAT.LAMP, 10, 1, 90); for (const z of [-2.5, -5.5, -8.5]) for (const s of [-1, 1]) b.quad([s * h * 0.62 - 0.7, H - 0.06, z - 0.16], [s * h * 0.62 + 0.7, H - 0.06, z - 0.16], [s * h * 0.62 + 0.7, H - 0.06, z + 0.16], [s * h * 0.62 - 0.7, H - 0.06, z + 0.16]); }
+  // headwall with coping and buttresses beside the opening
+  b.use(MAT.CONCRETE, stone, i); for (const s of [-1, 1]) { b.box((s * (W + E)) / 2, 0, E - W, 1.2, -3, T); if (lod < 2) b.box(s * (W + 0.9), 0.95, 1.3, 0.9, -3, T - 1.4); } b.box(0, 0, 2 * W, 1.2, H, T, false, true);
+  b.use(MAT.CONCRETE, 1, i); b.box(0, 0, 2 * E + 0.6, 1.9, T, T + 0.6, true, true); if (lod < 2) b.box(0, 0.75, 2 * W + 0.8, 0.5, H - 0.02, H + 0.7, true, true);
+  // fill behind it
+  b.use(MAT.SAND, 17, i); b.flat(-E, -32, E, -0.5, T - 0.5); b.use(MAT.CONCRETE, 2, i); b.quad([E, -3, -0.6], [E, -3, -32], [E, T - 0.5, -32], [E, T - 0.5, -0.6]); b.quad([-E, -3, -32], [-E, -3, -0.6], [-E, T - 0.5, -0.6], [-E, T - 0.5, -32]);
+  for (const s of [-1, 1]) L.add(X + p.rx[i] * s * h * 0.62 - p.rz[i] * d * 1.1, Y + H + 0.5, Z + p.rz[i] * s * h * 0.62 + p.rx[i] * d * 1.1, LC.sodium, 700);
 }
 
 // ---------------------------------------------------------------- long-span bridges

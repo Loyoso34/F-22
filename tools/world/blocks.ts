@@ -22,7 +22,10 @@ function land(g: Grid, i: number, j: number) { let n = 0, c = false; for (let a 
 const DK: Record<string, number> = { core: K.CORE, finance: K.FINANCE, midtown: K.MIDTOWN, mixed: K.MIXED, industrial: K.INDUSTRIAL, park: K.PARK, golf: K.GOLF, campus: K.CAMPUS, village: K.VILLAGE, resort: K.RESORT, port: K.PORT, villa: K.NONE, estate: K.NONE, marsh: K.NONE };
 const TK: Record<string, [number, number]> = { 'beach-town': [K.SUBURB, K.MIXED], 'desert-town': [K.DESERT, K.STRIP], 'mountain-town': [K.SUBURB, K.STRIP], 'farm-town': [K.FARM, K.STRIP], resort: [K.RESORT, K.MIXED] };
 
+/** The stadium stands on six joined blocks (closed streets, like a park) in the middle of its car parks. */
+function site(g: Grid, i: number, j: number): number { if (g.id !== 0 || i < -23 || i > -20 || j < -45 || j > -41) return -1; return (i === -22 || i === -21) && j >= -44 && j <= -42 ? K.PARK : K.LOT; }
 function classify(g: Grid, i: number, j: number): number {
+  const s = site(g, i, j); if (s >= 0) return s;
   toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, o); const [x, z] = o; if (gridAt(x, z) !== g) return K.NONE; const h1 = hash01(i, j, 900 + g.id), h2 = hash01(i, j, 950 + g.id);
   if (fields.some((p) => p.near(x, z, 200) && p.sd(x, z) > -130)) return K.NONE;
   if (g.id >= 2) { const t = TOWNS[g.id - 2], r = Math.hypot(x - g.ox, z - g.oz) / (t.r * 1000), [a, b] = TK[t.kind]; if (r + fbm2(x / 420, z / 420, 2, 131) * 0.35 > 0.92) return K.NONE; if (r < 0.26 || (isArt(j, g.av) && Math.abs(i) < 5 && h1 < 0.5)) return h2 < 0.12 ? K.PARK : b; return h2 < 0.05 ? K.PARK : a; }
@@ -30,7 +33,12 @@ function classify(g: Grid, i: number, j: number): number {
   if (g.id === 1) { // barrier island: hotels on the ocean, older low buildings behind, apartment towers and houses on the bay
     if (k === K.GOLF) return k; toWorld(g, (i - 1.2) * g.cu, (j + 0.5) * g.cv, o); const w = S.at(o[0], o[1]) < 0.9, south = z > -700; if (i === 0) return h1 < 0.07 ? K.PARK : K.BEACH; if (i > 0) return K.NONE; if (h2 < 0.035) return K.PARK; if (w) return K.BAYSIDE; if (i === -1) return south ? K.DECO : h1 < 0.4 ? K.DECO : K.BAYSIDE; if (i === -2 || i === -3) return south ? K.DECO : K.MIXED; return south ? (h1 < 0.7 ? K.MIXED : K.DECO) : h1 < 0.32 ? K.MIXED : K.SUBURB;
   }
-  if (k >= 0) { if ((k === K.CORE || k === K.FINANCE || k === K.MIDTOWN) && h2 < 0.05) return K.PARK; return k; }
+  if (k >= 0) {
+    if ((k === K.CORE || k === K.FINANCE || k === K.MIDTOWN) && h2 < 0.05) return K.PARK;
+    // industrial estates also have offices, car parks, shops along the main roads and a few green blocks
+    if (k === K.INDUSTRIAL) { if (h2 < 0.04) return K.PARK; if (h2 < 0.09) return K.LOT; if (h2 < 0.16) return K.CAMPUS; if (h1 < 0.3 && (isArt(i, g.au) || isArt(i + 1, g.au) || isArt(j, g.av) || isArt(j + 1, g.av))) return h2 < 0.6 ? K.STRIP : K.MIXED; }
+    return k;
+  }
   if (x > 1900 && z > -9000 && z < 14000) return K.NONE;       // islets and causeway embankments in the bay
   // --- the open city: density falls off towards its edges with a ragged outline
   const nx = fbm2(x / 5200, z / 5200, 3, 141) * 2600, edge = Math.min(x + 23200, z + 25600, 22300 - z) + nx; if (edge < 0 || z < -23500 + nx) return K.NONE; const thin = Math.min(1, edge / 3200); if (h1 > thin * 1.6 + 0.12 && fbm2(x / 900, z / 900, 2, 142) > -0.1) return K.NONE;

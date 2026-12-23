@@ -24,10 +24,16 @@ export function panel(b: MeshBuf, r: number[], t: number[]) {
   const S = (q: number[], z: number, y: number) => [q[0], q[1] + y * q[4], q[2] + z * q[3]], prof = [[0, 0], [0.12, 0.42], [0.4, 0.5], [1, 0.03]], low = [[0, 0], [0.12, -0.36], [0.4, -0.42], [1, -0.03]], f = t[0] < r[0] || (t[0] === r[0] && t[1] < r[1]);
   for (const [pr, up] of [[prof, true], [low, false]] as const) for (let i = 1; i < pr.length; i++) { const a = S(r, pr[i - 1][0], pr[i - 1][1]), c = S(r, pr[i][0], pr[i][1]), d = S(t, pr[i][0], pr[i][1]), e = S(t, pr[i - 1][0], pr[i - 1][1]); if (up !== f) b.quad(c, d, e, a); else b.quad(a, e, d, c); }
 }
-/** Narrow- or wide-body jet standing on its gear, nose towards local -z. */
+/** Narrow- or wide-body jet standing on its gear, nose towards local -z. Level 2 is a shape of some 80 triangles for distances beyond 2 km. */
 export function airliner(b: MeshBuf, x: number, y: number, z: number, hdg: number, k: number, livery: number, lod = 0, /** overall grey, without cabin windows */ tanker = false) {
   b.frame(x, y, z, hdg); const L = 37.6 * k, r = 1.98 * (k > 1.2 ? 1.12 * k * 0.93 : 1), H = 3.6 * k, seg = lod ? 8 : 16, z0 = -L * 0.45;
-  const rows = [[0, 0.05, 0.05, H - 0.45], [0.5, 0.62, 0.55, H - 0.4], [1.6, 1.22, 1.15, H - 0.25], [3.2, 1.72, 1.68, H - 0.08], [5.2, r, r, H], [L * 0.62, r, r, H], [L * 0.76, r * 0.86, r * 0.84, H + 0.28], [L * 0.9, r * 0.46, r * 0.5, H + 0.95], [L, 0.22, 0.3, H + 1.35]]; b.use(MAT.GLOSS, tanker ? 29 : 0, 11); fuselage(b, rows, z0, seg);
+  const rows = [[0, 0.05, 0.05, H - 0.45], [0.5, 0.62, 0.55, H - 0.4], [1.6, 1.22, 1.15, H - 0.25], [3.2, 1.72, 1.68, H - 0.08], [5.2, r, r, H], [L * 0.62, r, r, H], [L * 0.76, r * 0.86, r * 0.84, H + 0.28], [L * 0.9, r * 0.46, r * 0.5, H + 0.95], [L, 0.22, 0.3, H + 1.35]]; b.use(MAT.GLOSS, tanker ? 29 : 0, 11);
+  if (lod > 1) {
+    const wx = 17.0 * k, wz = z0 + L * 0.34, both = (p: number[][]) => { b.quad(p[0], p[1], p[2], p[3]); b.quad(p[3], p[2], p[1], p[0]); }, wing = (s: number, r: number[], t: number[]) => both([[s * r[0], r[1], r[2]], [s * r[0], r[1], r[2] + r[3]], [s * t[0], t[1], t[2] + t[3]], [s * t[0], t[1], t[2]]]);
+    fuselage(b, [rows[0], rows[4], rows[5], rows[8]], z0, 6); b.use(MAT.GLOSS, tanker ? 29 : 31, 9); for (const s of [-1, 1]) { wing(s, [r * 0.6, H - r * 0.5, wz, 7.4 * k], [wx, H + 1.0, wz + 9.0 * k, 1.55 * k]); wing(s, [0.2, H + 1.1, z0 + L * 0.87, 4.0 * k], [6.2 * k, H + 1.6, z0 + L * 0.955, 1.5 * k]); }
+    b.use(MAT.GLOSS, livery, 9); both([[0, H + 1.3, z0 + L * 0.83], [0, H + 1.6, z0 + L * 0.985], [0, H + 7.9 * Math.sqrt(k), z0 + L * 1.015], [0, H + 7.9 * Math.sqrt(k), z0 + L * 0.955]]); for (const s of [-1, 1]) b.box(s * wx * 0.345, wz + 2.6 * k, 1.9 * k, 4.4 * k, H - r * 0.62 - 2.1 * k, H - r * 0.62 - 0.2 * k, true, true); return;
+  }
+  fuselage(b, rows, z0, seg);
   // cockpit glazing: three panes a side that follow the curve of the nose between two heights
   if (lod < 2) {
     const on = (t: number, y: number, o: number): number[] => { let lo = 0, hi = 5.2, q = rows[0]; for (let i = 0; i < 18; i++) { const m = (lo + hi) / 2; let j = 1; while (rows[j][0] < m) j++; const f = (m - rows[j - 1][0]) / (rows[j][0] - rows[j - 1][0]); q = rows[j].map((v, c) => rows[j - 1][c] + (v - rows[j - 1][c]) * f); if (q[3] + q[2] * Math.cos(t) < y) lo = m; else hi = m; } return [(q[1] + o) * Math.sin(t), q[3] + (q[2] + o) * Math.cos(t), z0 + q[0] - o * 0.6]; };
@@ -70,11 +76,21 @@ export function powerCart(b: MeshBuf, x: number, y: number, z: number, hdg: numb
   if (reach > 0) { b.use(MAT.CONCRETE, 30, seed); let p = [0.3, 0.62, -1.3]; for (let i = 1; i <= 14; i++) { const t = i / 14, q = [0.3 + Math.sin(t * 5.2) * 0.42 * (1 - t) - t * 0.3, t < 0.16 ? 0.62 * (1 - t / 0.16) + 0.05 : t > 0.86 ? 0.05 + ((t - 0.86) / 0.14) * 1.15 : 0.05, -1.3 - reach * t]; b.beam(p, q, 0.055); p = q; } }
 }
 /** Road and ramp vehicles, front towards local -z. `fine` adds rounder wheels with hubs for those one can walk up to. */
+/** Names in the sign atlas (tools/city/signs.py). */
+export const NAME = { SHOPS: 39, MARKET: 39, HOTELS: 40, HOTEL_N: 15, OFFICES: 55, OFFICE_N: 5, ARENA: 60, STADIUM: 61, AIRPORT: 62, PORT: 63 } as const;
+/**
+ * A name on a board: centre x, z of its face, outward normal, height of the lower edge, width and height, name, colour.
+ * Style 0 white and 1 coloured letters on a dark board, 2 white and 3 dark letters on a lit box in the colour given.
+ */
+export function board(b: MeshBuf, x: number, z: number, nx: number, nz: number, y: number, w: number, h: number, name: number, col: number, style: number, back = true) {
+  const rx = (nz * w) / 2, rz = (-nx * w) / 2; b.use(MAT.SIGN, col, Math.min(255, Math.max(1, Math.round(h * 10))), name + 64 * style); b.quad([x - rx, y, z - rz], [x + rx, y, z + rz], [x + rx, y + h, z + rz], [x - rx, y + h, z - rz], 128 - w / 2, 0);
+  if (back) { b.use(MAT.STEEL, 7, 1); const t = 0.35, X = x - nx * t, Z = z - nz * t, P = (s: number, q: number, u: number) => [q ? X + rx * s : x + rx * s, u ? y + h : y, q ? Z + rz * s : z + rz * s]; b.quad(P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1)); b.quad(P(-1, 1, 0), P(-1, 0, 0), P(-1, 0, 1), P(-1, 1, 1)); b.quad(P(-1, 0, 1), P(1, 0, 1), P(1, 1, 1), P(-1, 1, 1)); b.quad(P(1, 1, 0), P(-1, 1, 0), P(-1, 1, 1), P(1, 1, 1)); }
+}
 export function vehicle(b: MeshBuf, k: Vehicle, x: number, y: number, z: number, hdg: number, col: number, seed = 0, fine = false) {
   b.frame(x, y, z, hdg); const body = () => b.use(MAT.GLOSS, col, seed), gl = () => b.use(MAT.GLASS, 30, seed), blk = () => b.use(MAT.STEEL, 30, seed), W = (zs: number[], hw: number, r: number, w = 0.24, side = 0) => {
     if (fine && side) hw = side + 0.05 - w / 2;
     for (const q of zs) for (const s of [-1, 1]) {
-      b.use(MAT.CONCRETE, 30, seed); wheel(b, s * hw, r, q, r, w, fine ? 16 : 8); if (!fine) continue;
+      b.use(MAT.CONCRETE, 30, seed); wheel(b, s * (fine ? hw : hw + 0.03), r, q, r, w, fine ? 16 : 8); if (!fine) { b.use(MAT.STEEL, 31, seed); disc(b, s * (hw + 0.04 + w / 2), r, q, r * 0.6, s, 6); continue; }
       b.use(MAT.STEEL, 31, seed); disc(b, s * (hw + w / 2 + 0.018), r, q, r * 0.58, s, 12); b.use(MAT.STEEL, 7, seed); disc(b, s * (hw + w / 2 + 0.036), r, q, r * 0.17, s, 8);
       if (side) { b.use(MAT.CONCRETE, 30, seed); b.ao = 0.3; const x = s * (side + 0.02), R = r * 1.22, y0 = r * 0.98, P = (i: number) => { const a = (i / 12) * Math.PI; return [x, y0 + Math.sin(a) * R, q + Math.cos(a) * R]; }; for (let i = 0; i < 12; i += 2) if (s > 0) b.quad([x, y0, q], P(i + 2), P(i + 1), P(i)); else b.quad([x, y0, q], P(i), P(i + 1), P(i + 2)); b.ao = 1; }        // dark wheel arch
     }

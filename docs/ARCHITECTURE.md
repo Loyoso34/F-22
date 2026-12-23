@@ -48,6 +48,10 @@ The snapshot (`src/sim/snapshot.ts`) is a flat list of numbers. Everything outsi
 - Terrain and sea are a quadtree of patches (512 m to 524 km) with geomorphing. Tiles hold heights, normals and material data and are generated on demand; nothing is downloaded while flying.
 - **Joints between levels.** Which level a patch gets and how far its vertices have moved towards the next one follow from the same distance measure, so both sides of a joint always agree. `tests/patches.test.ts` looks for gaps along every joint in the steepest parts of the world; skirts cover what is left between smooth and rugged neighbours.
 - Buildings, trees and roads are generated per cell in workers at several levels of detail. Traffic and boats follow the same road and sea-lane geometry.
+- **Rules shared by processor and shader.** Streets, lots, houses and parked cars are not stored but follow from a block map (`public/assets/world/blocks.rdt`) and a few rules. The ground shader paints them (`src/city/ground.ts`), the generators build them (`src/city/chunk.ts`, `parking.ts`), so a painted car turns into a modelled one where it stands. Both sides use the same integer hash, because floating-point hashes differ between processors. Change such a rule in both places; `tests/parking.test.ts` compares them.
+- **Keeping things apart.** A lot whose building would reach over a main road is given up (`Out.onRoad` in `src/city/chunk.ts`), trees know the footprints of the buildings on their block, and woods leave the roadsides free. `tests/placement.test.ts` checks all of it.
+- **Airfields** are built in three versions, near, middle and far; the middle and far ones drop every part too small to see from there (`coarse` in `src/city/mesh.ts`). The terrain below pavement is drawn 0.25 m lower so that the two never compete for a pixel; physics keeps the exact height.
+- **Signs** take their lettering from one distance-field map with 64 names (`tools/city/signs.py`).
 - **Culling**: view frustum, earth curvature and terrain occlusion. For the last one a worker sweeps 160 sight lines around the camera; what lies behind the skyline is not drawn (`src/world/horizon.ts`).
 - **Floating origin**: the scene origin snaps to 1024 m near the camera; shaders get positions modulo 4096 m, so detail stays sharp anywhere on the map.
 - There are no colour textures. Surfaces are computed from small data maps and noise, which is why nothing repeats visibly and why KTX2/Basis has nothing to compress.
@@ -70,6 +74,6 @@ The simulation pauses and the sound stops when the page is hidden or the phone i
 |---|---|
 | `public/assets/aircraft` | `tools/aircraft/build.sh` (Python geometry, packed as meshopt GLB) |
 | `public/assets/world` | `tools/world/*.py` and `*.ts` |
-| `public/assets/ui` | `tools/ui`: HUD font, icon and title picture. The last two are path-traced in Blender from the simulator's own model and scene |
+| `public/assets/ui` | `tools/ui`: HUD font, icon and title picture. The last two are path-traced in Blender from the simulator's own model and scene. `tools/city/signs.py`: lettering of the signs |
 
 `.rdt` is a small container for raw data maps with gradient prediction and deflate, read by `src/core/rdt.ts`.

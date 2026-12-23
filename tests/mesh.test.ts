@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { MAT, MeshBuf, POS_K } from '../src/city/mesh';
+import type { MeshData } from '../src/city/mesh';
 import { airliner, disc, fuselage, loft, powerCart, vehicle, wheel } from '../src/city/parts';
 import type { Vehicle } from '../src/city/parts';
 import { midrise, shops, tower, warehouse } from '../src/city/buildings';
@@ -45,5 +46,15 @@ describe('nobody can look into a model from outside', () => {
   for (const l of LANDMARKS) it(l.kind, () => seen((b) => landmark(stub(b), l.kind, 77 + l.x)));
   it('ships and boats', () => { for (const f of [cruiseShip, carCarrier, bulker, containerShip, (b: MeshBuf, s: number, lod: number) => sailboat(b, 13, s, lod), (b: MeshBuf, s: number, lod: number) => boat(b, 0, 0, 0, 22, s, lod)]) seen((b) => f(b, 5, 0)); });
   it('towers, blocks of flats, shops and sheds', () => { for (let s = 0; s < 8; s++) { seen((b) => { tower(stub(b), s * 977 + 13, 44, 40, 110, s % 2 === 0); }); seen((b) => { midrise(stub(b), s * 577 + 3, 34, 20, 3 + s, { deco: s % 3 === 1 }); }); seen((b) => shops(stub(b), s, 40, 24, s % 2 === 0)); seen((b) => warehouse(stub(b), s, 60, 44)); seen((b) => { villa(b, 40, 48, s * 331 + 7, 0, { water: s % 3 === 0, big: s % 2 === 0 }); }); } });
-  it('airport halls, hangars and control towers', () => { for (const a of AIRFIELDS) for (const p of buildField(a, field).parts.filter((q) => q.m.tris > 100).slice(0, 14)) expect(holes(p.m, 1, 250).share).toBeLessThan(5); });
+  it('airport halls, hangars and control towers', () => { for (const a of AIRFIELDS) for (const p of buildField(a, field).parts.filter((q) => !q.r0 && q.m.tris > 100).slice(0, 18)) expect(holes(p.m, 1, 250).share).toBeLessThan(5); });
+  it('distant versions of airfields keep the large surfaces and lose the small parts', () => {
+    const area = (m: MeshData) => { let s = 0; const p = (i: number, k: number) => m.pos[m.idx[i] * 4 + k] / 64; for (let i = 0; i < m.idx.length; i += 3) { const e = [0, 1, 2].map((k) => p(i + 1, k) - p(i, k)), f = [0, 1, 2].map((k) => p(i + 2, k) - p(i, k)); s += Math.hypot(e[1] * f[2] - e[2] * f[1], e[2] * f[0] - e[0] * f[2], e[0] * f[1] - e[1] * f[0]) / 2; } return s; };
+    for (const a of AIRFIELDS) {
+      const parts = buildField(a, field).parts, near = parts.filter((q) => !q.r0 && q.r === 2200), sum = (l: typeof parts) => l.reduce((s, p) => s + p.m.tris, 0);
+      for (const [from, tris, share] of [[2200, 0.2, 0.65], [5500, 0.08, 0.65]] as const) {
+        const far = parts.filter((q) => q.r0 === from); expect(sum(far)).toBeLessThan(sum(near) * tris + 1200);
+        for (const n of near) { const all = area(n.m), m = far.find((q) => q.x === n.x && q.z === n.z); if (all > 300) expect(m ? area(m.m) / all : 0, `${a.id} ${n.x} ${n.z}`).toBeGreaterThan(share); if (m && m.m.tris > 60) expect(holes(m.m, 1, 250).share).toBeLessThan(6.5); }
+      }
+    }
+  });
 });

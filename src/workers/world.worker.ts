@@ -37,7 +37,7 @@ function run(j: Job) {
     else if (j.kind === 'skyline') { const t = skyline(S, j.x as number, j.y as number, j.z as number); post({ id: j.id, t, ms: performance.now() - t0 }, [t.buffer]); }
     else if (j.kind === 'detail') { const d = makeDetail(); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.a.buffer, d.b.buffer, d.c.buffer]); }
     else if (j.kind === 'chart') { const img = makeChart(S, j.level); post({ id: j.id, img }, [img.buffer]); }
-    else if (j.kind === 'chunk') { const d = buildChunk(S, blocks, j.level as number, j.cx as number, j.cz as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.solids.buffer, d.lights.buffer, ...(d.m ? transfer(d.m) : [])]); }
+    else if (j.kind === 'chunk') { const d = buildChunk(S, blocks, j.level as number, j.cx as number, j.cz as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.solids.buffer, d.lights.buffer, d.cars.buffer, d.parked.buffer, ...(d.m ? transfer(d.m) : [])]); }
     else if (j.kind === 'trees') { const d = plantCell(S, blocks, j.cx as number, j.cz as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.pos.buffer, d.aux.buffer]); }
     else if (j.kind === 'road' || j.kind === 'bridge') { const d = (j.kind === 'road' ? buildRoad : buildBridge)(S, j.path as number, j.n as number, j.lod as number); post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.lights.buffer, d.wires.buffer, d.solids.buffer, ...(d.m ? transfer(d.m) : [])]); }
     else if (j.kind === 'cloud') { const d = j.part === 'base' ? baseSlices(j.z0 as number, j.z1 as number) : j.part === 'detail' ? equalise(detailVolume()) : cloudMap(); post({ id: j.id, d, ms: performance.now() - t0 }, [d.buffer]); }

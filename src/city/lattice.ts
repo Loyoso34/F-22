@@ -6,7 +6,7 @@ import { TOWNS } from '../world/design';
 import type { Rdt } from '../core/rdt';
 import { smooth } from '../core/math';
 
-export const K = { NONE: 0, SUBURB: 1, VERGE: 2, PARK: 3, GOLF: 4, CAMPUS: 5, VILLAGE: 6, RESORT: 7, MIXED: 8, MIDTOWN: 9, CORE: 10, FINANCE: 11, BEACH: 12, DECO: 13, STRIP: 14, INDUSTRIAL: 15, DESERT: 16, FARM: 17, BAYSIDE: 18, PORT: 19 } as const;
+export const K = { NONE: 0, SUBURB: 1, VERGE: 2, PARK: 3, GOLF: 4, CAMPUS: 5, VILLAGE: 6, RESORT: 7, MIXED: 8, MIDTOWN: 9, CORE: 10, FINANCE: 11, BEACH: 12, DECO: 13, STRIP: 14, INDUSTRIAL: 15, DESERT: 16, FARM: 17, BAYSIDE: 18, PORT: 19, LOT: 20 } as const;
 export const FLAG = { N: 1, S: 2, W: 4, E: 8, WATER: 16 } as const;
 
 export interface Grid {
@@ -29,6 +29,8 @@ export const GRIDS: readonly Grid[] = grids;
 export const isArt = (n: number, period: number) => ((n % period) + period) % period === 0;
 export const ROW_ART = 16, ROW_LOC = 8.5, CAR_ART = 9.5, CAR_LOC = 4.6;
 export const rowW = (n: number, p: number) => (isArt(n, p) ? ROW_ART : ROW_LOC);
+/** Is a point of cell (i, j), at (fu, fv) metres from its corner, in one of the streets around it (or nearer than `m`)? */
+export const inStreet = (g: Grid, i: number, j: number, fu: number, fv: number, flags: number, m = 0) => !!((flags & FLAG.W && fu < rowW(i, g.au) + m) || (flags & FLAG.E && g.cu - fu < rowW(i + 1, g.au) + m) || (flags & FLAG.N && fv < rowW(j, g.av) + m) || (flags & FLAG.S && g.cv - fv < rowW(j + 1, g.av) + m));
 
 const A1 = (z: number) => smooth(3000, 9000, Math.abs(z)) * (180 * Math.sin(z / 5200 + 0.6) + 70 * Math.sin(z / 2300 + 2.1));
 const B1 = (u: number) => smooth(4500, 11000, Math.abs(u + 1500)) * (160 * Math.sin(u / 6100 + 1.1) + 60 * Math.sin(u / 2700));

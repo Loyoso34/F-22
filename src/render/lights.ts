@@ -51,6 +51,6 @@ export class LightSprites {
   make(data: Float32Array, radius: number, live = false): THREE.Mesh {
     const g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', this.quad.getAttribute('position')); g.setIndex(this.quad.getIndex()); const b = new THREE.InstancedInterleavedBuffer(data, LIGHT_STRIDE, 1);
     g.setAttribute('l0', new THREE.InterleavedBufferAttribute(b, 4, 0)); g.setAttribute('l1', new THREE.InterleavedBufferAttribute(b, 4, 4)); g.setAttribute('l2', new THREE.InterleavedBufferAttribute(b, 4, 8));
-    g.instanceCount = data.length / LIGHT_STRIDE; g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius); const m = new THREE.Mesh(g, live ? this.live : this.material); m.layers.set(LAYER.MAIN); m.layers.enable(LAYER.MIRROR); m.renderOrder = 55; m.name = 'lights'; return m;
+    g.instanceCount = data.length / LIGHT_STRIDE; let lo = 1e9, hi = -1e9; for (let i = 1; i < data.length; i += LIGHT_STRIDE) { lo = Math.min(lo, data[i]); hi = Math.max(hi, data[i]); } g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, live ? 0 : (lo + hi) / 2, 0), radius); const m = new THREE.Mesh(g, live ? this.live : this.material); m.layers.set(LAYER.MAIN); m.layers.enable(LAYER.MIRROR); m.renderOrder = 55; m.name = 'lights'; return m;
   }
 }

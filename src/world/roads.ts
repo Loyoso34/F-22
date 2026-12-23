@@ -16,8 +16,14 @@ export interface Path {
   g: Float64Array; wet: Uint8Array;
   /** 0 on the ground, 1 on columns, 2 inside a tunnel */
   mode: Uint8Array; bridges: Bridge[];
+  /** how many samples into a tunnel, 0 outside */
+  deep: Uint8Array;
+  /** width of the slopes of a cutting relative to the usual one; they close in towards the mouth of a tunnel */
+  slope: Float32Array;
 }
 export const STEP = 20;
+/** How far a cutting reaches into the mouth of a tunnel, in metres. The portal covers what lies open. */
+const MOUTH = 10;
 /** Samples per streamed section. */
 export const SEC = 32;
 type Ground = (x: number, z: number) => { h: number; water: boolean; town: boolean };
@@ -47,7 +53,7 @@ export class RoadNet {
   }
   private add(name: string, kind: PathKind, w: number, lanes: number, line: [number, number][], ys?: (f: number) => number): Path {
     let L = 0; const acc = [0]; for (let i = 1; i < line.length; i++) { L += hyp(line[i][0] - line[i - 1][0], line[i][1] - line[i - 1][1]); acc.push(L); }
-    const n = Math.max(3, Math.round(L / STEP) + 1), F = () => new Float64Array(n), p: Path = { id: this.paths.length, name, kind, w, lanes, n, len: L, x: F(), y: F(), z: F(), s: F(), rx: F(), rz: F(), g: F(), wet: new Uint8Array(n), mode: new Uint8Array(n), bridges: [] };
+    const n = Math.max(3, Math.round(L / STEP) + 1), F = () => new Float64Array(n), p: Path = { id: this.paths.length, name, kind, w, lanes, n, len: L, x: F(), y: F(), z: F(), s: F(), rx: F(), rz: F(), g: F(), wet: new Uint8Array(n), mode: new Uint8Array(n), bridges: [], deep: new Uint8Array(n), slope: new Float32Array(n) };
     for (let i = 0, k = 1; i < n; i++) { const s = (L * i) / (n - 1); while (k < acc.length - 1 && acc[k] < s) k++; const t = (s - acc[k - 1]) / Math.max(1e-6, acc[k] - acc[k - 1]); p.s[i] = s; p.x[i] = lerp(line[k - 1][0], line[k][0], t); p.z[i] = lerp(line[k - 1][1], line[k][1], t); if (ys) p.y[i] = ys(s / L); }
     for (let i = 0; i < n; i++) { const a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1), dx = p.x[b] - p.x[a], dz = p.z[b] - p.z[a], l = hyp(dx, dz) || 1; p.rx[i] = -dz / l; p.rz[i] = dx / l; } this.paths.push(p); return p;
   }
@@ -90,7 +96,14 @@ export class RoadNet {
     // remove the stub of the joining road
     for (const e of ends) { const cut = Math.round(340 / STEP) - 1, { b } = e; const keep = (a: Float64Array | Uint8Array) => (e.end ? a.slice(0, b.n - cut) : a.slice(cut)); for (const f of ['x', 'y', 'z', 's', 'rx', 'rz', 'g', 'wet', 'mode'] as const) (b as unknown as Record<string, unknown>)[f] = keep(b[f]); b.n -= cut; if (!e.end) { const s0 = b.s[0]; for (let i = 0; i < b.n; i++) b.s[i] -= s0; for (const q of b.bridges) { q.i0 = Math.max(0, q.i0 - cut); q.i1 -= cut; } } b.len = b.s[b.n - 1]; }
   }
-  private finish(p: Path) { for (let i = 0; i < p.n; i++) { p.mode[i] = p.g[i] - p.y[i] > 17 ? 2 : p.wet[i] || p.y[i] - p.g[i] > (p.kind === 'rural' ? 5 : 3) ? 1 : 0; } }
+  private finish(p: Path) {
+    const { n, mode, deep } = p; for (let i = 0; i < n; i++) mode[i] = p.g[i] - p.y[i] > 17 ? 2 : p.wet[i] || p.y[i] - p.g[i] > (p.kind === 'rural' ? 5 : 3) ? 1 : 0;
+    // two tunnels with a slit between them become one, a very short one becomes a cutting
+    const runs = (inside: boolean, most: number, to: number, ok: (i: number) => boolean) => { for (let i = 0; i < n;) { let j = i; while (j < n && (mode[j] === 2) === inside) j++; if (i > 0 && j < n && j > i && j - i <= most) { let all = true; for (let k = i; k < j; k++) all &&= ok(k); if (all) mode.fill(to, i, j); } i = Math.max(j, i + 1); } };
+    runs(false, 5, 2, (i) => p.g[i] - p.y[i] > 7); runs(true, 5, 0, () => true);
+    for (let i = 1; i < n; i++) deep[i] = mode[i] === 2 ? Math.min(250, deep[i - 1] + 1) : 0; for (let i = n - 2; i >= 0; i--) deep[i] = Math.min(deep[i], deep[i + 1] + 1);
+    let d = 99; for (let i = 0; i < n; i++) p.slope[i] = d = mode[i] === 2 ? 0 : d + 1; d = 99; for (let i = n - 1; i >= 0; i--) { d = mode[i] === 2 ? 0 : d + 1; p.slope[i] = lerp(0.35, 1, smooth(0, 7, Math.min(d, p.slope[i]))); }
+  }
 
   // ---------------------------------------------------------------- queries
   /** Nearest centreline within reach; fills d, path, i, t and y. */
@@ -102,7 +115,7 @@ export class RoadNet {
   /** Height of the highest road surface at a point that is not above `y`, or -1e9. */
   deck(x: number, z: number, y: number): number {
     const l = this.hash.get(key(Math.floor(x / HC), Math.floor(z / HC))); let best = -1e9; if (!l) return best;
-    for (let k = 0; k < l.length; k += 2) { const p = this.paths[l[k]], i = l[k + 1]; if (p.mode[i] === 2) continue; const ex = p.x[i + 1] - p.x[i], ez = p.z[i + 1] - p.z[i], t = ((x - p.x[i]) * ex + (z - p.z[i]) * ez) / (ex * ex + ez * ez); if (t < -0.02 || t > 1.02 || hyp(x - p.x[i] - ex * t, z - p.z[i] - ez * t) > p.w / 2) continue; const h = lerp(p.y[i], p.y[i + 1], t); if (h <= y && h > best) best = h; } return best;
+    for (let k = 0; k < l.length; k += 2) { const p = this.paths[l[k]], i = l[k + 1]; if (p.deep[i] && p.deep[i + 1]) continue; const ex = p.x[i + 1] - p.x[i], ez = p.z[i + 1] - p.z[i], t = ((x - p.x[i]) * ex + (z - p.z[i]) * ez) / (ex * ex + ez * ez); if (t < -0.02 || t > 1.02 || hyp(x - p.x[i] - ex * t, z - p.z[i] - ez * t) > p.w / 2) continue; const h = lerp(p.y[i], p.y[i + 1], t); if (h <= y && h > best) best = h; } return best;
   }
   /** Is a point inside a deck or one of the columns below it? */
   hit(x: number, y: number, z: number): boolean {
@@ -115,12 +128,19 @@ export class RoadNet {
     }
     return false;
   }
-  /** Segments that touch a rectangle, packed as path * 65536 + index; optionally only those lying on the ground. */
-  within(x0: number, z0: number, x1: number, z1: number, low = false): number[] { if (x1 - x0 > 9000) return NONE; const s = new Set<number>(); for (let c = Math.floor(z0 / HC); c <= Math.floor(z1 / HC); c++) for (let a = Math.floor(x0 / HC); a <= Math.floor(x1 / HC); a++) { const l = this.hash.get(key(a, c)); if (l) for (let k = 0; k < l.length; k += 2) if (!low || !this.paths[l[k]].mode[l[k + 1]]) s.add(l[k] * 65536 + l[k + 1]); } return s.size ? [...s] : NONE; }
-  /** Cut and fill: ground height next to roads that lie on it. */
+  /** Segments that touch a rectangle, packed as path * 65536 + index; optionally only those lying on the ground, up to the mouths of tunnels. */
+  within(x0: number, z0: number, x1: number, z1: number, low = false): number[] { if (x1 - x0 > 9000) return NONE; const s = new Set<number>(); for (let c = Math.floor(z0 / HC); c <= Math.floor(z1 / HC); c++) for (let a = Math.floor(x0 / HC); a <= Math.floor(x1 / HC); a++) { const l = this.hash.get(key(a, c)); if (l) for (let k = 0; k < l.length; k += 2) if (!low || lies(this.paths[l[k]], l[k + 1])) s.add(l[k] * 65536 + l[k + 1]); } return s.size ? [...s] : NONE; }
+  /** Cut and fill: ground height next to roads that lie on it. `list` comes from `within`. */
   grade(x: number, z: number, h: number, list: number[]): number {
-    let b = 1e9, ty = 0; for (let k = 0; k < list.length; k++) { const p = this.paths[(list[k] / 65536) | 0], i = list[k] & 65535; if (p.mode[i] || p.mode[i + 1]) continue; const ex = p.x[i + 1] - p.x[i], ez = p.z[i + 1] - p.z[i], px = x - p.x[i], pz = z - p.z[i], t = sat((px * ex + pz * ez) / (ex * ex + ez * ez)), dx = px - ex * t, dz = pz - ez * t, d2 = dx * dx + dz * dz, m = p.w / 2 + 62; if (d2 > m * m) continue; const d = Math.sqrt(d2) - p.w / 2; if (d < b) { b = d; ty = p.y[i] + (p.y[i + 1] - p.y[i]) * t; } }
-    if (b > 60) return h; const y = ty - 0.35, B = clamp(Math.abs(h - y) * 2.4, 5, 56); return y + (h - y) * smooth(1.5, 1.5 + B, b);
+    let b = 1e9, ty = 0, w = 1, cap = 1e9;        // cap: a road is never buried by the embankment of its neighbour
+    for (let k = 0; k < list.length; k++) {
+      const p = this.paths[(list[k] / 65536) | 0], i = list[k] & 65535, ex = p.x[i + 1] - p.x[i], ez = p.z[i + 1] - p.z[i], px = x - p.x[i], pz = z - p.z[i], q = ex * ex + ez * ez, e = p.mode[i] || p.mode[i + 1] ? MOUTH / Math.sqrt(q) : 0;
+      const t = clamp((px * ex + pz * ez) / q, p.mode[i] ? -e : 0, p.mode[i + 1] ? 1 + e : 1), dx = px - ex * t, dz = pz - ez * t, d2 = dx * dx + dz * dz, m = p.w / 2 + 62; if (d2 > m * m) continue;
+      const d = Math.sqrt(d2) - p.w / 2, y = p.y[i] + (p.y[i + 1] - p.y[i]) * t - 0.35; if (d < 8) cap = Math.min(cap, y + Math.max(0, d - 1) * 2.5); if (d < b) { b = d; ty = y; w = p.slope[i] + (p.slope[i + 1] - p.slope[i]) * sat(t); }
+    }
+    if (b > 60) return h; const B = clamp(Math.abs(h - ty) * 2.4 * w, 5, 56 * w), a = 1.5 + 4 * (1 - w); return Math.min(ty + (h - ty) * smooth(a, a + B, b), cap);
   }
 }
+/** Does the ground follow the road between samples i and i + 1? Not on columns and not inside a tunnel. */
+const lies = (p: Path, i: number) => { const a = p.mode[i], b = p.mode[i + 1]; return a !== 1 && b !== 1 && !(a && b); };
 const NONE: number[] = [];

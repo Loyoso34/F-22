@@ -13,7 +13,7 @@ import { Windsocks } from './windsock';
 import { makeWires, wireMaterial } from '../render/wires';
 import { hyp, hyp3 } from '../core/math';
 
-interface Live { group: THREE.Group; surface: AirfieldSurface; items: { o: THREE.Object3D; x: number; z: number; y: number; r: number; detail: boolean }[]; lights: THREE.Mesh; solids: Solid[]; cx: number; cz: number; }
+interface Live { group: THREE.Group; surface: AirfieldSurface; items: { o: THREE.Object3D; x: number; z: number; y: number; r: number; r0?: number; detail: boolean }[]; lights: THREE.Mesh; solids: Solid[]; cx: number; cz: number; }
 /** The three airfields. All are built while the game loads, so that none of their materials has to be compiled in flight, and kept in place on the floating origin. */
 export class Airfields {
   private readonly live: Live[] = []; private readonly root = new THREE.Group(); private readonly wire: THREE.NodeMaterial; readonly socks: Windsocks;
@@ -25,7 +25,7 @@ export class Airfields {
   private all?: Promise<unknown>;
   private async build(a: Airfield) {
     const b = await this.w.pool.request<FieldBuild>({ kind: 'field', field: a.id } as never, 8e5), g = new THREE.Group(), l: Live = { group: g, surface: new AirfieldSurface(this.w.deps, a, b.sdf, b.glow), items: [], lights: this.sprites.make(b.lights, 9000), solids: b.solids, cx: a.runways[0].x * 1000, cz: a.runways[0].z * 1000 };
-    for (const p of b.parts) { const o = this.kit.make(p.m, 1, 'field ' + a.id, 520); l.items.push({ o, x: p.x, z: p.z, y: a.elev, r: p.r ?? 14000, detail: true }); g.add(o); }
+    for (const p of b.parts) { const o = this.kit.make(p.m, 1, 'field ' + a.id, 520); l.items.push({ o, x: p.x, z: p.z, y: a.elev, r: p.r, r0: p.r0, detail: true }); g.add(o); }
     for (const p of b.decals) { const o = this.kit.makePaint(p.m, 8, 'lines ' + a.id, 4000); l.items.push({ o, x: p.x, z: p.z, y: a.elev, r: 9000, detail: true }); g.add(o); }
     for (const c of b.wires) { const o = makeWires(c.w, this.wire, 760); l.items.push({ o, x: c.x, z: c.z, y: a.elev, r: 2600, detail: true }); g.add(o); }
     for (const p of a.socks) { const o = this.socks.make(); l.items.push({ o, x: p[0] * 1000, z: p[1] * 1000, y: a.elev, r: 2600, detail: true }); g.add(o); }
@@ -36,7 +36,7 @@ export class Airfields {
   private update(c: V3) {
     const s = this.seen; if (this.tick++ % 12 && hyp3(c[0] - s[0], c[1] - s[1], c[2] - s[2]) < 40) return; s[0] = c[0]; s[1] = c[1]; s[2] = c[2];
     const night = this.w.e.frame.night.value as number, on = Math.max(night, this.lowVis);
-    for (const l of this.live) { l.group.visible = hyp(l.cx - c[0], l.cz - c[2]) < 90000; if (!l.group.visible) continue; l.surface.lightsOn = on; l.lights.visible = on > 0.02; for (const i of l.items) if (i.detail) { const d = hyp3(i.x - c[0], c[1], i.z - c[2]); i.o.visible = d < i.r; for (const m of i.o.children) if (m.layers.mask !== 1) m.visible = d < 3200; } }
+    for (const l of this.live) { l.group.visible = hyp(l.cx - c[0], l.cz - c[2]) < 90000; if (!l.group.visible) continue; l.surface.lightsOn = on; l.lights.visible = on > 0.02; for (const i of l.items) if (i.detail) { const d = hyp3(i.x - c[0], i.y - c[1], i.z - c[2]); i.o.visible = d < i.r && d >= (i.r0 ?? 0); for (const m of i.o.children) if (m.layers.mask !== 1) m.visible = d < 3200; } }
   }
   /** raised by the weather system when lights would be switched on by day */
   lowVis = 0;

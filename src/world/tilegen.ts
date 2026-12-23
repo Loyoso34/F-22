@@ -23,6 +23,8 @@ const B = QUADS + 1 + 2 * (BORDER + M);
 const CN = QUADS + 1 + 2 * BORDER;
 const base = new Float32Array(B * B), alt = new Float32Array(B * B), H = new Float32Array(CN * CN), W = new Float32Array(CN * CN), BK = new Float32Array(CN * CN), IN = new Uint8Array(CN * CN);
 const RB = new Float32Array(CN * CN), RH = new Float32Array(CN * CN), RL = new Float32Array(CN * CN);
+/** How far the terrain lies below airfield pavement, in metres. */
+export const SUNK = 0.25; const PV = new Uint8Array((HN + 4) ** 2);
 const rgb = new Float32Array(TN * TN * 3), mat = new Float32Array(TN * TN), hc = new Float32Array(TN * TN);
 
 /** Exposure of the sea to ocean swell, from the smooth regional bathymetry. */
@@ -96,6 +98,13 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
     const h = S.finish(x, z, base[b], (base[b + G2] - base[b - G2]) / (2 * G2 * cell), (base[b + G2 * B] - base[b - G2 * B]) / (2 * G2 * cell), cell * 2, RB[r], RH[r], RL[r], sh.f, sh.a, sh.road), o = (j * HN + i) * 2 + 1, v = S.inland ? Math.max(h, S.water) : h;
     heights[o] = v; if (v < lo) lo = v; if (v > hi) hi = v;
   }
+  // --- airfields draw their own pavement: the terrain below it stays a hand's breadth lower, so the two never fight for the same pixels
+  if (sh.a.length) {
+    const n = HN + 4, v = st * cell; for (let j = 0, k = 0; j < n; j++) for (let i = 0; i < n; i++, k++) PV[k] = S.paved(x0 + (i - 2) * v, z0 + (j - 2) * v) < 0 ? 0 : 1;
+    const under = (i: number, j: number, s: number) => { for (let b = -s; b <= s; b += s) for (let a = -s; a <= s; a += s) if (!PV[(j + 2 + b) * n + i + 2 + a]) return 0; return SUNK; };
+    for (let j = 0; j < HN; j++) for (let i = 0; i < HN; i++) heights[(j * HN + i) * 2] -= under(i, j, 1);
+    for (let j = 0; j < HN; j += 2) for (let i = 0; i < HN; i += 2) heights[(j * HN + i) * 2 + 1] -= under(i, j, 2); lo -= SUNK;
+  }
   for (let j = 0; j < HN; j += 2) for (let i = 1; i < HN; i += 2) { const o = (j * HN + i) * 2 + 1; heights[o] = (heights[o - 2] + heights[o + 2]) / 2; }
   for (let j = 1; j < HN; j += 2) for (let i = 0; i < HN; i++) { const o = (j * HN + i) * 2 + 1; heights[o] = (heights[o - 2 * HN] + heights[o + 2 * HN]) / 2; }
 
@@ -114,8 +123,8 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
     const bi = S.biome.sample(x, z), moist = bi[0], tree = bi[1], red = bi[2], wet = bi[3], murk = bi[4];
     if (dep < 0) {
       const e = inl ? 0 : ex.at(x, z); maps[t * 4 + 3] = e * 255 + 0.5;
-      seabed(x, z, -dep, inl ? Math.max(0.55, murk) : murk * smooth(70, 18, -dep), e, cell, t); mat[t] = inl ? 0 : shore.on ? Math.sqrt(clamp(shore.at(x, z) / SURF, 0, 1)) : 1;
-    } else { maps[t * 4 + 3] = ao * 255 + 0.5; ground(x, z, h, inl ? h - wl : h, slope, moist, tree, red, wet, BK[k], cell, S.metro.inside(x, z), inl ? 0 : ex.at(x, z), t, far); }
+      if (inl) fresh(x, z, -dep, smooth(30, -10, BK[k]), moist, cell, t); else seabed(x, z, -dep, murk * smooth(70, 18, -dep), e, cell, t); mat[t] = inl ? 0 : shore.on ? Math.sqrt(clamp(shore.at(x, z) / SURF, 0, 1)) : 1;
+    } else { maps[t * 4 + 3] = ao * 255 + 0.5; ground(x, z, h, inl ? h - wl : h, slope, moist, tree, red, wet, BK[k], cell, S.metro.inside(x, z), inl ? 0 : ex.at(x, z), t, far, sh.a.reduce((q, f) => Math.max(q, smooth(-60, -25, f.ground.sd(x, z))), 0)); }
   }
   painter?.paint(x0 - BORDER * cell, z0 - BORDER * cell, cell, n, rgb, mat, hc);
   for (let t = 0, o = TN * TN * 4; t < TN * TN; t++, o += 4) { for (let c = 0; c < 3; c++) maps[o + c] = Math.sqrt(sat(rgb[t * 3 + c])) * 255 + 0.5; maps[o + 3] = sat(mat[t]) * 255 + 0.5; }
@@ -138,7 +147,16 @@ function seabed(x: number, z: number, d: number, murk: number, open: number, cel
   }
 }
 
-function ground(x: number, z: number, h: number, dep: number, slope: number, moist: number, tree: number, red: number, wet: number, bank: number, cell: number, met: number, exp: number, t: number, far: boolean) {
+/** Rivers and lakes: silt and gravel below water stained by leaves and soil, muddy in dry country. `river` is 0 for lakes. */
+function fresh(x: number, z: number, d: number, river: number, moist: number, cell: number, t: number) {
+  const arid = smooth(0.40, 0.15, moist), n = cell < 60 ? noise2(x / 47, z / 61, 94) : 0;
+  for (let c = 0; c < 3; c++) {
+    const bed = lerp([0.105, 0.088, 0.058][c], [0.270, 0.190, 0.120][c], arid) * (1 + 0.22 * n), k = lerp(lerp([0.44, 0.26, 0.38][c], [1.15, 0.85, 1.55][c], river), [1.7, 1.8, 2.5][c], arid * river);
+    const deep = lerp(lerp([0.0060, 0.0160, 0.0175][c], [0.0165, 0.0225, 0.0115][c], river), [0.064, 0.060, 0.035][c], arid * river), e = Math.exp(-k * (1.9 * d + 0.2)); rgb[t * 3 + c] = bed * e + deep * (1 - e);
+  }
+}
+
+function ground(x: number, z: number, h: number, dep: number, slope: number, moist: number, tree: number, red: number, wet: number, bank: number, cell: number, met: number, exp: number, t: number, far: boolean, mown: number) {
   const big = fbm2(x / 1900, z / 1900, 3, 51), mid = cell < 200 ? fbm2(x / 260, z / 260, cell < 40 ? 4 : 2, 54) : 0, fine = cell < 12 ? noise2(x / 13, z / 13, 58) : 0;
   const river = smooth(170, 15, bank) * (1 - 0.6 * wet); moist = sat(moist + river * (1 - moist) * 0.75 + mid * 0.10 + big * 0.05);
   const arid = smooth(0.36, 0.14, moist), dry = smooth(0.62, 0.30, moist) * (1 - arid);
@@ -153,8 +171,10 @@ function ground(x: number, z: number, h: number, dep: number, slope: number, moi
   // alpine meadow above the tree line
   set(ALB.alpine, smooth(1950, 2350, h + big * 220) * (1 - arid) * 0.85, 0.42);
   // woodland
-  const wood = woodland(tree, river, h, slope, big, mid, fine);
+  const wood = woodland(tree, river, h, slope, big, mid, fine) * (1 - mown);
   set(ALB.forest, wood * (far ? 0.88 : 0.82), 0.8);
+  // airfields keep their grass short: even, paler and drier than the country around them
+  if (mown > 0) set([0.098 + 0.05 * dry, 0.108 + 0.02 * dry, 0.047], mown * (0.82 - 0.5 * arid), 0.5);
   // rock on steep ground, banded in the red country
   const rk = smooth(0.52, 0.86, slope + mid * 0.16 + fine * 0.06 + smooth(1700, 3000, h) * 0.16 - wood * 0.14) ;
   if (rk > 0) {
@@ -165,9 +185,13 @@ function ground(x: number, z: number, h: number, dep: number, slope: number, moi
   const talus = smooth(0.34, 0.55, slope) * (1 - rk) * (1 - wood) * 0.45; set(red > 0.1 ? ALB.redSoil : ALB.soil, talus, 0.22);
   // snow, thinner on steep faces
   const sn = smooth(0, 1, (h + big * 260 + mid * 150 - 2780) / 420) * smooth(1.45, 0.75, slope); set(ALB.snow, sn, 0.05);
-  // beaches and river bars
-  const top = 0.85 + 0.75 * exp + 0.3 * mid, bch = smooth(top + 0.5, top - 0.1, dep) * (bank < 300 && dep < 3 ? 0.5 : 1) * smooth(0.32, 0.14, slope) * (met > 0 ? 1 : sat(0.55 + exp + big));
-  set(ALB.sand, bch * (1 - wet * 0.7), 0.0); set(ALB.wetSand, smooth(0.42, 0.10, dep) * 0.9 * (1 - wet * 0.5), 0.0); set(ALB.mud, smooth(0.8, 0.1, dep) * wet, 0.1);
+  // beaches; rivers have low banks, grown over or muddy, with bars of gravel here and there
+  const rv = smooth(48, 32, bank), top = 0.85 + 0.75 * exp + 0.3 * mid, bch = smooth(top + 0.5, top - 0.1, dep) * (1 - rv) * smooth(0.32, 0.14, slope) * (met > 0 ? 1 : sat(0.55 + exp + big));
+  set(ALB.sand, bch * (1 - wet * 0.7), 0.0); set(ALB.wetSand, smooth(0.42, 0.10, dep) * 0.9 * (1 - wet * 0.5) * (1 - rv), 0.0); set(ALB.mud, smooth(0.8, 0.1, dep) * wet, 0.1);
+  if (rv > 0) {
+    const bar = smooth(0.12, 0.36, noise2(x / 410, z / 410, 64) + 0.3 * mid) * (1 - wet), s = Math.max(bar, 0.6 * arid);
+    set([lerp(ALB.mud[0], 0.250, s), lerp(ALB.mud[1], 0.205, s), lerp(ALB.mud[2], 0.145, s)], rv * smooth(1.25 + 0.9 * bar, 0.72, dep + 0.2 * fine) * (0.45 + 0.5 * bar), 0.22);
+  }
   const v = 1 + 0.13 * mid + 0.10 * big + 0.09 * fine;
   rgb[t * 3] = r * v; rgb[t * 3 + 1] = g * v; rgb[t * 3 + 2] = b * v; mat[t] = m;
 }

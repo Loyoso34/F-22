@@ -1,6 +1,7 @@
 /** Blocks and lots of the street grids, in block coordinates: p along the lots, q across them. The ground shader mirrors these rules. */
 import { FLAG, K, rowW, toWorld } from './lattice';
 import type { BlockMap, Grid } from './lattice';
+import type { WorldShape } from '../world/shape';
 
 export interface Block {
   g: Grid; i: number; j: number; k: number; flags: number; seed: number;
@@ -19,6 +20,9 @@ export function place(b: Block, p: number, q: number, o: number[]) { const { g }
 /** Heading of the +p axis at a point, for MeshBuf frames. */
 export function angle(b: Block, p: number, q: number) { place(b, p - 1, q, A); const x = A[0], z = A[1]; place(b, p + 1, q, A); return Math.atan2(A[1] - z, A[0] - x); }
 const A = [0, 0];
+
+/** Lots at the water only carry buildings where all of the lot is land. `pc`, `qc` centre, `w`, `d` size in block coordinates. */
+export function onLand(S: WorldShape, b: Block, pc: number, qc: number, w: number, d: number) { if (!(b.flags & FLAG.WATER)) return true; for (let i = 0; i < 4; i++) { place(b, pc + (i & 1 ? 0.42 : -0.42) * w, qc + (i & 2 ? 0.4 : -0.4) * d, A); if (S.at(A[0], A[1]) < 0.95 || S.inland) return false; } return true; }
 
 /** Lots along the front and rows for each kind of block. */
 export const LOTS: Record<number, [n: number, rows: number]> = {
