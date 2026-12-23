@@ -3,6 +3,8 @@ import type { Lang } from './i18n';
 export interface Settings {
   lang: Lang;
   quality: 'auto' | 'high' | 'balanced' | 'performance';
+  /** interface to the graphics chip, see gpuwatch.ts */
+  api: 'auto' | 'webgpu' | 'webgl2';
   motionBlur: boolean;
   strain: boolean;
   outsideHud: boolean;
@@ -29,6 +31,7 @@ export interface Settings {
 export const DEFAULTS: Settings = {
   lang: 'en',
   quality: 'auto',
+  api: 'auto',
   motionBlur: true,
   strain: true,
   outsideHud: true,

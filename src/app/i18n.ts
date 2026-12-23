@@ -45,6 +45,7 @@ const S = {
   'c.hardlanding': ['Landing loads exceeded', '\u0130ni\u015f y\u00fck s\u0131n\u0131r\u0131 a\u015f\u0131ld\u0131'],
   rotate: ['Turn your iPhone sideways', 'iPhone\u2019unuzu yan \u00e7evirin'],
   failed: ['The simulator could not start', 'Sim\u00fclat\u00f6r ba\u015flat\u0131lamad\u0131'],
+  stopped: ['The simulator has stopped', 'Sim\u00fclat\u00f6r durdu'],
   reload: ['Reload', 'Yeniden y\u00fckle'],
   nogpu: ['This browser offers neither WebGPU nor WebGL 2.', 'Bu taray\u0131c\u0131 WebGPU veya WebGL 2 sunmuyor.'],
   restored: [
@@ -65,6 +66,7 @@ const S = {
   outsideHud: ['Flight data in outside views', 'D\u0131\u015f g\u00f6r\u00fcn\u00fcmde u\u00e7u\u015f verileri'],
   shake: ['Camera shake', 'Kamera titre\u015fimi'],
   overlay: ['Performance overlay', 'Performans g\u00f6stergesi'],
+  api: ['Graphics interface', 'Grafik aray\u00fcz\u00fc'],
   fov: ['Cockpit field of view', 'Kokpit g\u00f6r\u00fc\u015f a\u00e7\u0131s\u0131'],
   sensitivity: ['Stick sensitivity', 'Kol hassasiyeti'],
   deadzone: ['Dead zone', '\u00d6l\u00fc b\u00f6lge'],
@@ -167,7 +169,7 @@ const S = {
   ],
   'd.high': [
     'Supercruise above 53,000 feet, where the sky turns dark and the horizon bends.',
-    '16.000 metrenin \u00fczerinde s\u00fcperseyir: g\u00f6ky\u00fcz\u00fc kararır, ufuk bükül\u00fcr.',
+    '16.000 metrenin \u00fczerinde s\u00fcperseyir: g\u00f6ky\u00fcz\u00fc karar\u0131r, ufuk b\u00fck\u00fcl\u00fcr.',
   ],
   'd.supersonic': [
     'Mach 1.5 and accelerating over open ocean.',

@@ -35,6 +35,8 @@ Living document: what works, what is left, decisions, measurements, known issues
 - Skylight is corrected to measured colour temperatures, and streets between towers receive part of their light from the facades.
 - Fabric, metal and paint in the cockpit are single-sided surfaces; their orientation is decided by a visibility vote in the generator and checked by ray tests.
 - Three.js refreshes every object with a custom material on every draw. Own culling, shared parameter buffers and a "still object" mode avoid that; see "Keeping the CPU side cheap" in docs/ARCHITECTURE.md.
+- Streamed pieces of city, roads and forest own all their buffers and are given back through `discard`; a hidden specimen of every kind keeps its shaders loaded. Shared buffers were destroyed with the first piece that went, which WebGPU answers by refusing the whole frame.
+- WebGPU is on probation: when it refuses shaders or commands, draws nothing or does not answer, the page loads itself again with WebGL 2 and goes on where it was (`src/app/gpuwatch.ts`).
 - The title picture is path traced from the simulator's own aircraft, hangar and sky, so that it can dissolve into the live menu at the same viewpoint.
 
 ## Verified results (automated, in Node or a headless browser with a software GPU)
@@ -88,5 +90,5 @@ No physical device has been used. Frame rates, heat and memory on the phone are 
 - Building the road network takes about 0.3 s per thread while loading.
 
 ## How to continue
-- `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time; `bench.mjs`, `life.mjs` and `strict.mjs` in the same folder are ready-made scripts for `app.mjs`. All of them work on a machine without a GPU.
+- `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time; `bench.mjs`, `life.mjs`, `strict.mjs` and `soak.mjs` in the same folder are ready-made scripts for `app.mjs`. All of them work on a machine without a GPU.
 - `npm test` covers simulation, world data, terrain joints, visibility and audio; `node tools/dev/run.mjs tools/dev/holes.ts` looks for holes and flipped triangles in generated buildings.

@@ -41,6 +41,8 @@ const cx = await b.newContext({
   }),
   page = await cx.newPage(),
   cdp = await cx.newCDPSession(page);
+// a page that is drawing with a software GPU takes its time to go
+page.setDefaultNavigationTimeout(180000);
 let bad = 0;
 const expected = [];
 page.on('pageerror', (e) => {

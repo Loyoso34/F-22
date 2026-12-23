@@ -42,7 +42,9 @@ The tests in `tools/dev` drive the running application in a headless Chromium, w
 ```bash
 node tools/dev/app.mjs <out> tools/dev/bench.mjs    # showcase flight: coast, bridge, skyscrapers, vertical climb, supersonic
 node tools/dev/app.mjs <out> tools/dev/life.mjs     # cockpit touch, tilt, background, rotation, restored flight; add --gl for a lost GPU
-node tools/dev/app.mjs <out> tools/dev/strict.mjs   # a graphics adapter without optional features
+node tools/dev/app.mjs <out> tools/dev/strict.mjs   # a graphics adapter without optional features; add --gl to check every WebGL program against the limits of an iPhone
+node tools/dev/app.mjs <out> tools/dev/fallback.mjs --size 320x148    # WebGPU fails in six ways: the game goes on with WebGL 2
+node tools/dev/app.mjs <out> tools/dev/soak.mjs --gl --size 320x148   # all flights, three rounds: memory held after each one; without --gl it takes longer and shows whether WebGPU refuses anything
 ```
 
 WebGPU needs a secure origin. `localhost` counts as one; for a phone on the same network use an HTTPS tunnel or the published page. Without WebGPU the simulator falls back to WebGL 2.

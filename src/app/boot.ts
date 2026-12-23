@@ -28,6 +28,9 @@ export class BootScreen {
     stream: 0,
   };
   private shown = 0;
+  private closed = false;
+  /** when anything last moved, ms */
+  moved = performance.now();
   private readonly root = $('boot');
   constructor() {
     this.text();
@@ -37,14 +40,18 @@ export class BootScreen {
   }
   /** Report a stage as `f` complete. */
   set(s: Stage, f: number) {
+    if (f > this.part[s]) this.moved = performance.now();
     this.part[s] = Math.max(this.part[s], clamp(f, 0, 1));
     let sum = 0;
     for (const k of ORDER) sum += STAGES[k] * this.part[k];
     this.shown = Math.max(this.shown, Math.min(sum + 1e-9, 1)); // the shares add up to 0.9999999999999999
     $('pc').textContent = pct(Math.floor(this.shown * 100) / 100);
     $('pb').style.transform = `scaleX(${this.shown})`;
-    const cur = ORDER.find((k) => this.part[k] < 1);
+    const cur = this.waiting;
     this.text(cur ? (('st.' + cur) as Key) : 'st.ready');
+  }
+  get waiting(): Stage | undefined {
+    return ORDER.find((k) => this.part[k] < 1);
   }
   /** Browsers only allow sound after a tap, so the last step belongs to the player. */
   ready(): Promise<void> {
@@ -55,17 +62,19 @@ export class BootScreen {
     );
   }
   close() {
+    this.closed = true;
     this.root.classList.add('done');
-    setTimeout(() => this.root.remove(), 1400);
+    setTimeout(() => this.root.classList.contains('done') && this.root.remove(), 1400);
   }
+  /** Also in the middle of a flight, long after the loading screen has gone. */
   fail(detail: string) {
-    $('fh').textContent = t('failed');
+    if (!this.root.isConnected) document.body.append(this.root);
+    $('fh').textContent = t(this.closed ? 'stopped' : 'failed');
     $('fp').textContent = detail;
     const b = $('fb');
     b.textContent = t('reload');
     b.onclick = () => location.reload();
     this.root.classList.remove('done', 'ready');
     this.root.classList.add('failed');
-    if (!this.root.isConnected) document.body.append(this.root);
   }
 }

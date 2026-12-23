@@ -124,7 +124,8 @@ export default async ({ page, cdp, shot, tap, wait, log, open, expect, W, H }) =
     );
   const on = await ev(async () => {
     DeviceOrientationEvent.requestPermission = async () => 'granted';
-    /* the player's consent */ raptor.g.set.v.tilt = true;
+    /* the player's consent */
+    raptor.g.set.v.tilt = true;
     const ok = await raptor.g.tilt.enable();
     raptor.g.tilt.recentre();
     return ok;
@@ -164,6 +165,21 @@ export default async ({ page, cdp, shot, tap, wait, log, open, expect, W, H }) =
   await ev(() => raptor.g.resume());
   ok('goes on', (await state()) === 'flight');
 
+  // a flight that has loaded while the phone was held upright waits for the player
+  await ev(() => void raptor.g.start('islands'));
+  await wait(200);
+  await page.setViewportSize({ width: H, height: W });
+  await until('paused');
+  const at = await ev(() => raptor.s.sim.ac.pos.slice());
+  await wait(600);
+  ok(
+    'loaded while upright: paused from the start',
+    (await ev((p) => Math.hypot(...raptor.s.sim.ac.pos.map((v, i) => v - p[i])), at)) === 0,
+  );
+  await page.setViewportSize({ width: W, height: H });
+  await wait(300);
+  await ev(() => raptor.g.resume());
+
   // to the background with a finger on the stick
   const { down } = await ev(() => {
     const r = document.querySelector('.stick').getBoundingClientRect();
@@ -195,11 +211,13 @@ export default async ({ page, cdp, shot, tap, wait, log, open, expect, W, H }) =
       !h1.held &&
       h1.sx === 0 &&
       h1.snd !== 'running' &&
-      h1.save?.hidden === true &&
+      h1.save?.resume === true &&
       !!h1.save.o.at,
     JSON.stringify({ held, ...h1, save: undefined }),
   );
   await hide(false);
+  const away = await ev(() => raptor.g.away);
+  ok('time in the background is not loading time', away > 900 && away < 5000, `${away.toFixed(0)} ms`);
   await wait(500);
   ok(
     'back: paused, sound on',

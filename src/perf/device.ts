@@ -1,6 +1,7 @@
 import type { Game } from '../app/game';
 import type { Key } from '../app/i18n';
 import { t } from '../app/i18n';
+import { faults, verdict } from '../app/gpuwatch';
 import type { PresetId } from '../app/presets';
 import type { StartOptions } from '../app/session';
 import type { CamMode } from '../camera/rig';
@@ -37,7 +38,8 @@ interface Row {
   w: number;
   h: number;
   level: number;
-  /** pictures a second that were aimed at: 30 in low-power mode */ aim: number;
+  /** pictures a second that were aimed at: 30 in low-power mode */
+  aim: number;
 }
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -218,6 +220,9 @@ export class DeviceTest {
       cores: navigator.hardwareConcurrency,
       gpu: {
         api: g.s.e.info.api,
+        chosen: g.set.v.api,
+        webgpuLeftBecause: verdict() ?? undefined,
+        messages: faults.length ? faults : undefined,
         info: d?.adapterInfo
           ? { vendor: d.adapterInfo.vendor, architecture: d.adapterInfo.architecture, device: d.adapterInfo.device }
           : b.gl

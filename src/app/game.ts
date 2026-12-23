@@ -48,7 +48,13 @@ export class Game {
   sound: Sound | null = null;
   /** while shaders are being compiled the world streams, but nothing is drawn and no render target may change */
   hold = false;
-  /** the page is being unloaded: browsers then report it as hidden, which must not look like a flight left in the background */ private leaving = false;
+  /** the page is being unloaded: browsers then report it as hidden, which must not look like a flight left in the background */
+  private leaving = false;
+  /** the page is going to load itself again, and this flight goes on after that */
+  goOn = false;
+  /** ms the page has spent in the background, where neither drawing nor loading goes on; and since when, while it is there */
+  private away = 0;
+  private awaySince = 0;
   private drawn = 0;
   private onDrawn: (() => void) | null = null;
   /** external clock for automated tests; the display loop stands still while it is set */
@@ -58,6 +64,7 @@ export class Game {
   private last = 0;
   private drift = 0;
   private readonly cam = new MenuCamera();
+  private readonly upright = matchMedia('(orientation: portrait)');
   private readonly pick: CockpitTouch;
   private preset: Preset = PRESETS[1];
   private options: StartOptions = {};
@@ -80,7 +87,7 @@ export class Game {
     const v = set.v;
     this.controls = new PilotControls(v);
     this.menu = new MenuUi(set);
-    this.settings = new SettingsSheet(set);
+    this.settings = new SettingsSheet(set, s.e.info.api === 'webgpu' ? 'WebGPU' : 'WebGL 2');
     this.deck = new Deck(ui, this.controls, v);
     this.overlay = new Overlay(this);
     this.device = new DeviceTest(this);
@@ -147,7 +154,7 @@ export class Game {
     };
     d.onLook = (dx, dy) => {
       const k = (this.s.rig.fov / 50) * 0.0052;
-      this.s.rig.drag(dx * k * (this.s.rig.inside ? -1 : -1), dy * k);
+      this.s.rig.drag(-dx * k, dy * k);
     };
     d.onLookHeld = (h) => {
       this.lookHeld = h;
@@ -178,11 +185,13 @@ export class Game {
     visualViewport?.addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) {
+        this.awaySince = performance.now();
         this.pause();
         this.sound?.active(false);
         if (!this.leaving) this.saveState();
       } else {
-        this.last = 0;
+        if (this.awaySince) this.away += performance.now() - this.awaySince;
+        this.awaySince = this.last = 0;
         this.sound?.active(true);
         void this.wake();
       }
@@ -195,7 +204,7 @@ export class Game {
     addEventListener('pageshow', () => {
       this.leaving = false;
     });
-    matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
+    this.upright.addEventListener('change', (e) => {
       if (e.matches) this.pause();
       this.resize();
     });
@@ -222,6 +231,10 @@ export class Game {
     if ((all || k === 'strain') && s.vision) s.vision.gain = v.strain ? 1 : 0;
     if (all || k === 'motionBlur') s.motionBlur = v.motionBlur ? 1 : 0;
     if (k === 'size' || k === 'stick') this.deck.layout();
+    if (k === 'api') {
+      this.goOn = true;
+      location.reload();
+    }
   }
   resize() {
     const w = innerWidth,
@@ -316,12 +329,13 @@ export class Game {
   }
   private async stream(job: number, limit: number) {
     const { w } = this.s,
-      t0 = performance.now(),
+      now = () => performance.now() - this.away,
+      t0 = now(),
       keep = w.uploadsPerFrame;
     w.uploadsPerFrame = 24;
     let calm = 0,
       best = 0;
-    while (job === this.job && calm < 4 && performance.now() - t0 < limit) {
+    while (job === this.job && calm < 4 && now() - t0 < limit) {
       await raf();
       if (this.manual) await wait(12);
       const f = this.s.ready;
@@ -340,6 +354,8 @@ export class Game {
     show(this.panels.travel, false);
     this.deck.mode('flight');
     this.lookT = 9;
+    // held upright the picture is covered by the request to turn the phone
+    if (this.upright.matches) this.pause();
     void this.wake();
   }
   pause() {
@@ -463,7 +479,7 @@ export class Game {
         RESTORE_KEY,
         JSON.stringify({
           preset: this.preset.id,
-          hidden: document.hidden,
+          resume: this.goOn || document.hidden,
           o: {
             time: this.s.env.hours,
             weather: this.s.env.id,
@@ -490,10 +506,20 @@ export class Game {
   }
 
   // ---------------------------------------------------------------- display loop
+  /** called when no frame succeeds any more */
+  onBroken?: (why: string) => void;
   run() {
+    let failed = 0;
     const loop = (now: number) => {
       requestAnimationFrame(loop);
-      if (!this.manual) this.frame(now);
+      if (this.manual) return;
+      try {
+        this.frame(now);
+        failed = 0;
+      } catch (e) {
+        if (!failed++) console.error(e);
+        if (failed === 30) this.onBroken?.(e instanceof Error ? e.message : String(e));
+      }
     };
     requestAnimationFrame(loop);
   }

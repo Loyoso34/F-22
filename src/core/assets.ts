@@ -4,6 +4,9 @@ import { decodeRdt } from './rdt';
 import type { Rdt } from './rdt';
 export type { Rdt } from './rdt';
 
+/** A file did not arrive; trying again may help. */
+export class LoadError extends Error {}
+
 /** Fetches files with byte-accurate progress. All paths are relative to the page, so any Pages sub-path works. */
 export class AssetLoader {
   private total = 0;
@@ -29,7 +32,7 @@ export class AssetLoader {
         await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
       }
     }
-    throw new Error(`Could not load ${path}: ${last instanceof Error ? last.message : last}`);
+    throw new LoadError(`Could not load ${path}: ${last instanceof Error ? last.message : last}`);
   }
   private async fetchOnce(path: string): Promise<Uint8Array> {
     const res = await fetch(this.base + path);

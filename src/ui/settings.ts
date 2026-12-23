@@ -18,7 +18,11 @@ export class SettingsSheet {
   onRecentre?: () => void;
   onDiagnostics?: () => void;
   onNotice?: (k: Key) => void;
-  constructor(private readonly s: SettingsStore) {
+  /** `api` names the graphics interface in use. */
+  constructor(
+    private readonly s: SettingsStore,
+    private readonly api: string,
+  ) {
     this.tabs = h('div', { class: 'tabs' });
     for (const k of ['controls', 'graphics', 'audio', 'general'] as Key[])
       this.tabs.append(
@@ -135,6 +139,22 @@ export class SettingsSheet {
             ],
             v.quality,
             (x) => s.set('quality', x),
+          ).el,
+        ),
+      );
+      R.append(
+        h(
+          'div',
+          { class: 'row two' },
+          h('span', null, label('api'), ' ', h('small', null, this.api)),
+          segments(
+            [
+              ['auto', 'q.auto'],
+              ['webgpu', null, 'WebGPU'],
+              ['webgl2', null, 'WebGL 2'],
+            ],
+            v.api,
+            (x) => s.set('api', x),
           ).el,
         ),
       );

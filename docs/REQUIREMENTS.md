@@ -24,7 +24,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 - [x] Floating origin, quadtree and cells, instancing, frustum, curvature and terrain occlusion culling
 - [x] Levels of detail: morphing terrain, impostor trees, four airframe levels, four city levels
 - [x] Object pools, shader warm-up behind the loading screen, adaptive internal resolution, disposal of distant cells
-- [x] Life cycle: hidden page, orientation change, page discarded by the system, loss of the GPU
+- [x] Life cycle: hidden page, orientation change, page discarded by the system, loss of the GPU, change to WebGL 2 when the WebGPU of the browser fails
 - [x] Physics, rendering, input, sound, aircraft systems, environment and interface in separate modules
 
 ## 04 Specifications
@@ -140,6 +140,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 ## 24 Performance
 - [x] Quality governor that never reduces the aircraft, cockpit, physics or nearby ground
 - [x] Optional overlay with frame rate, frame time, 1 % low, draws, triangles, physics time
+- [x] Endurance on the build machine: memory held after every flight, with WebGPU and WebGL 2 (`tools/dev/soak.mjs`)
 - [~] 20-minute session on the phone
 
 ## 25 Quality

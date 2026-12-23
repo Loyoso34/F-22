@@ -45,7 +45,8 @@ export interface StartOptions {
   time?: number;
   weather?: WeatherId;
   fuel?: number;
-  /** where an interrupted flight goes on */ at?: Partial<Preset>;
+  /** where an interrupted flight goes on */
+  at?: Partial<Preset>;
 }
 /** Modules that follow the aircraft: effects, sound. They read snapshots only, so they work in replays too. */
 export interface Follower {
@@ -340,10 +341,11 @@ export class Session {
         this.sought = false;
         const c = this.replay.events.find((x) => x.e.type === 'crash' && x.t <= this.replay.t);
         if (c && this.fx) {
+          // wreckage and smoke as old as they are at this point of the recording
           this.fx.event(c.e, this);
           for (let k = Math.min(this.replay.t - c.t, 12); k > 0; k -= 0.08)
             this.fx.update(this.view, this, Math.min(k, 0.08));
-        } /* wreckage and smoke as old as they are at this point of the recording */
+        }
       }
     }
     const v = this.view,
