@@ -5,7 +5,7 @@ import { Wind } from './wind';
 import { hyp3 } from '../core/math';
 
 /** Endpoint of the scripted flight below: east, up, north-south position in metres, airspeed in m/s, fuel in kg. Kept current by tests/selfcheck.test.ts. */
-export const REFERENCE = [460.2685, 3486.18241, 5022.87126, 320.392, 3391.27006];
+export const REFERENCE = [1974.44989, 2415.73176, 5556.79194, 325.25271, 3383.01679];
 export interface SelfCheck { ok: boolean; /** distance from the reference endpoint in metres */ off: number; end: number[]; /** mean time of one 120 Hz step in ms */ stepMs: number; }
 
 /**

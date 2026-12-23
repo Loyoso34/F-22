@@ -1,5 +1,6 @@
 import { hash01 } from '../world/noise';
 import { MAT, MeshBuf } from './mesh';
+import { WALLS } from './lots';
 import type { House } from './lots';
 import { loft } from './parts';
 
@@ -14,7 +15,6 @@ export function smallCar(b: MeshBuf, x: number, z: number, back: boolean, seed: 
 }
 function shift(b: MeshBuf, x: number, rows: number[][]) { const n0 = b.nv; loft(b, rows); b.nudge(n0, x, 0, 0); }
 
-const WALLS = [0, 0, 6, 4, 1, 8, 10, 9, 11, 12, 6, 0, 4, 5, 46, 0];
 /** Suburban house in lot coordinates: x along the street, z away from it. Returns the eaves height. */
 export function dwelling(b: MeshBuf, q: House, L: number, D: number, roofCol: number, seed: number, lod: number): number {
   const { h } = q, two = (h & 24) === 24, H = two ? 6.2 : 3.1, cx = L / 2, cz = q.setback + q.d / 2, col = WALLS[(h * 7 + seed) & 15], tile = roofCol >= 13 && roofCol <= 15 ? MAT.TILE : roofCol >= 16 ? MAT.SHINGLE : MAT.FLAT, flat = tile === MAT.FLAT && (h & 1) === 1;

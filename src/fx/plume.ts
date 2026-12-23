@@ -16,7 +16,7 @@ import type { AircraftVisual } from '../aircraft/visual';
 const HALF_W = 0.49;
 /** Exhaust of both engines: a glowing volume with shock cells when the afterburner burns, and refracting hot air always. */
 export class Plumes {
-  readonly root = new THREE.Group(); readonly haze = new THREE.Scene(); private readonly hazeMesh: THREE.Mesh; private readonly solid: THREE.Mesh[]; private readonly mesh: THREE.Mesh; private readonly halo: THREE.Mesh; private readonly haloBuf: THREE.InstancedInterleavedBuffer;
+  readonly root = new THREE.Group(); readonly haze = new THREE.Scene(); private readonly hazeMesh: THREE.Mesh; private readonly solid: THREE.Mesh[]; /** 0.9 pixels of the small picture in clip space */ private readonly texel = uniform(new THREE.Vector2()); private readonly mesh: THREE.Mesh; private readonly halo: THREE.Mesh; private readonly haloBuf: THREE.InstancedInterleavedBuffer;
   /** per engine: origin and length | axis and half height | up and shock cell length | lateral and fire | camera in local axes and heat */
   private readonly d = Array.from({ length: 10 }, () => new THREE.Vector4()); private readonly u = uniformArray(this.d, 'vec4'); private readonly cam = uniform(new THREE.Vector3());
   private readonly flick = uniform(new THREE.Vector4(1, 1, 0, 0)); private t = 0; private hot = 0; private shown = false;
@@ -41,7 +41,7 @@ export class Plumes {
   private fire() {
     const { vertex, ray, exposure } = this.hull(1, 1), F = this.e.frame, nz = this.e.noise, STEPS = 20;
     const fragment = Fn(() => {
-      const r = ray(), dt = max(r.t1.sub(r.t0), 0).div(STEPS).toVar(), ig = fract(fract(dot(floor(screenCoordinate.xy), vec2(0.06711056, 0.00583715))).mul(52.9829189)), t = r.t0.add(dt.mul(ig)).toVar(), sum = vec3(0).toVar(), hot = vec3(0).toVar(), seed = float(r.i).mul(0.37), T = F.time.toVar();
+      const r = ray(), dt = max(r.t1.sub(r.t0), 0).div(STEPS).toVar(), ig = fract(fract(dot(floor(screenCoordinate.xy), vec2(0.06711056, 0.00583715))).mul(52.9829189).add(floor(F.time.mul(60)).mul(0.618))), t = r.t0.add(dt.mul(ig)).toVar(), sum = vec3(0).toVar(), hot = vec3(0).toVar(), seed = float(r.i).mul(0.37), T = F.time.toVar();
       // features along the jet can be no sharper than the distance between two samples: crisp from the side, smooth from behind
       const slur = between(dt.mul(abs(r.d.z)).div(r.cell), 0.05, 0.6).toVar();
       Loop({ start: int(0), end: int(STEPS), type: 'int', condition: '<' }, () => {
@@ -79,7 +79,8 @@ export class Plumes {
   }
   /** Marks the airframe, which motion blur leaves alone (alpha), and where it stands in front of the jet, whose shimmer must not bend its edges (blue). */
   private cutout() {
-    return this.ac.outline(this.e.frame.pixel.mul(3.5), (clip, local) => {
+    const n = int(instanceIndex), corner = vec2(float(n.mod(2)), float(n.div(2))).mul(2).sub(1);
+    return this.ac.outline(4, corner.mul(this.texel), (clip, local) => {
       const fragment = Fn(() => {
         const p = modelWorldMatrix.mul(vec4(local, 1)).xyz.sub(this.cam).toVar(), behind = float(0).toVar();
         for (let i = 0; i < 2; i++) {
@@ -111,9 +112,9 @@ export class Plumes {
   }
   /** Draw the refraction offsets and the outline of the aircraft that the final image uses. Runs before the main pass. */
   distort(r: THREE.WebGPURenderer) {
-    const { e, ac } = this, m = e.post.motion.value as THREE.Vector4, p = e.post.pan.value as THREE.Vector3, hot = this.hot > 0.02, on = ac.root.visible && (hot || m.z !== 0 || m.w !== 0 || p.x !== 0 || p.y !== 0);
+    const { e, ac } = this, hot = this.hot > 0.02, on = ac.root.visible && (hot || e.post.moving);
     if (on || this.shown) {
-      this.hazeMesh.visible = on && hot;
+      this.hazeMesh.visible = on && hot; (this.texel.value as THREE.Vector2).set(1.8 / e.distortion.width, 1.8 / e.distortion.height);
       for (const q of this.solid) { q.visible = on; q.matrixWorld.copy(ac.root.matrixWorld); } this.solid[2].visible &&= ac.gearShown;
       r.setClearColor(0x000000, 0); draw(r, e.distortion, this.haze, e.camera);
     }

@@ -6,13 +6,18 @@ import { buildField } from '../src/airfield/build';
 import { SDF_CELL, fieldFrame } from '../src/airfield/surface';
 import { CELL, MESH_K, SOLID_N, buildChunk } from '../src/city/chunk';
 import { corridor, roadside, useRoads } from '../src/city/corridor';
-import { BlockMap, CAR_ART, CAR_LOC, FLAG, GRIDS, gridAt, isArt, toGrid, toWorld } from '../src/city/lattice';
+import { SITES } from '../src/city/harbour';
+import { hoods } from '../src/city/hoods';
+import { LANDMARKS } from '../src/city/landmarks';
+import { BlockMap, CAR_ART, CAR_LOC, FLAG, GRIDS, gridAt, isArt, mayBeBuilt, toGrid, toWorld } from '../src/city/lattice';
 import { PARKED_N } from '../src/city/parking';
 import { buildRoad } from '../src/city/roadmesh';
+import { seawalls } from '../src/city/seawall';
 import { DEG } from '../src/core/math';
 import { plantCell } from '../src/nature/place';
+import { SIZE } from '../src/nature/species';
 import { LIGHT_STRIDE, LM } from '../src/render/lights';
-import { AIRFIELDS } from '../src/world/design';
+import { AIRFIELDS, obstacleLimit } from '../src/world/design';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import { SEC } from '../src/world/roads';
 import { WorldShape } from '../src/world/shape';
@@ -82,6 +87,28 @@ describe('altitude', () => {
       const a = s * SEC, b = Math.min(p.n - 1, a + SEC); if (p.y[a] < 400) continue; const m = buildRoad(S, p.id, s, 1).m; if (!m) continue; n++; const [, hi] = span(m, 1); let top = -1e9; for (let i = a; i <= b; i++) top = Math.max(top, p.y[i]); expect(hi - top, `${p.name} ${s}`).toBeGreaterThan(-60); expect(hi - top, `${p.name} ${s}`).toBeLessThan(15);
     }
     expect(n).toBeGreaterThan(50);
+  });
+});
+
+describe('the city', () => {
+  it('streams every square that holds a building', () => {
+    const lost: string[] = [], W = [0, 0], see = (what: string, x: number, z: number) => { for (const s of new Set(CELL)) if (!mayBeBuilt((Math.floor(x / s) + 0.5) * s, (Math.floor(z / s) + 0.5) * s, s)) lost.push(what + ' ' + Math.round(x) + ' ' + Math.round(z)); }; let blocks = 0;
+    for (const g of GRIDS) for (let j = g.j0; j < g.j0 + g.nj; j++) for (let i = g.i0; i < g.i0 + g.ni; i++) if (map.kind(g, i, j)) { blocks++; toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, W); see('block of ' + g.name, W[0], W[1]); }
+    for (const h of hoods(S)) for (const l of h.lots) see(h.name, l.x, l.z); for (const w of seawalls(S)) see('seawall', (w.ax + w.bx) / 2, (w.az + w.bz) / 2); for (const l of LANDMARKS) see(l.kind, l.x, l.z); for (const l of SITES) see(l.kind, l.x, l.z);
+    expect(blocks).toBeGreaterThan(60000); expect(lost).toEqual([]);
+  });
+  it('leaves the ends of the runways free: no house or tree in the clear zone, nothing through the approach surface', () => {
+    let zones = 0, things = 0; const bad: string[] = [];
+    for (const a of AIRFIELDS) for (const r of a.runways) for (const e of [-1, 1]) {
+      const t = r.hdg * DEG, ux = Math.sin(t) * e, uz = -Math.cos(t) * e, cells = new Set<string>(), at = (s: number, q: number) => [r.x * 1000 + ux * (r.len / 2 + s) - uz * q, r.z * 1000 + uz * (r.len / 2 + s) + ux * q] as const; zones++;
+      expect(obstacleLimit(...at(300, 0))).toBe(-Infinity); expect(obstacleLimit(...at(2060, 0))).toBeCloseTo(a.elev + 40, 6); expect(obstacleLimit(...at(300, 900))).toBe(Infinity); expect(obstacleLimit(...at(-300, 0))).toBe(Infinity);
+      for (let s = 0; s < 2200; s += 200) for (let q = -400; q <= 400; q += 200) { const [x, z] = at(s, q); cells.add(cell(x) + ',' + cell(z)); }
+      for (const c of cells) {
+        const [cx, cz] = c.split(',').map(Number), b = buildChunk(S, map, 1, cx, cz).solids, p = plantCell(S, map, cx, cz); for (let k = 0; k < b.length; k += SOLID_N) { things++; if (b[k + 6] > obstacleLimit(cx + b[k], cz + b[k + 1])) bad.push(a.id + ' building ' + Math.round(cx + b[k]) + ' ' + Math.round(cz + b[k + 1])); }
+        for (let k = 0; k < p.pos.length; k += 4) { things++; if (p.pos[k + 1] + SIZE[p.aux[k] & 7][0] * p.pos[k + 3] - 0.2 > obstacleLimit(cx + p.pos[k], cz + p.pos[k + 2])) bad.push(a.id + ' tree'); }
+      }
+    }
+    expect(zones).toBe(10); expect(things).toBeGreaterThan(20000); expect(bad).toEqual([]);
   });
 });
 

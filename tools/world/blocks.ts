@@ -6,7 +6,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { BlockMap, FLAG, GRIDS, K, MAP_H, MAP_W, gridAt, isArt, toWorld } from '../../src/city/lattice';
 import { corridor, useRoads } from '../../src/city/corridor';
 import type { Grid } from '../../src/city/lattice';
-import { AIRFIELDS, DISTRICTS, TOWNS } from '../../src/world/design';
+import { AIRFIELDS, DISTRICTS, TOWNS, obstacleLimit } from '../../src/world/design';
 import { fbm2, hash01 } from '../../src/world/noise';
 import { WORLD_FILES, decodeWorld } from '../../src/world/protocol';
 import { Poly, WorldShape } from '../../src/world/shape';
@@ -47,10 +47,17 @@ function classify(g: Grid, i: number, j: number): number {
   if (near < 2600 && x < 0.2e3) return h2 < 0.05 ? K.PARK : h1 < 0.75 ? K.MIXED : K.MIDTOWN; if (h2 < 0.030) return K.PARK; if (h2 < 0.042) return K.CAMPUS;
   if (art && h1 < 0.30 + 0.30 * Math.max(0, pop) + (near < 7000 ? 0.12 : 0)) return h2 < 0.62 ? K.STRIP : K.MIXED; if (pop > 0.42 && h1 < 0.35) return K.MIXED; if (pop < -0.5 && h1 < 0.25 && x < -4000) return K.INDUSTRIAL; return K.SUBURB;
 }
+/** tallest building of a kind; everything else stays below 12 m */
+const TALL: Record<number, number> = { [K.MIXED]: 45, [K.STRIP]: 34, [K.INDUSTRIAL]: 22, [K.CAMPUS]: 22, [K.DECO]: 20, [K.PORT]: 52, [K.BAYSIDE]: 116, [K.BEACH]: 146, [K.MIDTOWN]: 190, [K.FINANCE]: 210, [K.CORE]: 350 };
+/** Keeps approaches free: nothing in the clear zone, low buildings under the approach surface. */
+function approach(g: Grid, i: number, j: number, k: number): number {
+  let lim = Infinity, top = -Infinity; for (const [a, b] of [[0, 0], [1, 0], [0, 1], [1, 1], [0.5, 0.5]]) { toWorld(g, (i + a) * g.cu, (j + b) * g.cv, o); lim = Math.min(lim, obstacleLimit(o[0], o[1])); top = Math.max(top, S.at(o[0], o[1])); }
+  if (lim === Infinity) return k; if (lim < top + 12) return K.NONE; return top + (TALL[k] ?? 12) > lim ? (k === K.INDUSTRIAL ? K.LOT : K.SUBURB) : k;
+}
 const t0 = performance.now(); const count: Record<number, number> = {}; const bm = new BlockMap(map);
 for (const g of GRIDS) for (let j = g.j0; j < g.j0 + g.nj; j++) for (let i = g.i0; i < g.i0 + g.ni; i++) {
   toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, o); if (g.id === 0 && port.near(o[0], o[1], 200) && port.sd(o[0], o[1]) > -115) { const q = bm.index(g, i, j); map[q] = K.PORT; map[q + 2] = 128; map[q + 3] = 255; count[K.PORT] = (count[K.PORT] ?? 0) + 1; continue; }
-  const l = land(g, i, j); if (l < 0.3) continue; const k = classify(g, i, j); if (k === K.NONE) continue; toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, o); if (g.id < 2 && ((corridor(o[0], o[1]) < 26 && (k === K.SUBURB || k === K.VILLAGE)) || (k !== K.PARK && k !== K.GOLF && taken(g, i, j) > 0.38))) { map[bm.index(g, i, j)] = K.VERGE; } else map[bm.index(g, i, j)] = k;
+  const l = land(g, i, j); if (l < 0.3) continue; const k = approach(g, i, j, classify(g, i, j)); if (k === K.NONE) continue; toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, o); if (g.id < 2 && ((corridor(o[0], o[1]) < 26 && (k === K.SUBURB || k === K.VILLAGE)) || (k !== K.PARK && k !== K.GOLF && taken(g, i, j) > 0.38))) { map[bm.index(g, i, j)] = K.VERGE; } else map[bm.index(g, i, j)] = k;
   const q = bm.index(g, i, j); map[q + 1] = l < 0.999 ? FLAG.WATER : 0; map[q + 2] = Math.floor(hash01(i, j, 77 + g.id) * 256); map[q + 3] = 255; count[map[q]] = (count[map[q]] ?? 0) + 1;
 }
 // a street exists on every side of a developed block that is on land; parks and golf courses close the streets inside them and need none towards open land

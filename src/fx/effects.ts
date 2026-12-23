@@ -32,7 +32,7 @@ export class Effects implements Follower {
 
   event(ev: SimEvent, s: Session) {
     const v = s.view; this.q.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]);
-    if (ev.type === 'touchdown') { const g = s.ac.man.gear, a = ev.wheel ? g.mg_axle : g.ng_axle, p: V3 = this.world(v, [ev.wheel === 1 ? -a[0] : a[0], g.ground + 0.1, a[2]], [0, 0, 0]), k = sat(ev.speed / 70) * (ev.wheel ? 1 : 0.55); if (k > 0.25) this.tyre(v, p, k, ev.surf, 7); }
+    if (ev.type === 'touchdown') { const g = s.ac.man.gear, a = ev.wheel ? g.mg_axle : g.ng_axle, p: V3 = this.world(v, [ev.wheel === 1 ? -a[0] : a[0], g.ground + 0.1, a[2]], [0, 0, 0]), k = sat(ev.speed / 70) * (ev.wheel ? 1 : 0.55); if (k > 0.25) this.tyre(v, p, k, ev.surf, 10); }
     if (ev.type === 'scrape') {
       const p: V3 = [0, 0, 0], n = Math.min(9, 2 + Math.floor(v[CH.gs] / 12)); if (v[CH.gs] < 4) return;
       for (let i = 0; i < n; i++) { this.world(v, [(this.rnd() - 0.5) * 1.6, -0.9, 1 + this.rnd() * 5], p); p[1] = v[CH.groundH] + 0.05; const f = 0.55 + this.rnd() * 0.35; this.sparks.add([...p] as V3, [v[CH.vx] * f + (this.rnd() - 0.5) * 7, 1 + this.rnd() * 6, v[CH.vz] * f + (this.rnd() - 0.5) * 7], 0.35 + this.rnd() * 0.7); }
@@ -52,7 +52,7 @@ export class Effects implements Follower {
   private kind(surf: number, wet: number): PuffKind { const loose = surf >= SURF.GRASS && surf <= SURF.DIRT; return surf === SURF.WATER ? 'spray' : loose ? (wet > 0.6 ? 'spray' : 'dust') : wet > 0.35 ? 'spray' : 'smoke'; }
   private wetness = 0;
   private tyre(v: Snapshot, p: V3, k: number, surf: number, n: number) {
-    const kind = this.kind(surf, this.wetness); for (let i = 0; i < n; i++) this.puffs.add({ p: [p[0] + (this.rnd() - 0.5) * 0.4, p[1] + 0.05, p[2] + (this.rnd() - 0.5) * 0.4], v: [v[CH.vx] * (0.16 + 0.22 * this.rnd()) + (this.rnd() - 0.5) * 2, 0.7 + this.rnd() * 1.6, v[CH.vz] * (0.16 + 0.22 * this.rnd()) + (this.rnd() - 0.5) * 2], life: (kind === 'spray' ? 0.8 : 1.5) + this.rnd() * 1.4, r0: 0.18, r1: (1.1 + this.rnd() * 1.5) * (0.6 + k * 0.7), a: 0.44 * k, kind, floor: p[1] - 0.12, drag: 1.9 });
+    const kind = this.kind(surf, this.wetness); for (let i = 0; i < n; i++) { const back = this.rnd() / 40; this.puffs.add({ p: [p[0] - v[CH.vx] * back + (this.rnd() - 0.5) * 0.4, p[1] + 0.05, p[2] - v[CH.vz] * back + (this.rnd() - 0.5) * 0.4], v: [v[CH.vx] * (0.16 + 0.22 * this.rnd()) + (this.rnd() - 0.5) * 2, 0.7 + this.rnd() * 1.6, v[CH.vz] * (0.16 + 0.22 * this.rnd()) + (this.rnd() - 0.5) * 2], life: (kind === 'spray' ? 0.8 : 1.5) + this.rnd() * 1.4, r0: 0.24, r1: (1.3 + this.rnd() * 1.9) * (0.6 + k * 0.7), a: 0.30 * k, kind, floor: p[1] - 0.12, drag: 1.9 }); }
   }
 
   update(v: Snapshot, s: Session, dt: number) {
@@ -77,7 +77,7 @@ export class Effects implements Follower {
   private ground(v: Snapshot, s: Session, dt: number, pos: V3) {
     const g = s.ac.man.gear, wow = v[CH.wow], every = (i: number, rate: number) => { this.acc[i] += rate * dt; const n = Math.min(4, Math.floor(this.acc[i])); this.acc[i] -= Math.floor(this.acc[i]); return n; };
     for (let i = 0; i < 3; i++) {
-      if (!(wow & (1 << i))) continue; const a = i ? g.mg_axle : g.ng_axle, slip = Math.abs(v[CH.slipN + i]), sp = v[CH.gs], kind = this.kind(v[CH.surf], this.wetness), k = kind === 'spray' ? smooth(12, 45, sp) * 0.8 : kind === 'dust' ? smooth(6, 40, sp) : smooth(0.35, 0.95, slip) * smooth(9, 30, sp), n = every(i, 34 * k); if (n && k > 0.03) this.tyre(v, this.world(v, [i === 1 ? -a[0] : a[0], g.ground + 0.1, a[2] + 0.3], [0, 0, 0]), clamp(k, 0.2, 1), v[CH.surf], n);
+      if (!(wow & (1 << i))) continue; const a = i ? g.mg_axle : g.ng_axle, slip = Math.abs(v[CH.slipN + i]), sp = v[CH.gs], kind = this.kind(v[CH.surf], this.wetness), k = kind === 'spray' ? smooth(12, 45, sp) * 0.8 : kind === 'dust' ? smooth(6, 40, sp) : smooth(0.35, 0.95, slip) * smooth(9, 30, sp), n = every(i, 60 * k); if (n && k > 0.03) this.tyre(v, this.world(v, [i === 1 ? -a[0] : a[0], g.ground + 0.1, a[2] + 0.3], [0, 0, 0]), clamp(k, 0.2, 1), v[CH.surf], n);
     }
     // jet blast lifts spray and dust when low, slow and at high power, or when passing just above the sea at speed
     const h = v[CH.agl], thr = (v[CH.thrustL] + v[CH.thrustR]) / 300000, ground = v[CH.surf], loose = ground === SURF.WATER || (ground >= SURF.GRASS && ground <= SURF.DIRT) || this.wetness > 0.5, fast = smooth(150, 330, v[CH.tas]) * smooth(26, 7, h), blast = smooth(14, 2, h) * sat(thr * 1.3), k = loose ? Math.max(fast * (ground === SURF.WATER ? 1 : 0.7), blast) : 0, n = k > 0.03 && !v[CH.crashed] ? every(3, 60 * k) : 0;

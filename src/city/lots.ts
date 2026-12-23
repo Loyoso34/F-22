@@ -43,5 +43,7 @@ export function house(h: number, L: number, o: House): House {
 /** Is there a street along this side of the block? 0 low q, 1 high q, 2 low p, 3 high p */
 export const street = (b: Block, side: number) => (b.flags & (b.swap ? [FLAG.E, FLAG.W, FLAG.N, FLAG.S] : [FLAG.N, FLAG.S, FLAG.W, FLAG.E])[side]) !== 0;
 
+/** Colours of house walls: indices into the shared palette, chosen by `(h * 7 + seed) & 15`. */
+export const WALLS = [0, 0, 6, 4, 1, 8, 10, 9, 11, 12, 6, 0, 4, 5, 46, 0];
 /** Roof colours: indices into the shared palette, by kind group. */
 export const ROOFS = [13, 14, 15, 5, 0, 1, 16, 17], ROOFS_WHITE = [0, 0, 6, 1, 4, 13, 0, 1], ROOFS_DESERT = [5, 4, 15, 6, 36, 5, 1, 13];

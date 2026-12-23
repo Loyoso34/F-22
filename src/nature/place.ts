@@ -12,24 +12,24 @@ import type { BlockMap } from '../city/lattice';
 import { LOTS, blockAt, grove, house, isHouses, lotHash, onLand, place, street } from '../city/lots';
 import type { Block, House } from '../city/lots';
 import { portTrees } from '../city/port';
-import { DISTRICTS, PALMS } from '../world/design';
+import { DISTRICTS, PALMS, obstacleLimit } from '../world/design';
 import { fbm2, hash01, noise2 } from '../world/noise';
 import { Poly } from '../world/shape';
 import type { WorldShape } from '../world/shape';
 import { woodland } from '../world/tilegen';
-import { SP } from './species';
+import { CROWD, CROWN, SIZE, SP } from './species';
 
 const PORT_TREES = portTrees();
 
 export const TREE_CELL = 512;
-/** pos: x, y, z relative to the cell centre (height absolute) and size factor; aux: species, heading, hue, rank. Random order, so any prefix is an even thinning. */
+/** pos: x, y, z relative to the cell centre (height absolute) and size factor; aux: species (3 bits) and crowding (5 bits), heading, hue, rank. Random order, so any prefix is an even thinning. */
 export interface TreeCell { pos: Float32Array; aux: Uint8Array; }
 const W = [0, 0], H0: House = { h: 0, w: 0, d: 0, setback: 0, side: 0, roof: 0, pool: false, px: 0 }, PORT = DISTRICTS.filter((d) => d.kind === 'port').map((d) => new Poly(d.pts)), GAP = TREE_CELL / 60;
 
 export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number): TreeCell {
   const x0 = cx - TREE_CELL / 2, z0 = cz - TREE_CELL / 2, T: number[][] = [], r = new Rng((Math.imul(Math.round(cx / 512), 73856093) ^ Math.imul(Math.round(cz / 512), 19349663)) >>> 0);
   const airfields = S.fields.filter((f) => f.ground.overlaps(x0, z0, x0 + 512, z0 + 512, 80)), inside = (x: number, z: number) => x >= x0 && x < x0 + 512 && z >= z0 && z < z0 + 512;
-  const add = (x: number, z: number, sp: number, s: number, h?: number) => { if (!inside(x, z) || T.length > 5200 || onPlaza(x, z, 1)) return; const y = h ?? S.at(x, z); if (y < (h === undefined ? 0.75 : 0.15) || (h === undefined && S.inland)) return; T.push([r.next(), x - cx, y - 0.1, z - cz, s, sp, r.int(256), r.int(256)]); };
+  const add = (x: number, z: number, sp: number, s: number, h?: number) => { if (!inside(x, z) || T.length > 5200 || onPlaza(x, z, 1)) return; const y = h ?? S.at(x, z); if (y < (h === undefined ? 0.75 : 0.15) || (h === undefined && S.inland) || y + SIZE[sp][0] * s > obstacleLimit(x, z)) return; T.push([r.next(), x - cx, y - 0.1, z - cz, s, sp, r.int(256), r.int(256)]); };
   const lots: VLot[] = [], lanes: number[][] = []; for (const h of hoods(S)) { for (const l of h.lots) if (Math.abs(l.x - cx) < 460 && Math.abs(l.z - cz) < 460) lots.push(l); for (const l of h.lanes) for (let i = 1; i < l.p.length; i++) if (Math.min(l.p[i][0], l.p[i - 1][0]) < cx + 300 && Math.max(l.p[i][0], l.p[i - 1][0]) > cx - 300 && Math.min(l.p[i][1], l.p[i - 1][1]) < cz + 300 && Math.max(l.p[i][1], l.p[i - 1][1]) > cz - 300) lanes.push([...l.p[i - 1], ...l.p[i]]); }
   const taken = (x: number, z: number) => { for (const l of lots) { const c = Math.cos(l.hdg), s = Math.sin(l.hdg), a = (x - l.x) * c + (z - l.z) * s, b = -(x - l.x) * s + (z - l.z) * c; if (Math.abs(a) < l.w / 2 + 1 && b > -8 && b < l.d + 2) return true; } for (const l of lanes) { const ex = l[2] - l[0], ez = l[3] - l[1], t = Math.min(1, Math.max(0, ((x - l[0]) * ex + (z - l[1]) * ez) / (ex * ex + ez * ez))); if (hyp(x - l[0] - ex * t, z - l[1] - ez * t) < 8) return true; } return false; };
   // ---- open country, parks and golf courses: jittered grid thinned by cover
@@ -55,9 +55,19 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
   }
   for (const [x, z, s, k] of PORT_TREES) add(x, z, [SP.OAK, SP.TALL, SP.COCONUT, SP.ROYAL][k], s);
   for (const [x, z, s, royal] of PALMS) add(x, z, royal ? SP.ROYAL : SP.COCONUT, s);
-  T.sort((a, b) => a[0] - b[0]); const N = T.length, pos = new Float32Array(N * 4), aux = new Uint8Array(N * 4); T.forEach((t, k) => { pos[k * 4] = t[1]; pos[k * 4 + 1] = t[2]; pos[k * 4 + 2] = t[3]; pos[k * 4 + 3] = t[4]; aux[k * 4] = t[5]; aux[k * 4 + 1] = t[6]; aux[k * 4 + 2] = t[7]; aux[k * 4 + 3] = Math.floor((k / N) * 256); }); return { pos, aux };
+  T.sort((a, b) => a[0] - b[0]); const near = crowding(T), N = T.length, pos = new Float32Array(N * 4), aux = new Uint8Array(N * 4); T.forEach((t, k) => { pos[k * 4] = t[1]; pos[k * 4 + 1] = t[2]; pos[k * 4 + 2] = t[3]; pos[k * 4 + 3] = t[4]; aux[k * 4] = t[5] + 8 * near(t); aux[k * 4 + 1] = t[6]; aux[k * 4 + 2] = t[7]; aux[k * 4 + 3] = Math.floor((k / N) * 256); }); return { pos, aux };
 }
 
+/** How closely a tree is surrounded, 0..31: crown widths of its neighbours within 21 m, each with the share of the crown that stands above the middle of this one. */
+function crowding(T: number[][]): (t: number[]) => number {
+  const n = 24, a = TREE_CELL / n, bins: number[][][] = Array.from({ length: n * n }, () => []), at = (v: number) => Math.min(n - 1, Math.max(0, Math.floor((v + TREE_CELL / 2) / a))), span = (v: number) => Math.min(v + a, TREE_CELL / 2) - Math.max(v - a, -TREE_CELL / 2);
+  for (const t of T) bins[at(t[3]) * n + at(t[1])].push(t);
+  return (t) => {
+    const i = at(t[1]), j = at(t[3]), y = t[2] + CROWN[t[5]][1] * SIZE[t[5]][0] * t[4]; let s = 0;
+    for (let q = Math.max(0, j - 1); q <= Math.min(n - 1, j + 1); q++) for (let p = Math.max(0, i - 1); p <= Math.min(n - 1, i + 1); p++) for (const o of bins[q * n + p]) if (o !== t && Math.abs(o[1] - t[1]) < a && Math.abs(o[3] - t[3]) < a) { const [w, mid, half] = CROWN[o[5]], h = SIZE[o[5]][0] * o[4]; s += 1.6 * w * o[4] * Math.min(1, Math.max(0, (o[2] + (mid + half) * h - y) / (2 * half * h))); }
+    return Math.min(31, Math.round((s / (span(t[1]) * span(t[3])) / CROWD) * 31));
+  };
+}
 type Add = (x: number, z: number, sp: number, s: number, h?: number) => void;
 function garden(S: WorldShape, b: Block, r: Rng, add: Add, cx: number, cz: number) {
   const built = isHouses(b.k) ? null : footprints(S, b, cx, cz);

@@ -67,6 +67,13 @@ describe('manoeuvre limits', () => {
     u.pitch = -0.2; run(12); u.pitch = 0; run(2);
     expect(ac.alpha / DEG).toBeLessThan(25);
   });
+  it('keeps a useful angle of attack while the landing gear is out, whatever the stick does', () => {
+    for (const thr of [0.3, 1]) {
+      const { ac, u, run } = rig({ alt: 400, mach: 0.24, throttle: thr, fuel: 0.4, gearDown: true });
+      let hi = 0, lo = 0, i = 0; run(1); run(16, () => { u.thrL = u.thrR = thr; u.pitch = Math.floor(i++ / 240) % 2 ? -1 : 1; hi = Math.max(hi, ac.alpha); lo = Math.min(lo, ac.alpha); });
+      expect(hi / DEG).toBeGreaterThan(17); expect(hi / DEG).toBeLessThan(25); expect(lo / DEG).toBeGreaterThan(-20);
+    }
+  });
   it('mushes when stalled at idle and flies away with power', () => {
     const { ac, u, run } = rig({ alt: 6000, mach: 0.4, throttle: 0, fuel: 0.4 });
     run(30, () => { u.thrL = u.thrR = 0; u.pitch = 0.9; });

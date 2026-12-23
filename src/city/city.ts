@@ -5,7 +5,7 @@ import type { World } from '../world/world';
 import { CELL, MESH_K, SOLID_N } from './chunk';
 import type { ChunkOut } from './chunk';
 import type { UrbanGround } from './ground';
-import { TOWNS } from '../world/design';
+import { mayBeBuilt } from './lattice';
 import type { StructureKit } from './material';
 import type { Traffic } from './traffic';
 import { hyp, hyp3 } from '../core/math';
@@ -16,13 +16,11 @@ const EMPTY = new Float32Array(0);
 export class City {
   private readonly nodes = new Map<number, Node>(); private readonly root = new THREE.Group(); private tick = 0; private readonly shown: Node[] = [];
   /** scales every switching distance; set by the quality governor */
-  detail = 1; tris = 0; loading = 0; private readonly towns: { x: number; z: number; r: number }[];
+  detail = 1; tris = 0; loading = 0;
   constructor(private readonly w: World, private readonly kit: StructureKit, private readonly sprites: LightSprites, private readonly ground: UrbanGround, private readonly traffic: Traffic) {
-    w.e.scene.add(this.root); this.root.name = 'city'; w.e.onOrigin.push(() => { for (const n of this.nodes.values()) this.place(n); }); w.onUpdate.push((c) => this.update(c)); w.solids.push((x, y, z) => this.hit(x, y, z)); this.towns = TOWNS.map((t) => ({ x: t.x * 1000, z: t.z * 1000, r: t.r * 1000 + 700 }));
+    w.e.scene.add(this.root); this.root.name = 'city'; w.e.onOrigin.push(() => { for (const n of this.nodes.values()) this.place(n); }); w.onUpdate.push((c) => this.update(c)); w.solids.push((x, y, z) => this.hit(x, y, z));
   }
-  /** Could anything be built in this square? */
-  private built(x: number, z: number, s: number) { const h = s / 2; if (x + h > -23800 && x - h < 9200 && z + h > -26300 && z - h < 23400) return true; for (const t of this.towns) if (Math.abs(x - t.x) < t.r + h && Math.abs(z - t.z) < t.r + h) return true; return false; }
-  private node(lv: number, i: number, j: number): Node { const s = CELL[lv], key = ((i + 2048) * 4096 + (j + 2048)) * 4 + lv; let n = this.nodes.get(key); if (!n) { n = { lv, x: (i + 0.5) * s, y: 0, z: (j + 0.5) * s, key, o: null, lamps: null, solids: null, state: 0, used: 0, tris: 0, cars: null, parked: null }; if (!this.built(n.x, n.z, s)) { n.state = 2; n.solids = EMPTY; } this.nodes.set(key, n); } n.used = this.tick; return n; }
+  private node(lv: number, i: number, j: number): Node { const s = CELL[lv], key = ((i + 2048) * 4096 + (j + 2048)) * 4 + lv; let n = this.nodes.get(key); if (!n) { n = { lv, x: (i + 0.5) * s, y: 0, z: (j + 0.5) * s, key, o: null, lamps: null, solids: null, state: 0, used: 0, tris: 0, cars: null, parked: null }; if (!mayBeBuilt(n.x, n.z, s)) { n.state = 2; n.solids = EMPTY; } this.nodes.set(key, n); } n.used = this.tick; return n; }
   private want(n: Node) { if (n.state === 0) this.load(n); return n.state === 2; }
   private load(n: Node) {
     n.state = 1; this.loading++; const near = [4000, 3000, 2000, 6000][n.lv];
@@ -41,10 +39,10 @@ export class City {
     this.cam[0] = c[0]; this.cam[1] = c[1]; this.cam[2] = c[2]; this.tick++; const k = this.detail; this.ground.houseFar.value = 2300 * k; this.ground.bigFar.value = 7500 * k; this.ground.update(this.w.e.origin, c);
     for (const n of this.shown) { if (n.o) n.o.visible = false; if (n.lamps) n.lamps.visible = false; } this.shown.length = 0; this.tris = 0; const R = 70000, i0 = Math.floor((c[0] - R) / 4096), i1 = Math.floor((c[0] + R) / 4096), j0 = Math.floor((c[2] - R) / 4096), j1 = Math.floor((c[2] + R) / 4096);
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const x = (i + 0.5) * 4096, z = (j + 0.5) * 4096; if (!this.built(x, z, 4096)) continue; const d = this.dist(x, z, 4096); if (d > R) continue; const top = this.node(3, i, j), ready = this.want(top);
+      const x = (i + 0.5) * 4096, z = (j + 0.5) * 4096; if (!mayBeBuilt(x, z, 4096)) continue; const d = this.dist(x, z, 4096); if (d > R) continue; const top = this.node(3, i, j), ready = this.want(top);
       if (d > 7500 * k) { if (ready) this.show(top); continue; }
       for (let b = 0; b < 4; b++) for (let a = 0; a < 4; a++) {
-        const p = i * 4 + a, q = j * 4 + b, mx = (p + 0.5) * 1024, mz = (q + 0.5) * 1024; if (!this.built(mx, mz, 1024)) continue; const e = this.dist(mx, mz, 1024), mid = this.node(2, p, q), mr = this.want(mid);
+        const p = i * 4 + a, q = j * 4 + b, mx = (p + 0.5) * 1024, mz = (q + 0.5) * 1024; if (!mayBeBuilt(mx, mz, 1024)) continue; const e = this.dist(mx, mz, 1024), mid = this.node(2, p, q), mr = this.want(mid);
         if (e < 2000 * k) { let all = true; const n0 = this.shown.length, t0 = this.tris; for (let u = 0; u < 4; u++) if (!this.leaf(p * 2 + (u & 1), q * 2 + (u >> 1))) all = false; if (!all && mr) { this.shown.length = n0; this.tris = t0; this.show(mid); } }
         else if (mr) this.show(mid);
       }

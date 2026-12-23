@@ -125,6 +125,16 @@ export const AIRFIELDS: Airfield[] = [
     tower: off([-168, 52], 114, 160, 420), socks: [off([-168, 52], 114, -700, 90)],
   },
 ];
+/** Both ends of every runway: threshold in metres, direction of the approach lights, length and shape of the zone that stays empty. */
+const ENDS = AIRFIELDS.flatMap((a) => a.runways.flatMap((r) => [-1, 1].map((e) => { const t = (r.hdg * Math.PI) / 180, ux = Math.sin(t) * e, uz = -Math.cos(t) * e, base = a.id === 'halcyon'; return { x: r.x * 1000 + (ux * r.len) / 2, z: r.z * 1000 + (uz * r.len) / 2, ux, uz, elev: a.elev, clear: base ? 914 : 800, half: base ? 457 : 0 }; })));
+/**
+ * Highest altitude anything may reach in front of a runway. Nothing at all stands in the clear zone (-Infinity); beyond it a
+ * surface rises 1:50 from 60 m before the threshold and widens by 15 % on each side. Infinity away from the approaches.
+ */
+export function obstacleLimit(x: number, z: number): number {
+  let m = Infinity; for (const e of ENDS) { const dx = x - e.x, dz = z - e.z, s = dx * e.ux + dz * e.uz; if (s < 0 || s > 6000) continue; const a = Math.abs(dz * e.ux - dx * e.uz), w = 150 + 0.15 * s; if (s < e.clear && a < Math.max(w, e.half)) return -Infinity; if (a < w) m = Math.min(m, e.elev + (s - 60) / 50); } return m;
+}
+
 function xy(p: Pt) { return { x: p[0], z: p[1] }; }
 
 // ------------------------------------------------------------------ major roads: width in metres, `deck` marks elevated or bridge spans

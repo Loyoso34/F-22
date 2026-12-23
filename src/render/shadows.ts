@@ -85,20 +85,32 @@ export class Shadows {
     const occ = t(-0.5, -0.5).add(t(0.5, -0.5)).add(t(-0.5, 0.5)).add(t(0.5, 0.5)).mul(0.25);
     return occ.mul(step(lat, 1.4)).mul(step(-3, along)).mul(this.air.valid).mul(this.strength).mul(smoothstep(3200, 1200, along)).oneMinus();
   });
-  /** World shadows (buildings, trees, structures) at a point. */
-  readonly world = fn(([p, n]) => {
-    const [a, b, c] = this.cascades;
+  /** Samples only the finest cascade that covers the point, with a short cross-fade. */
+  private pick(p: N, A: () => N, B: () => N, C: () => N, beyond: N): N {
     const e = (m: ShadowMap) => { const d = p.sub(m.center); return max(abs(dot(d, m.right)), abs(dot(d, m.up))).div(m.radius); };
-    const ea = e(a).toVar(), eb = e(b).toVar(), ec = e(c).toVar(), s = float(1).toVar(), nl = dot(n, a.to), sinT = sqrt(saturate(nl.mul(nl).oneMinus())).toVar();
-    // step off the surface: about two texels at grazing light, where the filter would otherwise reach below a flat surface and darken it in stripes
-    const near = (m: ShadowMap, k0: number, k1: number, bias: number) => m.coords(p.add(n.mul(sinT.mul((k1 * 2) / m.size).add(k0 / m.size).mul(m.radius))), m.radius.mul((bias * 2) / m.size)), A = () => this.pcf(a, near(a, 0.8, 1.7, 0.5), false), B = () => this.pcf(b, near(b, 0.6, 1.2, 0.5), false), C = () => this.pcf(c, c.coords(p.add(n.mul(3.5)), float(1.8)), false);
-    // only the finest cascade that covers the point is sampled, with a short cross-fade
+    const [a, b, c] = this.cascades, ea = e(a).toVar(), eb = e(b).toVar(), ec = e(c).toVar(), s = float(beyond).toVar();
     If(ea.lessThan(0.98), () => {
       s.assign(A()); If(ea.greaterThan(0.86), () => { s.assign(mix(s, B(), smoothstep(0.86, 0.98, ea))); });
     }).ElseIf(eb.lessThan(0.98), () => {
       s.assign(B()); If(eb.greaterThan(0.86), () => { s.assign(mix(s, C(), smoothstep(0.86, 0.98, eb))); });
-    }).ElseIf(ec.lessThan(0.98), () => { s.assign(mix(C(), float(1), smoothstep(0.80, 0.98, ec))); });
+    }).ElseIf(ec.lessThan(0.98), () => { s.assign(mix(C(), beyond, smoothstep(0.80, 0.98, ec))); });
     return mix(float(1), s, a.valid.mul(this.strength));
+  }
+  /** World shadows (buildings, trees, structures) at a point. */
+  readonly world = fn(([p, n]) => {
+    const [a, b, c] = this.cascades, nl = dot(n, a.to), sinT = sqrt(saturate(nl.mul(nl).oneMinus())).toVar();
+    // step off the surface: about two texels at grazing light, where the filter would otherwise reach below a flat surface and darken it in stripes
+    const near = (m: ShadowMap, k0: number, k1: number, bias: number) => m.coords(p.add(n.mul(sinT.mul((k1 * 2) / m.size).add(k0 / m.size).mul(m.radius))), m.radius.mul((bias * 2) / m.size));
+    return this.pick(p, () => this.pcf(a, near(a, 0.8, 1.7, 0.5), false), () => this.pcf(b, near(b, 0.6, 1.2, 0.5), false), () => this.pcf(c, c.coords(p.add(n.mul(3.5)), float(1.8)), false), float(1));
+  });
+  /**
+   * The same for a point in the crown of a tree that reaches `out` metres towards the light. The widest map is too coarse to
+   * tell crowns apart: there the point is taken clear of its neighbours, whose average shade `own` is worked out by the caller.
+   * `far` 0..1: how little is left of the trees in the finer maps, where they stop casting shadows with distance.
+   */
+  readonly crown = fn(([p, out, own, far]) => {
+    const [a, b, c] = this.cascades, q = p.add(a.to.mul(out)).add(vec3(0, 0.6, 0)).toVar(), kept = mix(float(1), own, far).toVar();
+    return this.pick(p, () => this.pcf(a, a.coords(q, a.radius.mul(1 / a.size)), false).mul(kept), () => this.pcf(b, b.coords(q, b.radius.mul(1 / b.size)), false).mul(kept), () => this.pcf(c, c.coords(p.add(a.to.mul(28)), float(1.8)), false).mul(own), own);
   });
 
   update(r: THREE.WebGPURenderer, scene: THREE.Scene, o: { light: THREE.Vector3; cam: THREE.Vector3; fwd: THREE.Vector3; aircraft: THREE.Vector3 | null; world: boolean; force?: boolean; send: () => void }) {

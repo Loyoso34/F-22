@@ -4,7 +4,7 @@ import { AIRFIELDS, LINE, SPOTS } from '../world/design';
 import type { Airfield, Runway } from '../world/design';
 import type { SurfaceDeps } from '../world/terrain';
 import { groundLight } from '../world/terrain';
-import { Discard, Fn, If, abs, attribute, cos, dot, exp, float, floor, fract, fwidth, length, max, mix, modelWorldMatrix, normalize, reflect, saturate, screenUV, select, sign, sin, smoothstep, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Discard, Fn, If, abs, attribute, cos, dot, exp, exp2, float, floor, fract, fwidth, length, log2, max, mix, modelWorldMatrix, normalize, reflect, saturate, screenUV, select, sign, sin, smoothstep, step, texture, uniform, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { dataTexture, rawMaterial } from '../render/gpu';
 import { makeCurve, toClipNear } from '../render/space';
@@ -53,7 +53,7 @@ const FT = 0.3048;
 export class AirfieldSurface {
   readonly mesh: THREE.Mesh; readonly frame: FieldFrame; private readonly lights = uniform(0);
   /** runway centres relative to the floating origin; created up front because shaders are built lazily */
-  private readonly centers: [N, Runway][]; /** first stand of the flight line */ private readonly line: N = uniform(new THREE.Vector2());
+  private readonly centers: [N, Runway][]; /** first stand of the flight line */ private readonly line: N = uniform(new THREE.Vector2()); /** north-west corner of the field: joints and stains stay put when the origin moves */ private readonly corner: N = uniform(new THREE.Vector2());
   constructor(readonly d: SurfaceDeps, readonly field: Airfield, sdf: Uint8Array, glow: Uint8Array) {
     this.centers = field.runways.map((r) => [uniform(new THREE.Vector2()), r]);
     digits ??= dataTexture(makeDigits(), GW * GLYPHS.length, GH, THREE.RedFormat, THREE.UnsignedByteType, { mip: true, aniso: 8 });
@@ -62,11 +62,11 @@ export class AirfieldSurface {
     const g = new THREE.PlaneGeometry(1, 1, 48, 48); g.rotateX(-Math.PI / 2); g.translate(0.5, 0, 0.5); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0, 0.5), 1);
     this.mesh = new THREE.Mesh(g, this.material(tex, gt)); this.mesh.scale.set(f.nx * SDF_CELL, 1, f.nz * SDF_CELL); this.mesh.layers.set(LAYER.MAIN); this.mesh.renderOrder = 5; this.mesh.name = 'airfield ' + field.id;
   }
-  place(o: readonly number[]) { this.mesh.position.set(this.frame.x0 - o[0], this.frame.elev, this.frame.z0 - o[2]); const m = (v: number) => ((v % 4096) + 4096) % 4096 - v, b = SPOTS.basin; basin.value.set(b.x * 1000 + m(o[0]), b.z * 1000 + m(o[2]), 1 / (b.r * b.r), b.depth); }
+  place(o: readonly number[]) { this.mesh.position.set(this.frame.x0 - o[0], this.frame.elev, this.frame.z0 - o[2]); this.corner.value.set(this.frame.x0 - o[0], this.frame.z0 - o[2]); const m = (v: number) => ((v % 4096) + 4096) % 4096 - v, b = SPOTS.basin; basin.value.set(b.x * 1000 + m(o[0]), b.z * 1000 + m(o[2]), 1 / (b.r * b.r), b.depth); }
   set lightsOn(v: number) { this.lights.value = v; }
 
   /** One runway in its own frame: a along (metres from the centre), b across. Returns [inside weight] and writes albedo and wear. */
-  private runway(r: Runway, P: N, alb: N, rough: N, pave: N, noise: THREE.Texture, glow: N) {
+  private runway(r: Runway, P: N, alb: N, rough: N, pave: N, noise: THREE.Texture, glow: N, grit: N) {
     const t = r.hdg * DEG, ux = Math.sin(t), uz = -Math.cos(t), hl = r.len / 2, hw = r.wid / 2, c = this.centers.find((q) => q[1] === r)![0];
     const q = P.xz.sub(c).toVar(), a = q.x.mul(ux).add(q.y.mul(uz)).toVar(), b = q.x.mul(-uz).add(q.y.mul(ux)).toVar(), fa = fwidth(a).add(1e-4).toVar(), fb = fwidth(b).add(1e-4).toVar();
     If(abs(a).lessThan(hl + 62).and(abs(b).lessThan(hw + 8.5)), () => {
@@ -74,7 +74,9 @@ export class AirfieldSurface {
       const X = abs(x).toVar(), g1 = texture(noise, vec2(a, b).mul(1 / 47)).toVar(), g2 = texture(noise, vec2(a, b).mul(1 / 5.1)).toVar(), conc = r.surface === 'concrete';
       const base = conc ? vec3(0.262, 0.252, 0.232) : vec3(0.098, 0.099, 0.099), body = saturate(float(hw + 0.6).sub(X).div(fb).add(0.5)).mul(saturate(s.add(0.5).div(fa).add(0.5))).toVar();
       // traffic and rain draw dirt out along the runway; patches without direction stay faint
-      const drawn = texture(noise, vec2(b.div(3.3), a.div(260))).g.sub(0.5).mul(0.34).add(texture(noise, vec2(b.div(1.15), a.div(74)).add(0.21)).r.sub(0.5).mul(0.16)), surf = base.mul(g1.r.sub(0.5).mul(0.18).add(g2.g.sub(0.5).mul(0.20)).add(drawn).add(1)).toVar();
+      const drawn = texture(noise, vec2(b.div(3.3), a.div(260))).g.sub(0.5).mul(0.34).add(texture(noise, vec2(b.div(1.15), a.div(74)).add(0.21)).r.sub(0.5).mul(0.16)), surf = base.mul(g1.r.sub(0.5).mul(0.18).add(g2.g.sub(0.5).mul(0.20)).add(drawn).add(1)).mul(grit.mul(conc ? 0.75 : 1.15).add(1)).toVar();
+      // grooves across the runway drain the rain: 6 mm wide, every 38 mm
+      surf.mulAssign(stripe(a.div(0.038), float(0.17), fa.div(0.038)).mul(conc ? -0.42 : -0.30).add(1));
       if (conc) {
         const jl = stripe(b.div(7.62).add(0.5), float(0.006), fb.div(7.62)), jt = stripe(a.div(6.1), float(0.006), fa.div(6.1)); surf.mulAssign(max(jl, jt).mul(-0.55).add(1)); surf.mulAssign(hash21(vec2(floor(a.div(6.1)), floor(b.div(7.62).add(0.5)))).sub(0.5).mul(0.19).add(1));
       } else surf.mulAssign(stripe(b.div(7.6).add(0.5), float(0.008), fb.div(7.6)).mul(-0.35).add(1).mul(hash21(vec2(floor(b.div(7.6).add(0.5)), floor(a.div(700)))).sub(0.5).mul(0.14).add(1)));
@@ -89,7 +91,8 @@ export class AirfieldSurface {
       paint.assign(max(paint, box(11, 20.1, 311, 356.7)));
       for (const [at, k] of [[152.4, 3], [457.2, 2], [609.6, 2], [762, 1], [914.4, 1]]) paint.assign(max(paint, stripe(X.sub(11).div(3.35), float(0.546), fb.div(3.35)).mul(step(10.9, X)).mul(step(X, 11 + k * 3.35)).mul(bandAA(s, float(at), float(at + 22.9), fa))));
       paint.assign(max(paint, box(hw - 1.4, hw - 0.49, 0, hl)));
-      const wear = smoothstep(0.30, 0.62, g2.r.mul(0.6).add(g1.g.mul(0.5))).mul(0.55).add(0.42).toVar();
+      // paint goes from the grains that stand out first, so worn places look speckled from close by and grey from afar
+      const held = smoothstep(0.30, 0.62, g2.r.mul(0.6).add(g1.g.mul(0.5))).mul(0.55).add(0.42).toVar(), wear = saturate(held.sub(grit.mul(held.oneMinus().mul(held).mul(9)))).toVar();
       surf.assign(mix(surf, vec3(0.60, 0.60, 0.575), paint.mul(wear)));
       // --- rubber laid down by thousands of touchdowns: two main-gear lanes, long streaks
       const tdz = exp(s.sub(430).div(250).pow(2).negate()).add(exp(s.sub(760).div(420).pow(2).negate()).mul(0.35)), lane = exp(X.sub(4.6).div(2.3).pow(2).negate()).add(exp(x.div(1.3).pow(2).negate()).mul(0.40)), streak = texture(noise, vec2(b.div(4.3), a.div(620))).r.mul(0.9).add(texture(noise, vec2(b.div(1.7), a.div(210)).add(0.37)).g.mul(0.7)).sub(0.35);
@@ -110,28 +113,30 @@ export class AirfieldSurface {
     const vertex = Fn(() => { const q = attribute('position', 'vec3'), p = modelWorldMatrix.mul(vec4(q, 1)).xyz.toVar(); p.y.addAssign(0.02); vP.assign(p); vU.assign(q.xz); return toClipNear(curve(p), 0.0006); })();
     const fragment = Fn(() => {
       const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist);
-      const W = P.xz.add(F.originMod).toVar(), s = texture(sdf, vU).rg.sub(0.5).mul(2 * SDF_RANGE).toVar(), g1 = texture(noise, W.mul(1 / 53)).toVar(), g2 = texture(noise, W.mul(1 / 6.3)).toVar(), px = fwidth(W.x).add(fwidth(W.y)).mul(0.6).add(1e-4).toVar();
-      const alb = vec3(0.108, 0.109, 0.108).mul(g1.r.sub(0.5).mul(0.55).add(g2.g.sub(0.5).mul(0.30)).add(1)).toVar(), rough = float(0.88).toVar(), pave = float(0).toVar(), glow = vec3(0).toVar();
+      const W = P.xz.sub(this.corner).toVar(), s = texture(sdf, vU).rg.sub(0.5).mul(2 * SDF_RANGE).toVar(), g1 = texture(noise, W.mul(1 / 53)).toVar(), g2 = texture(noise, W.mul(1 / 6.3)).toVar(), px = fwidth(W.x).add(fwidth(W.y)).mul(0.6).add(1e-4).toVar();
+      // grain that shows when standing on it. Its tile grows with the distance and always covers at least a hundred pixels, so it never looks woven
+      const zoom = max(log2(px.mul(100 / 0.23)), 0).toVar(), step2 = floor(zoom).toVar(), tile = exp2(step2).mul(0.23).toVar(), lod = log2(px.mul(256).div(tile)).toVar(), far = float(1).div(px.div(0.012).add(1)).toVar(), fine = texture(noise, W.div(tile).add(step2.mul(0.37))).level(lod).sub(0.5).toVar(), coarse = texture(noise, W.div(tile.mul(2)).add(step2.add(1).mul(0.37))).level(lod.sub(1)).sub(0.5).toVar(), grain = mix(fine, coarse, zoom.sub(step2)).mul(far).toVar();
+      const speck = mix(fine.a.mul(exp2(max(lod, 0))), coarse.a.mul(exp2(max(lod.sub(1), 0))), zoom.sub(step2)).mul(far), grit = grain.r.mul(0.50).add(speck.mul(0.80)).toVar(), relief = grain.rg.mul(far.mul(far)).mul(0.34).toVar();
+      const alb = vec3(0.108, 0.109, 0.108).mul(g1.r.sub(0.5).mul(0.55).add(g2.g.sub(0.5).mul(0.30)).add(1)).mul(grit.mul(1.2).add(1)).toVar(), rough = float(0.88).toVar(), pave = float(0).toVar(), glow = vec3(0).toVar();
       // concrete aprons: 6 m slabs, sealed joints, replaced slabs, oil and hydraulic stains
       const cz = this.field.runways[0].hdg * DEG, R = vec2(W.x.mul(Math.sin(cz)).sub(W.y.mul(Math.cos(cz))), W.x.mul(Math.cos(cz)).add(W.y.mul(Math.sin(cz)))).toVar(), cell = floor(R.div(6.1)).toVar(), h = hash21(cell).toVar();
       const j = max(stripe(R.x.div(6.1), float(0.0075), px.div(6.1)), stripe(R.y.div(6.1), float(0.0075), px.div(6.1))), slab = vec3(0.300, 0.288, 0.262).mul(h.sub(0.5).mul(0.17).add(1).add(step(0.982, h).mul(0.12)).sub(step(h, 0.014).mul(0.13))).mul(g1.r.sub(0.5).mul(0.16).add(g2.g.sub(0.5).mul(0.14)).add(1)).mul(j.mul(-0.62).add(1)).toVar();
       slab.mulAssign(smoothstep(0.56, 0.86, texture(noise, W.mul(1 / 27)).g).mul(smoothstep(0.52, 0.78, g1.g)).mul(-0.24).add(1));
       slab.mulAssign(cracks(R.div(6.1), [6.1, 6.1], vec2(px), g2.r, 0.075, 0.4).mul(-0.5).add(1));
-      // grain that shows when standing on it
-      const near = texture(noise, W.mul(1 / 0.87)), grain = texture(noise, W.mul(1 / 0.19)); slab.mulAssign(near.r.sub(0.5).mul(0.30).add(grain.g.sub(0.5).mul(0.24)).add(1));
+      slab.mulAssign(grit.mul(0.75).add(1));
       if (this.field.id === 'halcyon') {
         // parking places: drips of oil and hydraulic fluid under the engines, soot behind the nozzles, grey tyre tracks along the lead-in line
         const q = P.xz.sub(this.line).toVar(), i = floor(q.x.div(LINE.pitch).add(0.5)).clamp(0, LINE.n - 1), sx = q.x.sub(i.mul(LINE.pitch)).toVar(), sz = q.y.add(step(LINE.shade - 0.5, i).mul(4)).toVar(), on = step(abs(sx), 9).mul(step(abs(sz.add(6)), 24));
-        const drip = smoothstep(0.50, 0.68, texture(noise, W.mul(1 / 3.1)).r.mul(0.6).add(near.g.mul(0.4))).mul(exp(sx.div(1.5).pow(2).negate())).mul(exp(sz.add(2.2).div(3.6).pow(2).negate())), soot = exp(abs(sx).sub(0.67).div(1.1).pow(2).negate()).mul(smoothstep(-5.5, -9, sz)).mul(smoothstep(-25, -11, sz)).mul(g2.r.mul(0.7).add(0.35)), tyres = exp(abs(abs(sx).sub(1.615)).div(0.16).pow(2).negate()).mul(smoothstep(-2.5, 0, sz)).mul(g1.g.mul(0.6).add(0.2));
+        const drip = smoothstep(0.50, 0.68, texture(noise, W.mul(1 / 3.1)).r.mul(0.6).add(texture(noise, W.mul(1 / 0.87)).g.mul(0.4))).mul(exp(sx.div(1.5).pow(2).negate())).mul(exp(sz.add(2.2).div(3.6).pow(2).negate())), soot = exp(abs(sx).sub(0.67).div(1.1).pow(2).negate()).mul(smoothstep(-5.5, -9, sz)).mul(smoothstep(-25, -11, sz)).mul(g2.r.mul(0.7).add(0.35)), tyres = exp(abs(abs(sx).sub(1.615)).div(0.16).pow(2).negate()).mul(smoothstep(-2.5, 0, sz)).mul(g1.g.mul(0.6).add(0.2));
         slab.mulAssign(drip.mul(0.62).add(soot.mul(0.42)).add(tyres.mul(0.30)).mul(on).clamp(0, 0.8).oneMinus());
       }
       alb.assign(mix(alb, slab, saturate(s.g.div(px).add(0.5))));
       // taxiway edge line pair, following the pavement outline
       const e = s.r, el = max(bandAA(e, float(2.6), float(2.76), px), bandAA(e, float(2.92), float(3.08), px)).mul(step(s.g, 1)); alb.assign(mix(alb, vec3(0.50, 0.30, 0.035), el.mul(g2.r.mul(0.7).add(0.35))));
-      for (const r of this.field.runways) this.runway(r, P, alb, rough, pave, noise, glow);
+      for (const r of this.field.runways) this.runway(r, P, alb, rough, pave, noise, glow, grit);
       const rag = g2.r.sub(0.5).mul(1.6).add(g1.g.sub(0.5).mul(1.2)), cov = max(saturate(e.add(rag.mul(0.7)).div(max(px, 0.12)).add(0.5)), pave).toVar(); Discard(cov.lessThan(0.02));
       alb.mulAssign(smoothstep(-0.5, 2.2, e.add(pave.mul(9))).mul(0.4).add(0.6));
-      const N0 = vec3(0, 1, 0), n = normalize(vec3(g2.r.sub(0.5).mul(0.05), 1, g2.g.sub(0.5).mul(0.05))), pud = puddle(W, g1.r, texture(noise, W.mul(1 / 17)).g, g2.r, F.wet, j.add(pave.mul(1.3))).toVar(), film = smoothstep(0.45, 1, F.wet).toVar(); alb.mulAssign(F.wet.mul(-0.5).add(1)); rough.assign(mix(mix(rough, mix(float(0.34), float(0.15), film), F.wet), float(0.045), pud));
+      const N0 = vec3(0, 1, 0), n = normalize(vec3(g2.r.sub(0.5).mul(0.05).add(relief.x), 1, g2.g.sub(0.5).mul(0.05).add(relief.y))), pud = puddle(P.xz.add(F.originMod), g1.r, texture(noise, W.mul(1 / 17)).g, g2.r, F.wet, j.add(pave.mul(1.3))).toVar(), film = smoothstep(0.45, 1, F.wet).toVar(); alb.mulAssign(F.wet.mul(-0.5).add(1)); rough.assign(mix(mix(rough, mix(float(0.34), float(0.15), film), F.wet), float(0.045), pud));
       // standing water shows aircraft, hangars and lamps upside down
       const q = normalize(mix(n, N0, pud)).toVar(), R2 = reflect(V.negate(), q).toVar(), env = light.env(R2, rough).toVar(); if (this.d.mirror) If(F.wet.greaterThan(0.02), () => { env.assign(mix(env, this.d.mirror!.reflect(P, R2, mix(mix(float(0.055), float(0.03), film), float(0.0025), pud), env, screenUV, dist), smoothstep(0.02, 0.2, F.wet))); });
       const out = light.shade({ albedo: alb, N: q, V, rough, shadow: groundLight(this.d, P, N0), light: light.lightAt(P.y), env }).toVar();

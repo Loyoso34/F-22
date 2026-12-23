@@ -95,7 +95,8 @@ export class Fcs {
     if (!Number.isNaN(gRef) && neutral) n0 += clamp((gRef - s.gamma) * 0.9 * V / g, -1.6, 2.2) * hold * (1 - rolling) * Math.sign(cphi);
 
     // lift available sets the achievable load factor; the stick is scaled to it so response stays uniform
-    const aSoft = lerp(26, 18, sat((s.mach - 0.55) / 0.5)) * DEG;
+    // with the landing gear out the angle of attack stays in the range that is useful for approach and take-off
+    const dirty = smooth(0.3, 0.9, gearDown), aSoft = Math.min(lerp(26, 18, sat((s.mach - 0.55) / 0.5)), lerp(26, F22.alphaGear, dirty)) * DEG;
     const nLim = F22.gMax, nMin = F22.gMin;
     const w1 = W / qS;
     let nTop = Math.min(nLim, this.nAt(aSoft, s) / w1);
@@ -112,7 +113,7 @@ export class Fcs {
     let aCmd = alphaForCL(clamp(n * w1, -1.4, 1.75), s.mach);
     // high-alpha region past the soft stop, only where it cannot exceed the load limit
     const slowEnough = 1 - smooth(0.55, 1.0, (this.nAt(24 * DEG, s) / w1) / nLim);
-    const aHigh = (this.tvc ? 62 : 38) * DEG;
+    const aHigh = lerp((this.tvc ? 62 : 38) * DEG, aSoft, dirty);
     this.limiter = '';
     if (outer > 0 && slowEnough > 0) {
       aCmd = lerp(Math.min(aCmd, aSoft), lerp(aSoft, aHigh, slowEnough), outer);
@@ -132,7 +133,7 @@ export class Fcs {
     if (over > 0) aCmd -= over * w1 / slope * 1.6;
     const under = s.nz - (nMin + 0.1);
     if (under < 0) aCmd -= under * w1 / slope * 1.2;
-    this.alphaCmd = aCmd;
+    aCmd = Math.max(aCmd, -16 * DEG); this.alphaCmd = aCmd;
     const kA = lerp(1.7, 2.7, sat(s.qbar / 9000));
     const gRate = (g / V) * (s.nz - cth * cphi);       // rotation of the flight path in the plane of symmetry
     const qMax = lerp(62, 40, sat(s.ias / 260)) * DEG;

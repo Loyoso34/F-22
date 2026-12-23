@@ -22,6 +22,8 @@ export const F22 = {
   tvMax: 20 * DEG,
   // limits
   gMax: 9, gMin: -3, vneCas: 411, machMax: 2.25,
+  /** ESTIMATE: angle of attack limit in degrees while the landing gear is out. */
+  alphaGear: 21,
 } as const;
 
 /** Surface travel (rad) and no-load rate (rad/s). ESTIMATES typical of electro-hydraulic fighter actuators. */

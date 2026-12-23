@@ -1,16 +1,16 @@
 import * as THREE from 'three/webgpu';
-import { If, abs, clamp, cos, dot, exp, exp2, log2, float, floor, fract, int, ivec2, length, max, min, mix, mod, pow, saturate, select, sin, smoothstep, step, texture, textureLoad, uint, uniform, uniformArray, vec2, vec3, vec4 } from '../render/tsl';
+import { If, abs, clamp, cos, dot, exp, exp2, log2, float, floor, fract, int, ivec2, length, max, min, mix, mod, pow, saturate, select, sign, sin, smoothstep, step, texture, textureLoad, uint, uniform, uniformArray, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { V3 } from '../core/math';
 import { TOWNS } from '../world/design';
 import { dataTexture } from '../render/gpu';
 import type { FrameUniforms } from '../render/lighting';
-import { GRIDS, K, MAP_H, MAP_W } from './lattice';
+import { GRIDS, K, MAP_H, MAP_W, METRO } from './lattice';
 import type { BlockMap, Grid } from './lattice';
-import { NIT, bandAA, carHashNode, hash21 } from './material';
+import { NIT, bandAA, carHashNode, hash21, stripe } from './material';
 import { PALETTE } from './mesh';
 import { portGround } from './portground';
-import { ROOFS, ROOFS_DESERT, ROOFS_WHITE } from './lots';
+import { ROOFS, ROOFS_DESERT, ROOFS_WHITE, WALLS } from './lots';
 import { BAY, BAY_MAX, KERB_MAX, MARGIN, PARK_FAR, ROWS, SPACE, YARD_MAX } from './parking';
 import { COLOURS } from './slots';
 
@@ -24,11 +24,12 @@ export class UrbanGround {
   private readonly ex = uniformArray([0, 1, 2].map(() => new THREE.Vector4()), 'vec4');
   readonly abs = uniform(new THREE.Vector2()); /** centre and half extent of the nearest town, and 1 if it lies in the desert */ private readonly box = uniform(new THREE.Vector4());
   /** beyond this distance houses exist only as painted roofs, and larger buildings beyond the second value */
-  readonly houseFar = uniform(2300); readonly bigFar = uniform(7500);
+  readonly houseFar = uniform(2300); readonly bigFar = uniform(7500); /** where the last tree cards fade out */ readonly treeFar = uniform(2600);
   readonly lamps = uniform(1); readonly litShare = uniform(0.5);
   /** parked cars nearer than this are vehicles, of which only the shade is painted */
   readonly parkFar = uniform(PARK_FAR); private readonly paint = uniformArray(COLOURS.map((c) => new THREE.Vector3(...c)), 'vec3');
   private readonly roofs = uniformArray([...ROOFS, ...ROOFS_WHITE, ...ROOFS_DESERT].map((i) => new THREE.Vector3(...PALETTE[i])), 'vec3');
+  private readonly walls = uniformArray(WALLS.map((i) => new THREE.Vector3(...PALETTE[i])), 'vec3');
   constructor(m: BlockMap, private readonly F: FrameUniforms, private readonly noise: THREE.Texture) { this.map = dataTexture(m.d, MAP_W, MAP_H, THREE.RGBAFormat, THREE.UnsignedByteType, {}); this.map.minFilter = this.map.magFilter = THREE.NearestFilter; }
   /** Call every frame: the nearest town becomes the third grid. */
   update(o: V3, cam: V3) {
@@ -38,7 +39,7 @@ export class UrbanGround {
   }
   town: Grid = GRIDS[2]; private readonly tp = uniform(new THREE.Vector4(150, 90, 4, 5));
 
-  private readonly inMetro = (X: N, Z: N) => X.greaterThan(-23800).and(X.lessThan(11700)).and(Z.greaterThan(-26300)).and(Z.lessThan(23400));
+  private readonly inMetro = (X: N, Z: N) => X.greaterThan(METRO.x0).and(X.lessThan(METRO.x1)).and(Z.greaterThan(METRO.z0)).and(Z.lessThan(METRO.z1));
   /** Is a point where streets may be? Everything else needs no look at the block map. The same areas as `gridAt`. */
   near(p: N): N { const d = abs(p.xz.sub(this.box.xy)); return this.inMetro(p.x.add(this.abs.x), p.z.add(this.abs.y)).or(max(d.x, d.y).lessThan(this.box.z)); }
   /**
@@ -48,13 +49,22 @@ export class UrbanGround {
    * `mask` says how much of the pixel is covered: all of a built-up lot, but only the street beside open land and parks.
    * Its edges come from the street plan, not from the tile, whose cells would show as teeth. Returns nodes assigned
    * inside the caller's branch.
+   *
+   * Distant houses are painted the way they project onto the ground: the roof moves away from the viewer by the height of
+   * the walls, and the walls fill what it leaves. `stand` is the share of such upright surfaces in the pixel, `lit` the
+   * sunlight they receive (`sun`: direction towards the light).
    */
-  surface(p: N, dx: N, dy: N, dist: N, painted: N, tileMask: N, up: N, built: N): { alb: N; rough: N; emit: N; mask: N; flat: N } {
-    const alb = vec3(painted).toVar(), rough = float(0.9).toVar(), emit = vec3(0).toVar(), mask = float(0).toVar(), flat = float(1).toVar(), X = p.x.add(this.abs.x).toVar(), Z = p.z.add(this.abs.y).toVar();
+  surface(p: N, dx: N, dy: N, dist: N, painted: N, tileMask: N, up: N, built: N, sun: N): { alb: N; rough: N; emit: N; mask: N; stand: N; lit: N } {
+    const alb = vec3(painted).toVar(), rough = float(0.9).toVar(), emit = vec3(0).toVar(), mask = float(0).toVar(), stand = float(0).toVar(), X = p.x.add(this.abs.x).toVar(), Z = p.z.add(this.abs.y).toVar();
     const metro = this.inMetro(X, Z).toVar(), mer = X.greaterThan(6180).and(X.lessThan(11700)).and(Z.greaterThan(-8300)).and(Z.lessThan(5450)).toVar(), gi = select(mer, int(1), select(metro, int(0), int(2))).toVar();
     const o = this.off.element(gi).toVar(), d = vec2(p.x.add(o.x), p.z.add(o.y)).toVar(), a = d.x.mul(o.z).add(d.y.mul(o.w)).toVar(), b = d.y.mul(o.z).sub(d.x.mul(o.w)).toVar(), u = a.toVar(), v = b.toVar(), gp = select(mer, vec4(105, 165, 3, 6), select(metro, vec4(190, 95, 8, 8), this.tp)).toVar();
     If(gi.equal(0), () => { u.addAssign(smoothstep(3000, 9000, abs(b)).mul(sin(b.div(5200).add(0.6)).mul(180).add(sin(b.div(2300).add(2.1)).mul(70)))); v.addAssign(smoothstep(4500, 11000, abs(u.add(1500))).mul(sin(u.div(6100).add(1.1)).mul(160).add(sin(u.div(2700)).mul(60)))); })
       .ElseIf(gi.equal(1), () => { u.addAssign(smoothstep(-300, 1500, b).mul(95).add(smoothstep(3000, 5000, b).mul(140))); });
+    // towards the viewer along the axes of the grid, and how steeply he looks down
+    const eye = this.F.camPos.sub(p).toVar(), reach = length(eye.xz).max(1).toVar(), rise = eye.y.div(reach).max(0.012).toVar(), dg = vec2(eye.x.mul(o.z).add(eye.z.mul(o.w)), eye.z.mul(o.z).sub(eye.x.mul(o.w))).div(reach).toVar();
+    // low sun reaches few walls: the next house stands 6 m away along the street, 30 m across it
+    const high = max(sun.y, 0).div(length(sun.xz).max(1e-3)).toVar(), beside = saturate(high.mul(1.3)), across = saturate(high.mul(7)).mul(saturate(high).mul(0.3).add(0.7)), rows = gi.equal(1).toVar();
+    const litU = max(sign(dg.x).mul(sun.x.mul(o.z).add(sun.z.mul(o.w))), 0).mul(select(rows, across, beside)).toVar(), litV = max(sign(dg.y).mul(sun.z.mul(o.z).sub(sun.x.mul(o.w))), 0).mul(select(rows, beside, across)).toVar(), sunny = litU.mul(abs(dg.x)).add(litV.mul(abs(dg.y))).div(abs(dg.x).add(abs(dg.y))).toVar(), crowd = saturate(float(0.13).div(rise)).toVar();
     const ij = floor(vec2(u, v).div(gp.xy)).toVar(), q = vec2(u, v).sub(ij.mul(gp.xy)).toVar(), t = this.tn.element(gi), at = ij.add(t.xy).toVar();
     const ex = this.ex.element(gi).toVar(), inside = step(ex.x, ij.x.add(0.5)).mul(step(ex.y, ij.y.add(0.5))).mul(step(ij.x.add(0.5), ex.z)).mul(step(ij.y.add(0.5), ex.w)).toVar();
     const bl = textureLoad(this.map, ivec2(clamp(at.x, 0, MAP_W - 1), clamp(at.y, 0, MAP_H - 1))).mul(255).round().toVar(), kind = bl.x.mul(inside).toVar(), fl = bl.y.mul(inside).toVar(), seed = bl.z.toVar(), bit = (n: number) => step(0.5, mod(floor(fl.div(n)), 2));
@@ -89,8 +99,16 @@ export class UrbanGround {
         // a car on the driveway
         const cx = abs(x.sub(dcx.add(1.25))), cy = y.sub(sb.sub(3)), cc = mix(vec3(0.55), mix(vec3(0.03), vec3(0.22, 0.03, 0.03), step(0.75, bits(32, 8).div(8))), step(0.45, bits(32, 8).div(8))); c.assign(mix(c, mix(cc, vec3(0.02), bandAA(cy, float(-1.1), float(0.2), f2.y).mul(0.8)), inR(cx, cy, float(-1), float(0.92), float(-2.3), float(2.3), f2.x, f2.y).mul(step(0.4, bits(16, 8).div(8))).mul(smoothstep(60, 200, dist)).mul(built)));
         // the house itself, once its geometry is no longer drawn
-        const far = smoothstep(this.houseFar.mul(0.86), this.houseFar, dist), ridge = y.sub(sb.add(hd.mul(0.5))), rc = this.roofs.element(bits(32, 8).add(select(is(K.RESORT, K.BAYSIDE), float(8), select(dry, float(16), float(0)))).toInt()), roof = inR(x, y, LW.sub(w).mul(0.5), LW.add(w).mul(0.5), sb, sb.add(hd), f2.x, f2.y).mul(built);
-        c.assign(mix(c, rc.mul(clamp(ridge.mul(back.mul(2).sub(1)).mul(0.6), -1, 1).mul(0.16).mul(smoothstep(6, 2, fp)).add(0.95)), roof.mul(far)));
+        const far = smoothstep(this.houseFar.mul(0.86), this.houseFar, dist), rc = this.roofs.element(bits(32, 8).add(select(is(K.RESORT, K.BAYSIDE), float(8), select(dry, float(16), float(0)))).toInt()), wc = this.walls.element(mod(h.mul(7).add(seed), 16).toInt());
+        // what a hip roof and the walls below it cover of the ground behind, along both sides of the lot. A nearer roof hides the feet of the next walls
+        const to = select(sw, vec2(dg.y, dg.x.negate()), dg).mul(back.mul(2).sub(1)).toVar(), slope = hd.mul(max(float(0.22).div(rise).sub(0.5), 0)).toVar(), eaves = step(2.5, bits(8, 4)).mul(3.1).add(3.1).div(rise).toVar();
+        const rx = min(abs(to.x).mul(slope).add(w), LW).toVar(), ry = min(abs(to.y).mul(slope).add(hd), D).toVar(), gx = min(abs(to.x).mul(eaves), LW.sub(rx)).toVar(), gy = min(abs(to.y).mul(eaves), D.sub(ry)).toVar();
+        const over = (sx: N, w: N, sy: N, d: N) => stripe(x.sub(sx).div(LW), w.div(LW), f2.x.div(LW)).mul(stripe(y.sub(sy).div(D), d.div(D), f2.y.div(D))).mul(built).mul(far);
+        const x1 = LW.sub(rx).sub(gx).mul(0.5).toVar(), yy = max(min(select(to.y.greaterThan(0), sb, sb.add(hd).sub(ry).sub(gy)), D.sub(ry).sub(gy)), 0).toVar(), roof = over(x1.add(gx.mul(step(0, to.x))), rx, yy.add(gy.mul(step(0, to.y))), ry).toVar(), wall = saturate(over(x1, rx.add(gx), yy, ry.add(gy)).sub(roof)).toVar(), front = over(x1, rx.add(gx), yy.add(ry.mul(step(to.y, 0))), gy).toVar();
+        // crowns in gardens and along the streets hide part of the houses
+        const spots = texture(this.noise, vec2(X.sub(floor(X.div(4096)).mul(4096)), Z.sub(floor(Z.div(4096)).mul(4096))).div(2048)).grad(dx.div(2048), dy.div(2048)).a.sub(0.5);
+        const crowns = smoothstep(0.25, 0.75, mix(float(0.27), float(0.62), canopy).add(spots.mul(2.0))).mul(smoothstep(this.treeFar.mul(0.84), this.treeFar.mul(0.98), dist)).mul(saturate(float(0.13).div(rise))).mul(select(dry, float(0.2), float(1))).mul(built).toVar();
+        c.assign(mix(c, wc.mul(0.70), wall)); c.assign(mix(c, rc.mul(0.92), roof)); c.assign(mix(c, vec3(0.034, 0.052, 0.020).mul(lawnV.mul(0.6).add(1)), crowns)); stand.assign(mix(wall.add(roof.mul(0.55)), float(0.6), crowns)); sunny.assign(mix(sunny, mix(select(sw, litV, litU), select(sw, litU, litV), saturate(front.div(wall.max(1e-3)))), wall.mul(crowns.oneMinus())));
         const por = length(vec2(x.sub(LW.mul(0.5)), y.sub(sb.sub(0.5)))), lit = step(hash21(vec2(h, seed.add(3))), this.litShare).mul(built); nightE.addAssign(vec3(1, 0.70, 0.40).mul(exp(por.mul(por).div(float(6).add(fp.mul(fp).mul(0.35))).negate()).mul(float(6).div(float(6).add(fp.mul(fp).mul(0.35)))).mul(lit).mul(smoothstep(500, 1500, dist).mul(30).add(5))));
         nightE.addAssign(vec3(0.1, 0.65, 0.85).mul(wat.mul(step(0.5, bits(32, 2))).mul(90)));
       }).ElseIf(is(K.VERGE), () => { c.assign(mix(green, vec3(0.022, 0.040, 0.014), canopy.mul(0.9))); })
@@ -113,7 +131,7 @@ export class UrbanGround {
             const carM = inR(sx, sy, float(0.41), float(2.24), float(0.35), float(4.85), f2.x, f2.y).mul(occ).mul(smoothstep(4, 1.5, fp)).mul(flatCar), shd = inR(sx, sy, float(0.2), float(2.45), float(0.15), float(5.05), f2.x, f2.y).mul(occ).mul(smoothstep(3, 1, fp)); asp.assign(mix(asp, asp.mul(0.35), shd)); asp.assign(mix(asp, mix(cc, vec3(0.02, 0.022, 0.025), gls.mul(0.9)), carM)); asp.assign(mix(asp, vec3(0.17), smoothstep(1.5, 4, fp).mul(bay).mul(0.45)));
             const isl = step(14.5, mod(stall, 16)).mul(bay); asp.assign(mix(asp, green, isl.mul(edge))); c.assign(mix(asp, select(is(K.MIXED), green, slab.mul(0.8)), select(is(K.MIXED), garden, edge.oneMinus()))); nightE.addAssign(vec3(1, 0.90, 0.74).mul(select(is(K.STRIP, K.LOT), float(20), float(7))));
           });
-          const far = smoothstep(this.bigFar.mul(0.86), this.bigFar, dist), b1 = hash21(vec2(h, seed.mul(3))).toVar(), br = mix(vec3(0.24), vec3(0.62, 0.61, 0.58), b1); c.assign(mix(c, br, inR(x.div(LW), y.div(D), float(0.12), float(0.86), float(0.16), float(0.84), f2.x.div(LW), f2.y.div(D)).mul(far).mul(select(is(K.LOT), float(0), float(1))))); nightE.addAssign(vec3(1, 0.86, 0.66).mul(select(plaza, float(16), float(4))));
+          const far = smoothstep(this.bigFar.mul(0.86), this.bigFar, dist), b1 = hash21(vec2(h, seed.mul(3))).toVar(), br = mix(vec3(0.24), vec3(0.62, 0.61, 0.58), b1); c.assign(mix(c, br, inR(x.div(LW), y.div(D), float(0.12), float(0.86), float(0.16), float(0.84), f2.x.div(LW), f2.y.div(D)).mul(far).mul(select(is(K.LOT), float(0), float(1))))); const low = far.mul(select(is(K.LOT), float(0), float(0.5))).mul(saturate(float(9).div(rise.mul(min(LW, D)).mul(0.4)))); c.assign(mix(c, br.mul(0.8), low)); stand.assign(low); nightE.addAssign(vec3(1, 0.86, 0.66).mul(select(plaza, float(16), float(4))));
         });
       // ---- pavements, then carriageways with markings
       const wk = select(urban, vec2(4.6, 0.4), vec2(2.2, 0.35)).toVar(), wx = bandAA(s.x, car.x.add(select(urban, float(0.3), float(2.0))), row.x.sub(wk.y), fw.x).mul(on.x), wy = bandAA(s.y, car.y.add(select(urban, float(0.3), float(2.0))), row.y.sub(wk.y), fw.y).mul(on.y), walkC = vec3(0.36, 0.35, 0.33).mul(n(1 / 5.1, float(0.4)).add(1)).toVar();
@@ -142,10 +160,10 @@ export class UrbanGround {
       const lU = lampRow(s.x, q.y, aU, car.x, fp).mul(on.x), lV = lampRow(s.y, q.x, aV, car.y, fp).mul(on.y), warm = vec3(1, 0.60, 0.26), white = vec3(1, 0.86, 0.66); nightE.addAssign(mix(warm, white, max(aU, select(urban, float(0.8), float(0)))).mul(lU)); nightE.addAssign(mix(warm, white, max(aV, select(urban, float(0.8), float(0)))).mul(lV)); nightE.addAssign(vec3(1, 0.66, 0.36).mul(select(kind.lessThan(0.5), float(0.3), float(1.5))));
       // beside parks and open land only the street itself covers the ground
       const own = select(is(K.PARK, K.GOLF).or(kind.lessThan(0.5)), saturate(max(max(rx, ry), max(max(wx, wy), curb))), float(1)).mul(smoothstep(1.0, 1.5, up)).toVar(), w = smoothstep(95, 34, fp).toVar();
-      emit.assign(max(mix(painted, c, own), vec3(0.07)).mul(nightE).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT / Math.PI)).mul(smoothstep(0.8, 1.3, up))); alb.assign(mix(painted, c, w)); mask.assign(own); flat.assign(w);
+      emit.assign(max(mix(painted, c, own), vec3(0.07)).mul(nightE).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT / Math.PI)).mul(smoothstep(0.8, 1.3, up))); alb.assign(mix(mix(painted, vec3(0.31, 0.29, 0.245), crowd.mul(0.8)), c, w)); mask.assign(own); stand.assign(mix(crowd.mul(0.7), stand, w));
     }).Else(() => {
       // whole blocks inside a pixel: average glow
-      mask.assign(tileMask); emit.assign(vec3(1, 0.72, 0.44).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT * 0.35)).mul(tileMask)); flat.assign(0);
+      mask.assign(tileMask); emit.assign(vec3(1, 0.72, 0.44).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT * 0.35)).mul(tileMask)); alb.assign(mix(painted, vec3(0.31, 0.29, 0.245), crowd.mul(0.8))); stand.assign(crowd.mul(0.7));
     });
     // a carpet of single lamps wherever they are too small to draw: one light per cell of a grid that coarsens with
     // distance, each as wide as a pixel and carrying the light of its whole cell
@@ -157,7 +175,7 @@ export class UrbanGround {
       };
       layer(k, f.oneMinus()); layer(k.add(1), f); emit.addAssign(sum.mul(smoothstep(5, 16, fp)).mul(tileMask).mul(this.F.pre.mul(this.F.night).mul(this.lamps).mul(NIT * 0.9)));
     });
-    return { alb, rough, emit, mask, flat };
+    return { alb, rough, emit, mask, stand, lit: sunny };
   }
   dispose() { this.map.dispose(); }
 }

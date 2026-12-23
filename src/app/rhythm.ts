@@ -10,6 +10,6 @@ export class Rhythm implements Follower {
   update(_: Snapshot, s: Session) {
     const h = s.env.hours, q = s.quality, n = s.env.now, to = ((n.from + 180) * Math.PI) / 180, w = Math.min(1.6, n.wind / 7);
     s.kit.litShare.value = lit(h); if (s.w.terrain.urban) s.w.terrain.urban.litShare.value = Math.min(1, lit(h) * 1.7); if (s.traffic) { s.traffic.flow.value = cars(h); s.traffic.detail = q.city; }
-    if (s.city) s.city.detail = q.city; if (s.roads) s.roads.detail = q.city; if (s.boats) s.boats.detail = q.city; if (s.forest) { s.forest.detail = q.trees; s.forest.wind.value.set(Math.sin(to) * w, -Math.cos(to) * w); }
+    if (s.city) s.city.detail = q.city; if (s.roads) s.roads.detail = q.city; if (s.boats) s.boats.detail = q.city; if (s.forest) { s.forest.detail = q.trees; if (s.w.terrain.urban) s.w.terrain.urban.treeFar.value = 2600 * q.trees; s.forest.wind.value.set(Math.sin(to) * w, -Math.cos(to) * w); }
   }
 }

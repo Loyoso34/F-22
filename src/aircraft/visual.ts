@@ -98,13 +98,13 @@ export class AircraftVisual {
     const vtx = this.vertex(rows, vec2(1)), clip = Fn(() => toClip(curve(place(vtx.local))))(), shadow = rawMaterial('standing-shadow', clip, vec4(0), { side: THREE.DoubleSide, still: true }); shadow.colorWrite = false;
     return { skin: rawMaterial('standing', clip, this.exterior(vtx, st), { still: true }), glass: rawMaterial('standing-glass', clip, this.goldGlass(vtx, st), { still: true }), shadow };
   }
-  private vertex(rows: N = this.rows, gear: N = this.gearOpen, swell?: N) {
+  private vertex(rows: N = this.rows, gear: N = this.gearOpen, shift?: N) {
     const ids = attribute('ids', 'uvec4'), pid = int(ids.x), at = pid.mul(3);
     const r0 = rows.element(at), r1 = rows.element(at.add(1)), r2 = rows.element(at.add(2));
     const p = vec4(positionGeometry.xyz.mul(this.man.positionScale), 1), lp = vec3(dot(r0, p), dot(r1, p), dot(r2, p));
     const nn = normalGeometry.xyz, ln = vec3(dot(r0.xyz, nn), dot(r1.xyz, nn), dot(r2.xyz, nn));
     // in the water mirror depth follows the same rule as everything else there, see toClip
-    const c0 = cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(lp, 1))), c = swell ? c0.add(cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(ln.mul(c0.w.mul(swell)), 0)))) : c0, h = this.rot.mul(lp).y.add(this.altitude).sub(mirrorY).mul(0.5);
+    const c0 = cameraProjectionMatrix.mul(modelViewMatrix.mul(vec4(lp, 1))), c = shift ? vec4(c0.xy.add(c0.w.mul(shift)), c0.zw) : c0, h = this.rot.mul(lp).y.add(this.altitude).sub(mirrorY).mul(0.5);
     return {
       clip: vec4(c.xy, select(mirrored.greaterThan(0.5), depthMode.reversed ? c.w.sub(h) : h.mul(2).sub(c.w), c.z), c.w),
       local: varying(lp, 'vLocal'), normal: varying(ln, 'vLn'), raw: varying(p.xyz, 'vRaw'),
@@ -323,10 +323,10 @@ export class AircraftVisual {
     this.rel.value.copy(pos).sub(cam);
     this.rot.value.setFromMatrix4(this.root.matrix);
   }
-  /** Airframe, canopy and landing gear once more, for a pass that only has to know where they are. `swell` (radians) keeps thin edges from slipping between its pixels. */
-  outline(swell: N, material: (clip: N, local: N) => THREE.NodeMaterial) {
-    const v = this.vertex(this.rows, this.gearOpen, swell), mat = material(v.clip, v.local);
-    return ['air', 'glass', 'gear'].map((g) => { const L = this.lods.get(g)!, m = new THREE.Mesh(L[Math.min(2, L.length - 1)].geometry, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.name = g + '-outline'; return m; });
+  /** Airframe, canopy and landing gear once more, for a pass that only has to know where they are. Several slightly shifted copies keep edges from slipping between its pixels. */
+  outline(copies: number, shift: N, material: (clip: N, local: N) => THREE.NodeMaterial) {
+    const v = this.vertex(this.rows, this.gearOpen, shift), mat = material(v.clip, v.local);
+    return ['air', 'glass', 'gear'].map((g) => { const L = this.lods.get(g)!, m = new THREE.Mesh(L[Math.min(2, L.length - 1)].geometry, mat); m.frustumCulled = false; m.matrixAutoUpdate = false; m.name = g + '-outline'; m.count = copies; return m; });
   }
   get gearShown() { return this.lods.get('gear')!.some((m) => m.visible); }
   private ghosts: THREE.Mesh[] | null = null;

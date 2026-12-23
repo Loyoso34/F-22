@@ -13,8 +13,9 @@ export class Post {
   readonly blackout = uniform(0); readonly redout = uniform(0);
   readonly fade = uniform(1); readonly saturation = uniform(1.04);
   /** strength of the lower end of the tone curve by day: the film curve's own 0.0246 turns everything in shade black, cameras and eyes open it up */ lift = 0.05; private readonly toe = uniform(0.0246);
-  /** blur of moving scenery: focus of expansion xy, radial amount, rotation */ readonly motion = uniform(new THREE.Vector4(0.5, 0.5, 0, 0));
-  /** the same for a turning camera, in uv; z is the aspect ratio */ readonly pan = uniform(new THREE.Vector3(0, 0, 2));
+  /** what the camera travels while the shutter is open, as a part of its height above the ground, in its own axes */ readonly flow = uniform(new THREE.Vector3());
+  /** direction to the ground in the same axes */ readonly down = uniform(new THREE.Vector3(0, -1, 0));
+  /** the camera's own turning in the same time: shift in uv, roll angle; w is the aspect ratio */ readonly pan = uniform(new THREE.Vector4(0, 0, 0, 2)); /** any of it at work */ moving = false;
   /** position of the sun on screen (uv, 1 when it can be seen), its disc radius in uv, its colour, and tangents of the half field of view */
   readonly sunUv = uniform(new THREE.Vector3(0, 0, 0)); readonly sunR = uniform(new THREE.Vector2(0.01, 0.01)); readonly sunCol = uniform(new THREE.Color(0, 0, 0)); readonly tan = uniform(new THREE.Vector2(1, 0.5)); readonly glare = uniform(1);
   /** partial adaptation of the eye to the colour of the light */ readonly balance = uniform(new THREE.Vector3(1, 1, 1)); private readonly dark = uniform(0);
@@ -97,10 +98,11 @@ export class Post {
     this.composite = new Pass(Fn(() => {
       // hot air bends the picture, but neither the airframe in front of it nor its edges
       const q0 = uv(), ds = this.distort.sample(q0).level(0).toVar(), q = q0.add(ds.rg.mul(saturate(max(ds.b, this.distort.sample(q0.add(ds.rg)).level(0).b).mul(4)).oneMinus())).toVar();
-      // restrained radial and rotational blur, driven by the flight state
-      const foe = this.motion.xy, r = q.sub(foe), amt = this.motion.z, asp = this.pan.z, tan = vec2(q.y.sub(0.5).negate().div(asp), q.x.sub(0.5).mul(asp)).mul(this.motion.w);
+      // motion blur: every point slides by the camera's own movement divided by its distance. The distance is that of level ground, so sky, clouds and the horizon stay sharp
+      const at0 = vec2(q.x.mul(2).sub(1), q.y.mul(-2).add(1)).mul(this.tan), slide = this.flow.xy.add(at0.mul(this.flow.z)).mul(max(dot(vec3(at0, -1), this.down), 0)).div(this.tan.mul(2)), asp = this.pan.w;
+      const roll = vec2(q.y.sub(0.5).negate().div(asp), q.x.sub(0.5).mul(asp)).mul(this.pan.z), free = vec2(slide.x.negate(), slide.y).add(roll).add(this.pan.xy).toVar();
       // the aircraft and its flame move with the camera: they stay sharp and do not smear into the scenery
-      const loose = (at: N) => saturate(this.distort.sample(at).level(0).a.mul(3)).oneMinus(), vel = r.mul(amt).mul(smoothstep(0.12, 0.75, length(r))).add(tan).add(this.pan.xy).mul(saturate(ds.a.mul(3)).oneMinus()).toVar();
+      const loose = (at: N) => saturate(this.distort.sample(at).level(0).a.mul(3)).oneMinus(), vel = free.mul(min(float(0.034).div(max(length(free), 1e-5)), 1)).mul(saturate(ds.a.mul(3)).oneMinus()).toVar();
       const n = fract(float(52.9829189).mul(fract(dot(screenCoordinate.xy, vec2(0.06711056, 0.00583715))))).toVar();
       const c = this.hdr(q).toVar();
       If(length(vel).greaterThan(0.0006), () => { const b = c.toVar(), sum = float(1).toVar(); for (let k = 1; k <= 5; k++) { const at = q.add(vel.mul(n.add(k - 1).div(5).sub(0.5))).toVar(), s = this.hdr(at).toVar(), w = loose(at).toVar(); b.addAssign(s.mul(min(float(40).div(max(s.r, max(s.g, s.b)).add(1e-3)), 1)).mul(w)); sum.addAssign(w); } c.assign(b.div(sum)); });

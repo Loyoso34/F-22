@@ -6,6 +6,10 @@ export const SP = { COCONUT: 0, ROYAL: 1, OAK: 2, TALL: 3, CONIFER: 4, SHRUB: 5,
 export const SPECIES = 8;
 /** nominal height and bounding radius around the middle of the tree */
 export const SIZE: [h: number, r: number][] = [[11, 7.6], [16, 9.4], [10, 8.6], [15, 9.2], [20, 10.8], [2.6, 2.5], [7, 4.0], [4.6, 4.4]];
+/** Crowns as bodies that shade each other: half width in metres, height of the middle and half height as shares of the tree. Palms count little, their crowns are thin. */
+export const CROWN: [w: number, mid: number, half: number][] = [[1.6, 0.85, 0.12], [1.6, 0.85, 0.10], [6.6, 0.60, 0.38], [5.0, 0.62, 0.37], [2.7, 0.45, 0.5], [1.8, 0.5, 0.5], [0.5, 0.5, 0.5], [3.1, 0.6, 0.36]];
+/** strongest crowding that can be stored: metres of crown per square metre of ground that stand above the middle of a tree */
+export const CROWD = 0.15;
 export interface TreeGeo { pos: Float32Array; nrm: Float32Array; uv: Float32Array; col: Float32Array; idx: Uint16Array; }
 
 class G {

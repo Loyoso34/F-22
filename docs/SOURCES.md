@@ -40,10 +40,11 @@ Everything below was chosen or calculated for this project. Comments in the sour
 - **Aerodynamics** (`src/sim/aero.ts`): lift from the published planform with potential and vortex lift plus a separated-flow branch; drag from wetted area, induced drag and transonic wave drag; stability derivatives by component build-up and from published trends of comparable fighters. Calibrated so that the results land near public performance statements.
 - **Mass properties**: centre of gravity travel, inertia tensor (radii of gyration typical for the class).
 - **Engine** (`src/sim/engine.ts`): dry thrust share 72 %, thrust against altitude and Mach number, spool times, fuel flow, temperatures, nozzle schedule, afterburner staging, start sequence times.
-- **Flight control laws** (`src/sim/fcs.ts`): an original design. Stick commands load factor or angle of attack and roll rate; dynamic inversion and weighted allocation distribute the demand over stabilators, ailerons, flaperons, rudders and vectoring. Limits of 9 g and roll rates are typical values for the class.
+- **Flight control laws** (`src/sim/fcs.ts`): an original design. Stick commands load factor or angle of attack and roll rate; dynamic inversion and weighted allocation distribute the demand over stabilators, ailerons, flaperons, rudders and vectoring. Limits of 9 g and roll rates are typical values for the class. The limit of 21 degrees angle of attack with the landing gear out is our own choice.
 - **Actuators**: travel and rate limits typical of electro-hydraulic fighter actuators.
 - **Landing gear**: strut and tyre data for wheels of this size, collapse loads.
 - **Systems and displays**: electrics, hydraulics, auxiliary power, start sequence, display formats and symbols are plausible originals. They are not copies of the real pages.
+- **Obstacle-free approaches**: clear zones and the 1:50 surface in front of the runways follow general civil and military practice, not a particular regulation.
 - **Pilot**: g-tolerance model with typical values for a trained pilot with a g-suit.
 
 ### What the model achieves

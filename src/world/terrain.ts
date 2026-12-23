@@ -86,7 +86,8 @@ export class Terrain {
           alb.mulAssign(tiny.oneMinus().mul(share * Math.PI * ((r0 + (r1 - r0) / 3) / size) ** 2 * 0.9).mul(dry).oneMinus());        // too small to see one by one: their share of the colour
         }
       });
-      if (this.urban) { const tm = smoothstep(0.88, 0.97, m).mul(step(0.6, dep)).toVar(); If(dep.greaterThan(0.6).and(tm.greaterThan(0.004).or(this.urban.near(P))), () => { const g = this.urban!.surface(P, dPx, dPy, dist, tile, tm, dep, smoothstep(0.945, 0.985, m)); alb.assign(mix(alb, g.alb, g.mask)); cityE.assign(g.emit); cityR.assign(mix(cityR, g.rough, g.mask)); town.assign(g.mask); rock.mulAssign(town.oneMinus()); sand.mulAssign(town.oneMinus()); }); }
+      const stand = float(0).toVar(), lit = float(0).toVar();        // walls and crowns of a distant town
+      if (this.urban) { const tm = smoothstep(0.88, 0.97, m).mul(step(0.6, dep)).toVar(); If(dep.greaterThan(0.6).and(tm.greaterThan(0.004).or(this.urban.near(P))), () => { const g = this.urban!.surface(P, dPx, dPy, dist, tile, tm, dep, smoothstep(0.945, 0.985, m), light.dir); alb.assign(mix(alb, g.alb, g.mask)); stand.assign(g.stand.mul(g.mask)); lit.assign(g.lit); cityE.assign(g.emit); cityR.assign(mix(cityR, g.rough, g.mask)); town.assign(g.mask); rock.mulAssign(town.oneMinus()); sand.mulAssign(town.oneMinus()); }); }
       // strata: fine horizontal bands on bare steep rock
       const band = texture(noise, vec2(W.y.mul(1 / 37), q.x.mul(3 / T))).r.sub(0.5).mul(0.55).add(texture(noise, vec2(W.y.mul(1 / 7.3), q.x.mul(5 / T))).g.sub(0.5).mul(0.35));
       alb.mulAssign(band.mul(rock).mul(mid).mul(smoothstep(0.02, 0.10, alb.r.sub(alb.b))).add(1));
@@ -116,11 +117,12 @@ export class Terrain {
         out.assign(mix(up, out, rim));        // the edge fades in over one pixel: multisampling cannot smooth a line drawn inside a triangle
       }).Else(() => {
         const wet = smoothstep(0.35, 0.02, dep).mul(sand).add(F.wet.mul(0.6)).add(smoothstep(0.3, 0.1, cityR).mul(town)).toVar(); alb.mulAssign(mix(float(1), float(0.55), wet.min(1).mul(step(0.3, cityR))));
-        const nl = saturate(dot(n, light.dir)), nl0 = saturate(dot(N0, light.dir)).toVar(), nv0 = saturate(dot(N0, V)), lv = dot(light.dir, V).toVar(), micro = saturate(nl0.mul(3)), amb = light.skyDiffuse(n);
+        const nl = saturate(dot(n, light.dir)), nl0 = saturate(dot(N0, light.dir)).toVar(), nv0 = saturate(dot(N0, V)), lv = dot(light.dir, V).toVar(), micro = saturate(nl0.mul(3)), amb = light.skyDiffuse(normalize(mix(n, vec3(V.x, 0.3, V.z), stand)));
         // vegetation and soil scatter light back towards its source; leaves also let a little through
         const lawn = smoothstep(0.25, 0.5, alb.g.sub(alb.b).div(alb.g.add(1e-3))).mul(smoothstep(0.8, 0.95, alb.g.div(alb.r.add(1e-3)))), green = mix(sand.oneMinus().mul(rock.oneMinus()), lawn, town).toVar(), back = pow(saturate(lv), 6).mul(0.35).mul(sand.oneMinus()), low = mix(retro(lv, nl0, nv0), foliage(lv, nl0, nv0).mul(0.36), green);
-        const L0 = L.mul(0.35).add(0.93), E = Lc.mul(sh);
-        out.assign(alb.mul(E.mul(nl.mul(micro).mul(back.add(1)).mul(green.mul(-0.17).add(0.87)).add(low)).div(Math.PI).add(amb.mul(ao).mul(L0)).add(mix(light.ground, light.wall, town).mul(ao.oneMinus())).add(light.ground.mul(0.35).mul(N0.y.oneMinus()).mul(ao))));
+        // against the light one looks at the shaded sides of the crowns, with it only at lit ones
+        const L0 = L.mul(0.35).add(0.93), E = Lc.mul(sh).mul(mix(float(1), smoothstep(-0.7, 0.8, lv).mul(0.58).add(0.42).add(pow(saturate(lv), 10).mul(0.4)), wood.mul(rock.oneMinus())));
+        out.assign(alb.mul(E.mul(mix(nl.mul(micro), lit, stand).mul(back.add(1)).mul(green.mul(-0.17).add(0.87)).add(low)).div(Math.PI).add(amb.mul(ao).mul(L0)).add(mix(light.ground, light.wall, town).mul(ao.oneMinus())).add(light.ground.mul(0.35).mul(N0.y.oneMinus()).mul(ao))));
         out.addAssign(alb.mul(light.local(P, n))); const rR = reflect(V.negate(), n), gl = pow(saturate(dot(n, V)).oneMinus(), 5); out.addAssign(light.env(normalize(vec3(rR.x, max(rR.y, 0.02), rR.z)), float(0.45)).mul(gl.mul(0.5).add(0.025)).mul(wet.mul(0.8).add(gl.mul(0.04))).mul(ao)); out.addAssign(cityE);
       });
       return toned(atm.aerial(out, dist, screenUV));

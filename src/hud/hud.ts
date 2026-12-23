@@ -69,7 +69,7 @@ export class Hud {
       const ab = Math.max(v[CH.abL], v[CH.abR]) > 0.05; b.text(f.power, XL, -10.15, 0.92, -1); if (ab) b.rect(XL - 0.2, -10.82, XL + f.power.length * 0.92 * CHAR_W + 0.12, -9.48, w); b.text('F ' + (f.fuel / 1000).toFixed(1), XL, -11.5, 0.90, -1);
       // on an approach the runway replaces the waypoint
       const ils = f.app && dn && !wow ? f.app : null, wp = f.route[f.leg]; if (ils) b.text('ILS ' + ils.name, XR, -8.95, 0.78, 1).text((ils.dist / 1852).toFixed(1) + ' NM', XR, -10.15, 0.90, 1).text(mmss(ils.dist / Math.max(20, f.gs * 0.514444)), XR, -11.5, 0.90, 1);
-      else if (wp) b.text(wp.name.toUpperCase().slice(0, 11), XR, -8.95, 0.78, 1).text(f.wpDist.toFixed(f.wpDist < 100 ? 1 : 0) + ' NM', XR, -10.15, 0.90, 1).text(mmss(f.wpTtg), XR, -11.5, 0.90, 1);
+      else if (wp) b.text(wp.name.toUpperCase(), XR, -8.95, Math.min(0.78, 7.7 / wp.name.length), 1).text(f.wpDist.toFixed(f.wpDist < 100 ? 1 : 0) + ' NM', XR, -10.15, 0.90, 1).text(mmss(f.wpTtg), XR, -11.5, 0.90, 1);
       if (dn || v[CH.legN] > 0.02) { const ok = v[CH.legN] > 0.99 && v[CH.legL] > 0.99 && v[CH.legR] > 0.99; if (ok || this.blink < 0.5) b.text(ok ? 'GEAR DN' : 'GEAR', -5.9, -11.5, 0.78, 0); }
       if (v[CH.airbrake] > 0.1) b.text('SPD BRK', 5.9, -11.5, 0.78, 0); if (f.ap.on) b.text('AP' + (f.ap.alt ? ' ALT' : '') + (f.ap.hdg ? ' HDG' : ''), -10.6, 0.95, 0.74, 0);
     }

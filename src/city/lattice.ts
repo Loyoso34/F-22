@@ -18,6 +18,8 @@ export interface Grid {
   tx: number; ty: number;
 }
 export const MAP_W = 288, MAP_H = 520;
+/** Area of the two metropolitan grids in metres. The ground shader, the generators and the streaming all go by it. */
+export const METRO = { x0: -23800, x1: 11700, z0: -26300, z1: 23400 } as const;
 const grids: Grid[] = [
   { id: 0, name: 'metro', ox: 0, oz: 0, c: 1, s: 0, warp: 1, cu: 190, cv: 95, au: 8, av: 8, i0: -124, j0: -274, ni: 186, nj: 518, tx: 0, ty: 0 },
   { id: 1, name: 'meridian', ox: 7825, oz: 0, c: Math.cos(0.1102), s: Math.sin(0.1102), warp: 2, cu: 105, cv: 165, au: 3, av: 6, i0: -16, j0: -50, ni: 24, nj: 84, tx: 188, ty: 0 },
@@ -46,8 +48,14 @@ export function toWorld(g: Grid, u: number, v: number, o: number[]) {
 }
 /** Which grid governs a point, ignoring whether anything is built there. */
 export function gridAt(x: number, z: number): Grid | null {
-  if (x > -23800 && x < 11700 && z > -26300 && z < 23400) return x > 6180 && z > -8300 && z < 5450 ? grids[1] : grids[0];
+  if (x > METRO.x0 && x < METRO.x1 && z > METRO.z0 && z < METRO.z1) return x > 6180 && z > -8300 && z < 5450 ? grids[1] : grids[0];
   for (let i = 2; i < grids.length; i++) { const g = grids[i], r = Math.max(g.ni * g.cu, g.nj * g.cv) * 0.72; if (Math.abs(x - g.ox) < r && Math.abs(z - g.oz) < r) return g; } return null;
+}
+
+/** Could anything be built in the square of side `s` around a point? */
+export function mayBeBuilt(x: number, z: number, s: number): boolean {
+  const h = s / 2; if (x + h > METRO.x0 && x - h < METRO.x1 && z + h > METRO.z0 && z - h < METRO.z1) return true;
+  for (const t of TOWNS) { const r = t.r * 1000 + 700 + h; if (Math.abs(x - t.x * 1000) < r && Math.abs(z - t.z * 1000) < r) return true; } return false;
 }
 
 /** Block map: kind, street flags, seed, spare; baked by tools/world/blocks.ts. */
