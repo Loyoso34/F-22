@@ -114,7 +114,7 @@ export class Session {
     const { sim, e, w, rig, ac, env, data } = this, live = !this.replay.playing, run = this.paused && live ? 0 : dt; this.time += run;
     if (live) { if (run) { sim.ac.cloudiness = this.cloudAt?.(sim.ac.pos) ?? 0; sim.advance(run); this.replay.record(sim.view, run); } this.view = sim.view; }
     else { const ev = this.replay.play(dt, this.shown); this.view = this.shown; for (const x of ev) this.emit(x); if (this.sought) { this.sought = false; const c = this.replay.events.find((x) => x.e.type === 'crash' && x.t <= this.replay.t); if (c && this.fx) { this.fx.event(c.e, this); for (let k = Math.min(this.replay.t - c.t, 12); k > 0; k -= 0.08) this.fx.update(this.view, this, Math.min(k, 0.08)); } /* wreckage and smoke as old as they are at this point of the recording */ } }
-    const v = this.view, fdt = live ? run : this.replay.paused ? 0 : dt * this.replay.rate; env.update(run); this.fields.socks.set(env.now.wind, env.now.from); if (this.clouds) { this.clouds.set(env.sky, this.quality.clouds); this.clouds.move(run, env.now.wind, env.now.from); } w.waves.state; rig.update(v, Math.min(dt, 0.05)); e.setCamera(rig.pos, rig.q, rig.fov);
+    const v = this.view, fdt = live ? run : this.replay.paused ? 0 : dt * this.replay.rate; env.update(run); this.fields.socks.set(env.now.wind, env.now.from); if (this.clouds) { this.clouds.set(env.sky, this.quality.clouds); this.clouds.move(run, env.now.wind, env.now.from); } rig.update(v, Math.min(dt, 0.05)); e.setCamera(rig.pos, rig.q, rig.fov);
     // --- aircraft pose and its light environment
     e.rel([v[CH.x], v[CH.y], v[CH.z]], this.acPos); this.acQ.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]); this.cockpit(v, dt); ac.update(v, this.pose, fdt); ac.place(this.acPos, this.acQ, e.camera.position); ac.root.visible = v[CH.crashed] < 1.5; e.shadowTarget = this.acPos;
     const dist = this.acPos.distanceTo(e.camera.position); ac.showPilotHead = !rig.inside; ac.selectLod(rig.inside ? 1000 : e.height / (2 * Math.tan((rig.fov * DEG) / 2) * Math.max(1, dist)), rig.inside); const pool = this.puddles(rig.pos); if (this.frames++ % 15 === 0) this.level = this.w.shape.freshWater(rig.pos[0], rig.pos[2], 3000); e.mirror.follow(pool || this.level, dt); ac.reflect((v[CH.agl] < 110 && v[CH.surf] === 0) || (pool > 0 && v[CH.agl] < 60)); this.lights(v, dt); this.lamps.update(v, this.acPos, this.acQ, fdt);
@@ -124,9 +124,9 @@ export class Session {
     if (rig.inside || dist < 14) this.displays.update(e.renderer, v, data, dt, { battery: sim.ac.sys.battery, auto: sim.ac.sys.auto, tvc: sw.tvc });
     for (const f of this.followers) f.update(v, this, fdt, live); w.update(dt, this.time); if (draw) e.render(dt, this.time);
   }
-  /** Level of the wet airfield the camera is on, 0 when there is none: rain water there mirrors its surroundings. */
   /** Height of the water around the camera, looked up now and then. */
   private level = 0; private frames = 0;
+  /** Level of the wet airfield the camera is on, 0 when there is none: rain water there mirrors its surroundings. */
   private puddles(c: V3): number { if ((this.e.frame.wet.value as number) < 0.04) return 0; for (const a of this.w.shape.fields) if (c[1] - a.elev < 70 && a.ground.sd(c[0], c[2]) > -300) return a.elev + 0.02; return 0; }
   /** cloud density at a point, provided by the cloud system */
   cloudAt?: (p: V3) => number;

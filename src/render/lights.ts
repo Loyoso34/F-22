@@ -33,14 +33,16 @@ export class LightSprites {
     const F = this.F, curve = makeCurve(F), vQ = varyingProperty('vec4', 'lQ'), vC = varyingProperty('vec3', 'lC');
     const vertex = Fn(() => {
       const a = attribute('l0', 'vec4'), b = attribute('l1', 'vec4'), c = attribute('l2', 'vec4'), q = attribute('position', 'vec3').xy;
-      const p = curve(modelWorldMatrix.mul(vec4(a.xyz, 1)).xyz).toVar(), dv = p.sub(F.camPos).toVar(), d = max(length(dv), 0.5).toVar(), m = floor(b.w).toVar(), ph = fract(b.w), t = F.time;
+      const m = floor(b.w).toVar(), ph = fract(b.w), t = F.time;
+      // traffic signals: red, amber and green follow the cycle, each lens at its own height
+      const sx = fract(ph.sub(this.signal.div(8)).add(2)).mul(8).toVar(), green = sx.greaterThan(7.65).or(sx.lessThan(2.6)), amber = sx.greaterThan(7.0), sig = select(green, vec3(0.08, 1, 0.55), select(amber, vec3(1, 0.62, 0.10), vec3(1, 0.05, 0.02))), lens = select(m.equal(6), select(green, float(-0.36), select(amber, float(0), float(0.36))), float(0));
+      const p = curve(modelWorldMatrix.mul(vec4(a.x, a.y.add(lens), a.z, 1)).xyz).toVar(), dv = p.sub(F.camPos).toVar(), d = max(length(dv), 0.5).toVar();
       const blink = select(m.equal(1), mix(float(0.12), float(1), step(0.5, fract(t.mul(0.5).add(ph)))), select(m.equal(2), step(0.955, fract(t.mul(0.9).add(ph))).mul(1), select(m.equal(3), step(0.93, fract(t.mul(2).add(ph))), select(m.equal(4), sin(t.mul(9).add(ph.mul(40))).mul(0.15).add(0.9), float(1)))));
       // directional fixtures: a soft lobe in heading and elevation
       const to = dv.div(d.negate()), hz = normalize(to.xz.add(1e-5)), ca = dot(hz, c.xy), be = c.w, lobe = select(be.greaterThan(0), pow(saturate(ca.mul(0.5).add(0.5)), float(2.77).div(max(be.mul(be), 1e-3))).mul(exp(to.y.asin().sub(select(m.equal(5), float(0.06), c.z)).div(max(be, 0.02)).pow(2).negate())), float(1));
       const e = b.z.mul(lobe).mul(blink).div(d.mul(d)).mul(2.0e-4).mul(exp(d.mul(this.haze).negate())).mul(this.gain).toVar();      // illuminance at the eye, in radiance units
       // the lamp itself, never smaller than about a pixel, and the light it scatters in the eye: a veil that falls with the square of the angle (CIE disability glare, 10 E / angle^2)
       const px = F.pixel, el = e.mul(F.pre).toVar(), sz = max(float(0.05).div(d), px.mul(1.25)).toVar(), L = el.div(sz.mul(sz).mul(1.6)).toVar(), grow = clamp(min(sqrt(el).mul(0.25), 0.03).div(sz), 1.35, 16).toVar();
-      const sx = fract(ph.sub(this.signal.div(8)).add(2)).mul(8), sig = select(sx.greaterThan(7.65).or(sx.lessThan(2.6)), vec3(0.08, 1, 0.55), select(sx.greaterThan(7.0), vec3(1, 0.62, 0.10), vec3(1, 0.05, 0.02)));
       const col = select(m.equal(6), sig, select(m.equal(5), mix(vec3(1, 0.05, 0.02), vec3(1, 0.93, 0.8), smoothstep(-0.0009, 0.0009, to.y.asin().sub(c.z))), vec3(a.w, b.x, b.y))); vC.assign(col.mul(min(L, 60)).mul(step(0.002, L))); vQ.assign(vec4(q.mul(grow), float(1).div(grow.mul(grow)), max(L.div(60), 1).mul(0.0049)));
       const cp = toClipNear(p, 0.0012).toVar(), sc = cp.xy.div(max(cp.w, 1e-3)).toVar(); if (this.through) vC.mulAssign(mix(this.through(d, vec2(sc.x.mul(0.5).add(0.5), sc.y.mul(-0.5).add(0.5))), float(1), mirrored)); return vec4(cp.xy.add(q.mul(sz).mul(grow).mul(d).mul(vec2(cameraProjectionMatrix.element(0).x, abs(cameraProjectionMatrix.element(1).y)))), cp.z, select(L.lessThan(0.002), float(-1), cp.w));
     })();

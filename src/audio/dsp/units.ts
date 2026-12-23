@@ -10,7 +10,6 @@ export class Svf {
   private s1 = 0; private s2 = 0; private a1 = 0; private a2 = 0; private a3 = 0; private k = 1; low = 0; band = 0;
   set(f: number, q: number, sr: number) { const g = Math.tan((Math.PI * Math.min(f, sr * 0.46)) / sr); this.k = 1 / q; this.a1 = 1 / (1 + g * (g + this.k)); this.a2 = g * this.a1; this.a3 = g * this.a2; return this; }
   tick(x: number) { const v3 = x - this.s2, v1 = this.a1 * this.s1 + this.a2 * v3, v2 = this.s2 + this.a2 * this.s1 + this.a3 * v3; this.s1 = 2 * v1 - this.s1; this.s2 = 2 * v2 - this.s2; this.low = v2; this.band = v1 * this.k; return v2; }
-  get high() { return 0; }
 }
 /** Ring buffer read at a fractional age in samples. */
 export class Delay {

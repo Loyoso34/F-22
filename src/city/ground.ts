@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { If, abs, clamp, dot, exp, exp2, log2, float, floor, fract, int, ivec2, length, max, min, mix, mod, pow, saturate, select, sin, smoothstep, step, texture, textureLoad, uint, uniform, uniformArray, vec2, vec3, vec4 } from '../render/tsl';
+import { If, abs, clamp, cos, dot, exp, exp2, log2, float, floor, fract, int, ivec2, length, max, min, mix, mod, pow, saturate, select, sin, smoothstep, step, texture, textureLoad, uint, uniform, uniformArray, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { V3 } from '../core/math';
 import { TOWNS } from '../world/design';
@@ -134,7 +134,11 @@ export class UrbanGround {
       const asphalt = tar.toVar(), pu = pk(s.x, q.y, fw.x, fw.y, car.x, gp.y, hi.x, midU, 256, abs(hi.x.sub(midU)), () => float(1e6)), pv = pk(s.y, q.x, fw.y, fw.x, car.y, gp.x, hi.y, float(0), 512, hi.y.oneMinus(), (t: N) => select(half, abs(t.sub(gp.x.mul(0.5))), float(1e6))); tar.assign(mix(tar, pu.rgb, pu.a.mul(rx).mul(ry.oneMinus()))); tar.assign(mix(tar, pv.rgb, pv.a.mul(ry).mul(rx.oneMinus())));
       c.assign(mix(c, tar, road)); rough.assign(mix(rough, float(0.85), road));
       // ---- street lighting: lamps every 38 m, warm in quiet streets and white on main ones
-      const lampRow = (S: N, T: N, A: N, w: N, f: N) => { const g0 = float(70), g = g0.add(f.mul(f).mul(0.25)), dt = abs(fract(T.div(38)).sub(0.5)).mul(38), ds = S.sub(w), k = exp(dt.mul(dt).add(ds.mul(ds)).div(g).negate()).mul(g0.div(g).sqrt()), av = smoothstep(14, 40, f), core = exp(dt.mul(dt).add(ds.mul(ds)).div(f.mul(f).mul(0.3).add(1.2)).negate()).mul(float(3).div(f.mul(f).mul(0.3).add(1.2)).min(1)); return mix(k, float(0.33).mul(exp(ds.mul(ds).div(g).negate())), av).mul(mix(float(16), float(34), A)).add(core.mul(mix(float(150), float(420), A)).mul(smoothstep(900, 2600, dist)).mul(av.oneMinus())); };
+      // (the pools of neighbouring lamps overlap: along the street their sum is close to a cosine, which can be filtered exactly)
+      const lampRow = (S: N, T: N, A: N, w: N, f: N) => {
+        const ff = f.mul(f).toVar(), at = T.div(38).toVar(), dt = abs(fract(at).sub(0.5)).mul(38), ds = S.sub(w).toVar(), across = ff.mul(0.25).add(100).toVar(), pools = cos(at.sub(0.5).mul(2 * Math.PI)).mul(exp(ff.mul(-0.0017))).mul(0.395).add(0.59).mul(exp(ds.mul(ds).div(across).negate())).mul(float(100).div(across).pow(0.25));
+        const tight = ff.mul(0.3).add(1.2).toVar(), core = exp(dt.mul(dt).add(ds.mul(ds)).div(tight).negate()).mul(float(3).div(tight).min(1)); return pools.mul(mix(float(14), float(28), A)).add(core.mul(mix(float(150), float(420), A)).mul(smoothstep(900, 2600, dist)).mul(smoothstep(40, 14, f)));
+      };
       const lU = lampRow(s.x, q.y, aU, car.x, fp).mul(on.x), lV = lampRow(s.y, q.x, aV, car.y, fp).mul(on.y), warm = vec3(1, 0.60, 0.26), white = vec3(1, 0.86, 0.66); nightE.addAssign(mix(warm, white, max(aU, select(urban, float(0.8), float(0)))).mul(lU)); nightE.addAssign(mix(warm, white, max(aV, select(urban, float(0.8), float(0)))).mul(lV)); nightE.addAssign(vec3(1, 0.66, 0.36).mul(select(kind.lessThan(0.5), float(0.3), float(1.5))));
       // beside parks and open land only the street itself covers the ground
       const own = select(is(K.PARK, K.GOLF).or(kind.lessThan(0.5)), saturate(max(max(rx, ry), max(max(wx, wy), curb))), float(1)).mul(smoothstep(1.0, 1.5, up)).toVar(), w = smoothstep(95, 34, fp).toVar();

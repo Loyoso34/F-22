@@ -120,7 +120,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 - [x] Throttle with detents and fine adjustment, stick with sensitivity, dead zone and curves
 - [x] Rudder, brakes, aerodynamic brake, gear, engines, cameras, free look, pause, restart
 - [x] Independent fingers; no scrolling, zooming, selection or stuck controls
-- [~] Tilt control: built, needs a real sensor
+- [~] Tilt control: built, tested with made-up sensor readings for both ways of holding the phone (`tests/tilt.test.ts`), needs a real sensor
 
 ## 21 Cameras
 - [x] Cockpit, chase, close, far, wing, tail, orbit, runway, flyby; replay with time bar and cameras
@@ -152,4 +152,4 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 - [x] PROGRESS.md with decisions, results, limits and next steps
 
 ## 29 Benchmark flight
-- [ ] Runway at golden hour, afterburner take-off, gear up over turquoise water, islands, bridge, towers, vertical climb through cloud, supersonic at altitude, flown in one piece
+- [x] Runway at golden hour, afterburner take-off, gear up over turquoise water, islands, bridge, towers, vertical climb through cloud, supersonic at altitude, flown in one piece by a scripted pilot in the running application (`tools/dev/bench.mjs`, pictures inspected)

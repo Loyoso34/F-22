@@ -10,7 +10,7 @@ import type { V3 } from '../core/math';
 import type { RenderEngine } from '../render/engine';
 import { TOWN_COLOR, townLux } from '../render/atmosphere/towns';
 import { Pass, dataTexture, makeTarget, recheckTextures } from '../render/gpu';
-import { Break, Fn, If, Loop, abs, clamp as clampN, dot, exp, float, floor, fract, int, max, min, mix, normalize, pow, saturate, screenCoordinate, select, sin, smoothstep, sqrt, step, texture, texture3D, twoOutputs, uniform, uv, vec2, vec3, vec4 } from '../render/tsl';
+import { Break, Fn, If, Loop, abs, clamp as clampN, dot, exp, float, floor, fract, int, length, log, max, min, mix, normalize, pow, saturate, screenCoordinate, select, smoothstep, sqrt, step, texture, texture3D, twoOutputs, uniform, uv, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { WorkerPool } from '../world/pool';
 import { BASE_M, BASE_N, DETAIL_M, DETAIL_N, MAP_M, MAP_N, SPAN, coverLevels, equalise, levelFor } from './cloudnoise';
@@ -27,6 +27,13 @@ const SHORT = 0.24, STRIDE = 0.9, FARTHEST = 2500;
 const GROW = 0.20, LUMP = 0.36, BILLOW = 110, FINEST = 70, EDGE = 16, BASE = 2.4;
 /** Height for a given half width, least height in metres; share of the height at which the cloud is widest and how far it draws in below. */
 const RISE = 0.95, LOW = 70, WAIST = 0.16, TUCK = 0.7, FINER = 3, SMALL = 0.62;
+/** Share of the billows that is left at the flat underside. */
+const FLAT = 0.12;
+/** Texture value from a cubic spline over four linear samples: what it bends has no kinks. `n` is the size of the mip level used. */
+const soft = (t: THREE.Texture, p: N, n: number, lod: N): N => {
+  const q = p.mul(n).sub(0.5).toVar(), i = floor(q).toVar(), f = fract(q).toVar(), g = f.oneMinus(), a = g.mul(g).mul(g).div(6), b = f.mul(f).mul(f.mul(0.5).sub(1)).add(2 / 3).toVar(), d = f.mul(f).mul(f).div(6).toVar(), w = a.add(b).toVar(), lo = i.add(b.div(w)).sub(0.5).div(n).toVar(), hi = i.add(d.div(w.oneMinus())).add(1.5).div(n).toVar();
+  const s = (x: N, y: N) => texture(t, vec2(x, y)).level(lod); return mix(mix(s(hi.x, hi.y), s(lo.x, hi.y), w.x), mix(s(hi.x, lo.y), s(lo.x, lo.y), w.x), w.y);
+};
 export interface CloudData { map: Uint8Array; base: Uint8Array; detail: Uint8Array; }
 
 export class Clouds {
@@ -71,14 +78,14 @@ export class Clouds {
     const big = smoothstep(350, 900, H).toVar(), lump = float(0).toVar();
     If(big.greaterThan(0), () => { lump.addAssign(texture3D(this.baseT, w.div(BASE_M)).level(0).r.oneMinus().mul(big).mul(LUMP)); });
     If(big.lessThan(1), () => { lump.addAssign(texture3D(this.baseT, w.yzx.div(BASE_M / FINER)).level(0).r.oneMinus().mul(big.oneMinus()).mul(SMALL)); });
-    const dome = float(1 + GROW).sub(sqrt(u.mul(u).add(v.mul(v)))).mul(0.85).sub(lump).mul(H).toVar(), d = min(dome, z.mul(BASE)).toVar(), k = float(0.33).toVar(), soft = saturate(z.div(min(H.mul(0.35), 240))).mul(0.72).add(0.28).toVar(), size = min(H.mul(0.3), BILLOW).mul(soft).toVar();
+    const dome = float(1 + GROW).sub(sqrt(u.mul(u).add(v.mul(v)))).mul(0.85).sub(lump).mul(H).toVar(), d = min(dome, z.mul(BASE)).toVar(), k = float(0.33).toVar(), soft = saturate(z.div(min(H.mul(0.35), 240))).mul(1 - FLAT).add(FLAT).toVar(), full = min(H.mul(0.3), BILLOW).toVar(), size = full.mul(soft).toVar();
     // fine noise hollows out the underside in wisps; everywhere else it bulges out in round billows with sharp creases
     if (fine) {
       const q = vec3(dot(w, vec3(1, 2, 2)), dot(w, vec3(2, 1, -2)), dot(w, vec3(2, -2, 1))).div(DETAIL_M).toVar(), e = texture3D(this.detT, q).level(0).r.toVar();
-      if (near) If(near.greaterThan(0.01), () => { e.addAssign(texture3D(this.detT, q.mul(4).add(0.37)).level(0).r.sub(0.5).mul(near.mul(FINEST)).div(size)); });
+      if (near) If(near.greaterThan(0.01), () => { e.addAssign(texture3D(this.detT, q.mul(4).add(0.37)).level(0).r.sub(0.5).mul(near).mul(min(float(FINEST).div(full), 0.9))); });
       k.assign(mix(e, e.oneMinus(), saturate(z.div(min(H.mul(0.3), 180))))); k.assign(k.mul(max(k, 0)));
     }
-    return { d: d.sub(k.mul(size)), k: k.mul(soft), g: select(z.mul(BASE).lessThan(dome), float(1 / BASE), float(1)) };
+    return { d: d.sub(k.mul(size)), k: min(k, 1).mul(soft), g: select(z.mul(BASE).lessThan(dome), float(1 / BASE), float(1)) };
   }
   /** Density 0..1.4 at a depth. `edge` is the distance in metres over which cloud thickens at its surface. */
   private dense(d: N, alt: N, edge: N | number): N { return saturate(d.div(edge)).mul(saturate(alt.sub(this.base).div(this.top.sub(this.base))).mul(0.9).add(0.5)); }
@@ -118,11 +125,13 @@ export class Clouds {
             q.addAssign(sun.mul(l)); far += l; const c = this.column(q.xz).toVar(), g = this.depth(q.xz, q.y, c, fine && i < 3).d.toVar(); tau.addAssign(this.dense(g, q.y, EDGE * 2).mul(l));
             // how fast the surface comes nearer on the way to the light: the cosine of its angle, at two scales
             if (i < 2) face.addAssign(clampN(under.sub(g).mul(slope).div(far), -1, 1.2).mul(i ? 0.45 : 0.55));
+            // the cloud goes on behind the last step: sideways to its rim or up to its top, whichever comes first
+            if (i === lightSteps - 1) tau.addAssign(min(max(c.x, 0).div(max(length(sun.xz), 0.15)), max(c.y.sub(q.y.sub(this.base)), 0).div(max(sun.y, 0.05))).mul(step(0, g)).mul(0.8));
           }
           tau.mulAssign(this.sigma);
           const mu = sun.y.add(dot(h, sun.xz).div(EARTH)), E = light.E.mul(atm.lightT(max(alt, 0).div(1000), mu)).mul(atm.under(alt.div(1000), mu)), rel = alt.sub(this.base).div(this.top.sub(this.base)), cap = max(col.y.sub(alt.sub(this.base)), 0).mul(this.sigma).mul(saturate(col.x.div(col.y.mul(0.8))));
-          // direct light: single scattering and two octaves standing in for light scattered many times
-          const S = E.mul(P0.mul(exp(tau.negate())).add(P1.mul(0.6).mul(exp(tau.mul(-0.27)))).add(exp(tau.mul(-0.035)).mul(saturate(face.mul(0.8).add(0.2)).mul(0.17).add(0.045)))).mul(crease.mul(-0.34).add(1.06)).toVar(), open = crease.mul(-0.55).add(1);
+          // direct light: single scattering, light scattered a few times, and light that diffuses through the cloud, which fades with one over the depth
+          const S = E.mul(P0.mul(exp(tau.negate())).add(P1.mul(0.6).mul(exp(tau.mul(-0.27)))).add(float(1).div(tau.mul(0.06).add(1)).mul(saturate(face.mul(0.8).add(0.2)).mul(0.17).add(0.045)))).mul(crease.mul(-0.34).add(1.06)).toVar(), open = crease.mul(-0.55).add(1);
           S.addAssign(skyT.mul(exp(cap.mul(-0.05)).mul(0.40).add(0.12)).add(skyB.mul(exp(max(rel, 0).mul(-3)).mul(0.3).add(0.1))).mul(open));
           // light that has filtered through a closed deck: its underside then is as bright as the light it gives to the ground, darker where it is thick
           S.addAssign(skyT.mul(atm.under(alt.div(1000), float(1)).oneMinus()).mul(mix(float(1.25), float(0.55), saturate(col.y.sub(alt.sub(this.base)).div(1400)).mul(saturate(col.x.div(col.y.mul(0.8))).mul(0.8).add(0.2)))).mul(crease.mul(-0.3).add(1)));
@@ -165,7 +174,8 @@ export class Clouds {
   /** Put the cloud between the camera and a point at `dist` metres over a colour. */
   private apply(c: N, dist: N, suv: N): N {
     const k = this.read(suv, 0).toVar(), z = this.read(suv, 1).toVar(), d = dist.div(1000).toVar();
-    const f = select(d.lessThan(z.y), saturate(d.sub(z.x).div(max(z.y.sub(z.x), 0.004))).mul(0.5), saturate(d.sub(z.y).div(max(z.z.sub(z.y), 0.004))).mul(0.5).add(0.5)), T = pow(max(k.a, 1e-5), f).toVar();
+    // at the centre of the light it sends, a cloud still lets through 40 percent if it is opaque and all of it if it is a breath
+    const half = log(k.a.mul(0.6).add(0.4)).toVar(), end = log(max(k.a, 0.012)), f = select(d.lessThan(z.y), saturate(d.sub(z.x).div(max(z.y.sub(z.x), 0.004))).mul(half), mix(half, end, saturate(d.sub(z.y).div(max(z.z.sub(z.y), 0.004))))), T = select(d.lessThan(z.z), exp(f), k.a).toVar();
     return c.mul(T).add(k.rgb.mul(min(T.oneMinus().div(max(k.a.oneMinus(), 1e-4)), 1)));
   }
   /** Share of light from a point that gets through the clouds. */
@@ -174,10 +184,11 @@ export class Clouds {
   private readonly sheet = Fn(([dir]: [N]) => {
     const F = this.e.frame, b = dir.y, a = max(b.mul(b).oneMinus().div(2 * EARTH), 1e-12), c = F.camAlt.sub(CIRRUS), d = max(b.mul(b).sub(a.mul(c).mul(4)), 0), q = b.add(select(b.lessThan(0), float(-1), float(1)).mul(sqrt(d))).mul(-0.5), r1 = q.div(a), r2 = c.div(select(abs(q).lessThan(1e-9), float(1e-9), q));
     const t = select(c.lessThan(0), max(r1, r2), min(r1, r2)).toVar(), m = F.camPos.xz.add(dir.xz.mul(t)).add(this.off).toVar(), lod = t.mul(F.pixel).div(max(abs(b), 0.02)).toVar();
-    // fibres drawn out along the wind in loose bundles, slightly curled
-    const nz = this.e.noise, L = (s: number) => lod.mul(256 / s).max(1).log2(), w1 = texture(nz, m.div(98304)).level(max(L(98304), 3)).rg.sub(0.5).toVar(), wave = (kx: number, ky: number, ph: number, a: number): N => sin(m.x.mul((kx * 2 * Math.PI) / MAP_M).add(m.y.mul((ky * 2 * Math.PI) / MAP_M)).add(ph)).mul(a);
-    const r = vec2(m.x.mul(0.94).add(m.y.mul(0.34)), m.y.mul(0.94).sub(m.x.mul(0.34))).add(vec2(wave(4, -3, 1, 2200).add(wave(9, 7, 3, 900)), wave(3, 5, 0, 900).add(wave(-8, 6, 2, 380)).add(wave(13, 11, 4, 150)).add(wave(-21, 17, 1, 70)))).toVar();
-    const f1 = texture(nz, r.div(vec2(61000, 9000))).level(L(9000)).r, f2 = texture(nz, r.div(vec2(30000, 3300)).add(0.37)).level(L(3300)).g, f3 = texture(nz, r.div(vec2(17000, 1300)).add(0.11)).level(L(1300)).r, f4 = texture(nz, r.div(vec2(7000, 480)).add(0.63)).level(L(480)).g, patch = smoothstep(-0.16, 0.20, w1.x.add(w1.y.mul(0.5)).add(this.cirrus.sub(0.5).mul(0.42)));
+    // Fibres drawn out along (3, 1) in loose bundles that bend with the regional noise. Every layer repeats a whole number of
+    // times over the map, so nothing jumps where the map starts again.
+    const nz = this.e.noise, L = (repeats: number) => lod.mul((256 * Math.sqrt(10) * repeats) / MAP_M).max(1).log2(), w1 = soft(nz, m.div(MAP_M), 32, max(L(1 / Math.sqrt(10)), 3)).rg.sub(0.5).toVar();
+    const r = vec2(m.x.mul(3).add(m.y), m.y.mul(3).sub(m.x)).div(MAP_M).add(w1.mul(vec2(0.20, 0.11))).toVar(), f1 = soft(nz, r.mul(vec2(1, 4)), 128, max(L(4), 1)).r.toVar(), q2 = vec2(r.x, r.y.add(f1.sub(0.5).mul(0.02))).toVar();
+    const f2 = texture(nz, q2.mul(vec2(2, 13)).add(0.37)).level(L(13)).g, f3 = texture(nz, q2.mul(vec2(3, 32)).add(0.11)).level(L(32)).r, f4 = texture(nz, q2.mul(vec2(6, 85)).add(0.63)).level(L(85)).g, patch = smoothstep(-0.16, 0.20, w1.x.add(w1.y.mul(0.5)).add(this.cirrus.sub(0.5).mul(0.42)));
     const o = smoothstep(0.42, 0.98, f1.mul(0.42).add(f2.mul(0.26)).add(f3.mul(0.24)).add(f4.mul(0.14))).mul(patch).mul(this.cirrus.mul(1.1).add(0.1)).mul(smoothstep(0, 0.08, this.cirrus)); return vec4(m.x, m.y, saturate(o).mul(smoothstep(330000, 120000, t)), t);
   }) as unknown as (d: N) => N;
   private sheetLight(dir: N): N {
@@ -253,7 +264,7 @@ export class Clouds {
     const M = MAP_N, u = (((mx / MAP_M) % 1) + 1) % 1 * M - 0.5, v = (((mz / MAP_M) % 1) + 1) % 1 * M - 0.5, i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, g = (x: number, y: number, c: number) => this.d.map[(((y + M) % M) * M + ((x + M) % M)) * 4 + c] / 255, bl = (c: number) => (g(i, j, c) * (1 - a) + g(i + 1, j, c) * a) * (1 - b) + (g(i, j + 1, c) * (1 - a) + g(i + 1, j + 1, c) * a) * b;
     const s = bl(3) ** 2 * SPAN, P = bl(2), H = Math.min(Math.max(0, P - n.level) * s * RISE + LOW, ((n.top - n.base) * (0.5 + 0.5 * clamp(P * 1.5 - 0.35, 0, 1))) / (1 + GROW)), z = alt - n.base, D = (bl(0) + bl(1) / 255 - n.level) * s, y = z / H - WAIST, r = hyp(1 - clamp(D / (0.8 * H), -1, 1), y > 0 ? y / (1 - WAIST) : (-y * TUCK) / WAIST); if (r > 1 + GROW) return 0;
     const X = mx / BASE_M, Y = (alt + this.rise) / BASE_M, Z = mz / BASE_M, big = smooth(350, 900, H), lump = (big > 0 ? (1 - this.vol(X, Y, Z)) * big * LUMP : 0) + (big < 1 ? (1 - this.vol(Y * FINER, Z * FINER, X * FINER)) * (1 - big) * SMALL : 0);
-    const d = Math.min(((1 + GROW - r) * 0.85 - lump) * H, z * BASE) - 0.33 * Math.min(H * 0.3, BILLOW) * (0.28 + 0.72 * clamp(z / Math.min(H * 0.35, 240), 0, 1)); return clamp(d / EDGE, 0, 1) * (0.5 + 0.9 * t);
+    const d = Math.min(((1 + GROW - r) * 0.85 - lump) * H, z * BASE) - 0.33 * Math.min(H * 0.3, BILLOW) * (FLAT + (1 - FLAT) * clamp(z / Math.min(H * 0.35, 240), 0, 1)); return clamp(d / EDGE, 0, 1) * (0.5 + 0.9 * t);
   }
   private vol(x: number, y: number, z: number) {
     const n = BASE_N, w = n - 1, u = x * n - 0.5, v = y * n - 0.5, q = z * n - 0.5, i = Math.floor(u), j = Math.floor(v), k = Math.floor(q), a = u - i, b = v - j, c = q - k, d = this.d.base, g = (X: number, Y: number, Z: number) => d[(((Z & w) * n) + (Y & w)) * n + (X & w)];

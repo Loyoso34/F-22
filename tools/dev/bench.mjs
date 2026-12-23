@@ -44,7 +44,7 @@ export default async ({ page, shot, tap, wait, log, open }) => {
     const p = pilot, { ac, u, lever, until } = p; let best = null; const from = [ac.pos[0], ac.pos[2]];
     // towards the nearest cloud that stands over the way ahead
     for (let r = 2200; r < 14000 && !best; r += 200) for (let a = 0; a < 1.3 && !best; a += 0.1) for (const k of [1, -1]) { const h = ac.track + a * k, x = from[0] + Math.sin(h) * r, z = from[1] - Math.cos(h) * r; if (raptor.s.cloudAt?.([x, 1500, z]) > 0.4 && raptor.s.cloudAt([x, 1900, z]) > 0.4) { best = [x / 1000, z / 1000]; break; } }
-    if (best) { const d = Math.hypot(best[0] * 1000 - ac.pos[0], best[1] * 1000 - ac.pos[2]); if (d > 1500) await p.to(best[0], best[1], 480, 420, 900); }
+    if (best) { const d = Math.hypot(best[0] * 1000 - ac.pos[0], best[1] * 1000 - ac.pos[2]); if (d > 1500) await p.to(best[0], best[1], 420, 500, 900); }
     lever(1); u.airbrake = 0; await until(() => ac.gamma > 0.75, 20, () => { u.pitch = 0.85; u.roll = Math.max(-0.5, Math.min(0.5, -ac.phi * 0.8 - ac.p * 0.2)); }); return JSON.stringify({ cloud: best, ...p.state() });
   });
   await pic('7-pull', 'far', 35, -10);
@@ -52,7 +52,11 @@ export default async ({ page, shot, tap, wait, log, open }) => {
   await pic('8-cloud', 'chase', 0, 0);
   await go('above the clouds', async () => { const p = pilot, { ac, u, until } = p; u.pitch = u.roll = 0; await until(() => ac.pos[1] > 3600, 40); return JSON.stringify(p.state()); });
   await pic('9-above', 'far', 20, 15);
-  await go('level', async () => { const p = pilot, { ac, u, until } = p; await until(() => ac.pos[1] > 7600, 60, () => { u.pitch = u.roll = 0; }); await until(() => ac.gamma < 0.12 && Math.abs(ac.phi) > 1.6, 40, () => { u.pitch = 0.45; }); u.pitch = 0; await until(() => Math.abs(ac.phi) < 0.15, 25, () => { u.roll = Math.max(-0.8, Math.min(0.8, -ac.phi * 0.8 - ac.p * 0.15)); u.pitch = 0.05; }); await until(() => ac.mach > 1.35, 200, () => { p.fly(200, Math.max(-6, Math.min(6, (10600 - ac.pos[1]) * 0.012)), 40); p.lever(1); }); return JSON.stringify(p.state()); });
+  await go('level', async () => {
+    // thrust carries the full weight only in dense air: over the top in a 40 degree climb on the back, upright again, and on
+    const p = pilot, { ac, u, until } = p; await until(() => ac.gamma < 0.7, 30, () => { u.pitch = 0.4; u.roll = 0; }); u.pitch = 0; await until(() => Math.abs(ac.phi) < 0.2, 25, () => { u.roll = Math.max(-0.8, Math.min(0.8, -ac.phi * 0.8 - ac.p * 0.15)); });
+    const track = (ac.track * 180) / Math.PI; await until(() => ac.pos[1] > 9800, 150, () => { p.fly(track, 26, 30); p.lever(1); }); await until(() => ac.mach > 1.35, 200, () => { p.fly(track, Math.max(-6, Math.min(6, (10600 - ac.pos[1]) * 0.012)), 40); p.lever(1); }); return JSON.stringify(p.state());
+  });
   await pic('10-supersonic', 'chase', 0, 0); await pic('11-hud', 'cockpit', 0, 0);
   log('flight', JSON.stringify(await page.evaluate(() => pilot.stats)));
 };

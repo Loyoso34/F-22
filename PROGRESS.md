@@ -43,12 +43,16 @@ Flight
 - One physics step: 0.05 ms in Node on the build machine.
 
 World
-- 113 tests in 16 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
+- 128 tests in 18 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
 - A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
 
 Application
 - Production bundle served below `/F-22/` and driven with real touch events: loads, starts, flies, pauses, no errors.
+- The showcase flight of the brief is flown in one piece by a scripted pilot that moves only the player's controls (`tools/dev/bench.mjs`): airborne after 536 m, shallows at 390 kt, past the suspension bridge at 68 m, islands, downtown, an 8.4 g pull into a vertical climb through cloud, Mach 1.37 at 10,470 m; no errors.
+- Life cycle and input (`tools/dev/life.mjs`, real touch events): all 29 cockpit controls react to a finger; turning the phone pauses and asks to turn it back; going to the background pauses, releases the stick, silences the sound and saves the flight; the flight comes back after the page was closed by the system and, in WebGL2, after the GPU was lost (9 m from where it was); a reload by the player opens the menu.
+- The device test runs through its eight scenes and shows its report. On the build machine this was done without drawing, so its numbers there mean nothing.
 - Impact, loss screen, replay, scrubbing, restart, saved state and restored flight run in sequence without errors.
+- On an adapter without 32-bit float filtering, which many phones lack, every shader compiles (`tools/dev/strict.mjs`). Before the fix Three.js left out a sampler there and nothing would have been drawn.
 - No pipeline is compiled after loading in the nine flights that were checked.
 - WebGPU and WebGL2 draw the same pictures in six compared scenes.
 
@@ -67,11 +71,10 @@ No physical device has been used. Frame rates, heat and memory on the phone are 
 - Phone: device test, 20-minute session, listening test, tilt control, legibility of the displays at arm's length.
 
 ## Known issues
-- Small detached cloud puffs look a little coarse from close by.
 - Pictures from the software renderer show a faint dotted line where terrain patches meet below airport concrete; it snaps vertices to 1/16 pixel, phone GPUs use 1/256.
 - Painted desert bushes are flat when seen from standing height.
 - Building the road network takes about 0.3 s per thread while loading.
 
 ## How to continue
-- `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time. All of them work on a machine without a GPU.
+- `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time; `bench.mjs`, `life.mjs` and `strict.mjs` in the same folder are ready-made scripts for `app.mjs`. All of them work on a machine without a GPU.
 - `npm test` covers simulation, world data, terrain joints, visibility and audio; `node tools/dev/run.mjs tools/dev/holes.ts` looks for holes and flipped triangles in generated buildings.

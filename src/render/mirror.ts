@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { If, abs, cameraProjectionMatrix, cameraViewMatrix, dot, float, length, max, min, normalize, saturate, ivec2, select, smoothstep, sqrt, textureLoad, uniform, vec2, vec3, vec4 } from './tsl';
+import { If, abs, cameraProjectionMatrix, cameraViewMatrix, dot, float, floor, fract, length, max, min, normalize, saturate, screenCoordinate, ivec2, select, smoothstep, sqrt, textureLoad, uniform, vec2, vec3, vec4 } from './tsl';
 import type { N } from './tsl';
 import { draw, makeTarget, recheckTextures } from './gpu';
 import { LAYER } from './shadows';
@@ -56,8 +56,10 @@ export class Mirror {
     If(d0.greaterThan(0).and(this.on.mul(level).greaterThan(0)), () => {
       // how far away the reflected thing is decides how much waves displace it
       const P = makeCurve(F)(p).toVar(), t = max(d0.mul(1000).sub(dist), 8).toVar(), sum = vec4(0).toVar(), N2 = 4, step = sig.mul(1.9 / N2).toVar();
+      // samples shifted from pixel to pixel and frame to frame, else a thin bridge deck would show as a row of copies
+      const shift = fract(fract(dot(floor(screenCoordinate.xy), vec2(0.06711056, 0.00583715))).mul(52.9829189).add(fract(F.time.mul(37)))).sub(0.5).toVar();
       for (let i = -N2; i <= N2; i++) {
-        const q = normalize(vec3(r.x, max(r.y.add(step.mul(i)), 0.0015), r.z)), c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(P.add(vec3(q.x, q.y.negate(), q.z).mul(t)), 1))).toVar(), u = vec2(c.x.div(c.w).mul(0.5).add(0.5), c.y.div(c.w).mul(-0.5).add(0.5)).toVar();
+        const q = normalize(vec3(r.x, max(r.y.add(step.mul(shift.add(i))), 0.0015), r.z)), c = cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(P.add(vec3(q.x, q.y.negate(), q.z).mul(t)), 1))).toVar(), u = vec2(c.x.div(c.w).mul(0.5).add(0.5), c.y.div(c.w).mul(-0.5).add(0.5)).toVar();
         const edge = smoothstep(0, 0.03, u.x).mul(smoothstep(1, 0.97, u.x)).mul(smoothstep(1.02, 0.98, u.y)).mul(smoothstep(-0.02, 0.02, u.y)); sum.addAssign(this.read!(saturate(u), 2).mul(edge.mul(GAUSS[Math.abs(i)])));
       }
       sum.mulAssign(this.on.mul(level)); out.assign(out.mul(saturate(sum.a).oneMinus()).add(sum.rgb));

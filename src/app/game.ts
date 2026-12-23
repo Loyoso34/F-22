@@ -32,7 +32,7 @@ export const RESTORE_KEY = 'raptor.restore';
 export class Game {
   state: State = 'menu'; readonly controls: PilotControls; readonly deck: Deck; readonly tilt = new Tilt(); readonly menu: MenuUi; readonly panels: Panels; readonly settings: SettingsSheet; readonly governor = new Governor(); readonly stats = new FrameStats(); readonly overlay: Overlay; readonly device: DeviceTest; sound: Sound | null = null;
   /** while shaders are being compiled the world streams, but nothing is drawn and no render target may change */
-  hold = false; private drawn = 0; private onDrawn: (() => void) | null = null;
+  hold = false; /** the page is being unloaded: browsers then report it as hidden, which must not look like a flight left in the background */ private leaving = false; private drawn = 0; private onDrawn: (() => void) | null = null;
   /** external clock for automated tests; the display loop stands still while it is set */
   manual = false;
   /** skip drawing while everything else runs, for tests on machines without a GPU */
@@ -47,7 +47,7 @@ export class Game {
     const d = this.deck; d.onButton = (b) => { this.sound?.tick('tap'); if (b === 'pause') this.pause(); else if (b === 'camera') this.nextCamera(); else if (b === 'gear') this.toggleGear(); else if (b === 'airbrake') this.controls.airbrake = !this.controls.airbrake; else if (b === 'systems') this.panels.toggleSide(); else this.toggleAutopilot(); };
     d.onLook = (dx, dy) => { const k = (this.s.rig.fov / 50) * 0.0052; this.s.rig.drag(dx * k * (this.s.rig.inside ? -1 : -1), dy * k); }; d.onLookHeld = (h) => { this.lookHeld = h; this.lookT = 0; }; d.onPinch = (k) => this.s.rig.pinch(k); d.onDetent = () => this.sound?.tick('detent'); d.onDoubleTap = () => { this.lookT = 99; this.s.rig.lookYaw = this.s.rig.lookPitch = 0; this.s.rig.orbitYaw = this.s.rig.orbitPitch = 0; }; d.onTap = (x, y) => { if (this.panels.sideOpen) { this.panels.toggleSide(false); return; } if (this.state === 'flight' && this.pick.tap(x, y, innerWidth, innerHeight)) this.sound?.tick('switch'); };
     s.onEvent = (e) => this.event(e); this.cam.onFade = (f) => { this.fade = f; }; this.cam.onCut = () => s.e.cut(); set.on((_s, k) => this.applySettings(k)); this.governor.onChange = () => this.resize();
-    addEventListener('resize', () => this.resize()); visualViewport?.addEventListener('resize', () => this.resize()); document.addEventListener('visibilitychange', () => { if (document.hidden) { this.pause(); this.sound?.active(false); this.saveState(); } else { this.last = 0; this.sound?.active(true); void this.wake(); } }); addEventListener('pagehide', () => { this.pause(); this.saveState(); }); matchMedia('(orientation: portrait)').addEventListener('change', (e) => { if (e.matches) this.pause(); this.resize(); });
+    addEventListener('resize', () => this.resize()); visualViewport?.addEventListener('resize', () => this.resize()); document.addEventListener('visibilitychange', () => { if (document.hidden) { this.pause(); this.sound?.active(false); if (!this.leaving) this.saveState(); } else { this.last = 0; this.sound?.active(true); void this.wake(); } }); addEventListener('pagehide', () => { this.pause(); this.saveState(); this.leaving = true; }); addEventListener('pageshow', () => { this.leaving = false; }); matchMedia('(orientation: portrait)').addEventListener('change', (e) => { if (e.matches) this.pause(); this.resize(); });
   }
   // ---------------------------------------------------------------- preferences and size
   private applySettings(k: string | null) {
