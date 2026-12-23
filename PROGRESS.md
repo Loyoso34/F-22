@@ -47,7 +47,7 @@ Flight
 - One physics step: 0.05 ms in Node on the build machine.
 
 World
-- 132 tests in 18 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
+- 133 tests in 19 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
 - A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
 - River network: 122 courses with 9,947 points. No course ends in nothing, no level rises downstream, no kink between segments (9,825 checked), no open edge around the three lakes (about 50,000 points each).
 
@@ -68,6 +68,11 @@ Drawing cost on the build machine (desktop CPU, software GPU, 480 x 220, quality
 | Queue submissions per frame | 54 | 3.2 |
 | Render passes per frame | 110 | 84, of these 44 mipmap steps |
 | Memory allocated per frame, downtown | 593 KB | 367 KB |
+| Ground pass, suburb from 260 m (WebGPU, all 4 cores) | 2.8 s | 1.8 s |
+| Ground pass, hills from 3,000 m | 2.0 s | 1.4 s |
+| Sea pass, islands from 300 m | 1.00 s | 0.64 s |
+
+The seconds in the last three rows only compare versions of the same shader with each other: a software renderer needs about a thousand times longer than a phone GPU.
 
 No physical device has been used. Frame rates, heat and memory on the phone are unknown until the device test (Settings, Graphics) is run there.
 

@@ -1,7 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { Rng } from '../core/rng';
 import { clamp, hyp } from '../core/math';
-import { Fn, cos, exp, float, floor, ivec2, length, max, mod, saturate, screenCoordinate, sin, smoothstep, sqrt, textureLoad, twoOutputs, uniform, uniformArray, vec2, vec4 } from '../render/tsl';
+import { Fn, cos, float, floor, ivec2, length, max, mod, screenCoordinate, sin, smoothstep, sqrt, textureLoad, twoOutputs, uniform, uniformArray, vec2, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { Pass, dataTexture, makeTarget, toHalf } from '../render/gpu';
 
@@ -12,6 +12,18 @@ export const PATCH = [4096 / 7, 4096 / 43, 4096 / 263];
 export const SEA_LEVELS = 6;
 /** wavenumber limits handled by each cascade */
 const BAND = [0, (2 * Math.PI / PATCH[1]) * 5.5, (2 * Math.PI / PATCH[2]) * 5.5, 1e9];
+/** Share of the open sea covered with whitecaps at a wind speed in m/s (Monahan and O'Muircheartaigh 1980). */
+export const whitecaps = (wind: number) => (wind < 3.5 ? 0 : Math.min(0.08, 3.84e-6 * wind ** 3.41));
+/** How many standard deviations a normally distributed value exceeds with probability p < 0.5 (Abramowitz and Stegun 26.2.23). */
+const tail = (p: number) => { const t = Math.sqrt(-2 * Math.log(p)); return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t ** 3); };
+
+/** Texels along the crest that break together, on either side of a point, per cascade. */
+const TOGETHER = [[1, 2], [4, 8], []];
+/** How fast the memory of a squeezed crest fades, in standard deviations per second. */
+const FADE = 0.4;
+/** Squeeze, in standard deviations from the mean, that is exceeded on a share p of the sea; fitted to a simulation at 4.5 to 14 m/s. */
+const limit = (p: number) => 0.616 * tail(Math.min(p, 0.45)) - 0.143;
+
 export interface SeaState { wind: number; dir: number; fetchKm: number; swell: number; swellDir: number; swellLen: number; }
 
 /**
@@ -19,7 +31,7 @@ export interface SeaState { wind: number; dir: number; fetchKm: number; swell: n
  * radix-4 FFT passes on the GPU. Three patches cover wavelengths from 600 m swell down to centimetre ripples.
  */
 export class Waves {
-  /** per cascade: [0] displacement xyz and slope variance, [1] slopes xz, whitecap amount, fold factor */
+  /** per cascade: [0] displacement xyz and slope variance, [1] slopes xz, how much the water was squeezed together lately, fold factor */
   readonly out: THREE.RenderTarget[];
   private readonly spec: THREE.DataTexture; private readonly specData = new Float32Array(W * S * 4);
   private readonly ping: THREE.RenderTarget[]; private readonly foam = makeTarget(W, S, { filter: THREE.NearestFilter, name: 'foamPrev' });
@@ -28,13 +40,19 @@ export class Waves {
   /** mean square slope of each cascade, for distant roughness */
   readonly mss = uniformArray([0, 0, 0], 'float');
   readonly chop = uniform(1.15);
+  /** direction along the crests of the wind sea; standard deviation of the squeeze per cascade */
+  private readonly crest = uniform(new THREE.Vector2(0, 1)); private readonly dev = uniformArray([0, 0, 0], 'float');
+  /** squeeze, summed over the cascades, where foam begins and where all is white; mean squeeze of the first two cascades */
+  readonly breaking = uniform(new THREE.Vector4(9, 10, 0, 0));
+  /** share of the open sea covered with whitecaps */
+  readonly white = uniform(0);
   /** significant wave height, m */
   hs = 1; state: SeaState = { wind: 7, dir: 0.6, fetchKm: 90, swell: 0.55, swellDir: 0.2, swellLen: 105 };
   constructor() {
     this.spec = dataTexture(new Uint16Array(W * S * 4), W, S, THREE.RGBAFormat, THREE.HalfFloatType, { filter: THREE.NearestFilter });
     const o = { count: 2, filter: THREE.NearestFilter as THREE.MagnificationTextureFilter };
     this.ping = [makeTarget(W, S, { ...o, name: 'fftA' }), makeTarget(W, S, { ...o, name: 'fftB' })];
-    this.out = PATCH.map((_, i) => { const t = makeTarget(S, S, { count: 2, mip: SEA_LEVELS, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, name: 'sea' + i }); t.textures.forEach((x) => (x.anisotropy = 8)); return t; });
+    this.out = PATCH.map((_, i) => { const t = makeTarget(S, S, { count: 2, mip: SEA_LEVELS, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, name: 'sea' + i }); t.textures.forEach((x) => (x.anisotropy = 4)); return t; });
     this.build(); this.setState(this.state);
   }
   private build() {
@@ -65,15 +83,15 @@ export class Waves {
       });
       this.passes.push({ p: new Pass(f, `seaFft${vert ? 'V' : 'H'}${ns}`), to: this.ping[1 - src] }); src = 1 - src;
     }
-    // --- unpack, fold factor and whitecaps that linger behind a breaking crest
+    // --- unpack, fold factor, and a memory of how much the crest that has just passed squeezed the water together
     const D = this.ping[src];
     PATCH.forEach((_, i) => {
       const f = twoOutputs(() => {
-        const p = floor(screenCoordinate.xy), q = ivec2(vec2(p.x.add(i * S), p.y)), a = textureLoad(D.textures[0], q, 0).toVar(), b = textureLoad(D.textures[1], q, 0).toVar(), c = this.chop;
-        const J = b.z.mul(c).negate().add(1).mul(b.w.mul(c).negate().add(1)).sub(a.w.mul(c).pow(2)).toVar();
-        const old = textureLoad(this.foam.texture, q, 0)[(['x', 'y', 'z'] as const)[i]], fresh = smoothstep([0.60, 0.42, 0.2][i], [0.12, -0.1, -0.3][i], J);
-        const fo = saturate(max(old.mul(exp(this.dt.mul(-0.55))), fresh)), s2 = b.x.mul(b.x).add(b.y.mul(b.y));
-        return [vec4(a.x.mul(c), a.z, a.y.mul(c), s2), vec4(b.x, b.y, fo, J)];
+        const p = floor(screenCoordinate.xy).toVar(), q = ivec2(vec2(p.x.add(i * S), p.y)), a = textureLoad(D.textures[0], q, 0).toVar(), b = textureLoad(D.textures[1], q, 0).toVar(), c = this.chop;
+        const fold = (a: N, b: N) => b.z.mul(c).negate().add(1).mul(b.w.mul(c).negate().add(1)).sub(a.w.mul(c).pow(2)), J = fold(a, b).toVar(), s2 = b.x.mul(b.x).add(b.y.mul(b.y)), near = TOGETHER[i].flatMap((k) => [-k, k]);
+        let squeeze: N = J.oneMinus(); if (near.length) { for (const k of near) { const o = mod(p.add(this.crest.mul(k).round()), S).toVar(), at = ivec2(vec2(o.x.add(i * S), o.y)); squeeze = squeeze.add(fold(textureLoad(D.textures[0], at, 0), textureLoad(D.textures[1], at, 0)).oneMinus()); } squeeze = squeeze.div(near.length + 1); }
+        const old = textureLoad(this.foam.texture, q, 0)[(['x', 'y', 'z'] as const)[i]];
+        return [vec4(a.x.mul(c), a.z, a.y.mul(c), s2), vec4(b.x, b.y, max(old.sub(this.dev.element(i).mul(this.dt).mul(FADE)), squeeze), J)];
       });
       this.passes.push({ p: new Pass(f, 'seaOut' + i), to: this.out[i] });
     });
@@ -108,6 +126,11 @@ export class Waves {
     }
     this.hs = 4 * Math.sqrt(m0); (this.spec.image as { data: Uint16Array }).data.set(toHalf(o)); this.spec.needsUpdate = true;
     const m = (this.mss as N).array as number[]; m[0] = mss[0]; m[1] = mss[1]; m[2] = Math.max(mss[2], 0.0006 * U);
+    // Crests break where the waves of all lengths together squeeze the surface most: short breakers on the back of the long ones. The
+    // squeeze varies like the slope of the waves, so its limits follow from the share of the sea that is to be white. The torn web of the
+    // foam leaves about a sixth of the area above the lower limit white.
+    (this.crest.value as THREE.Vector2).set(-Math.sin(s.dir), Math.cos(s.dir)); const white = (this.white.value = whitecaps(s.wind)), dev = (this.dev as N).array as number[]; for (let c = 0; c < CASCADES; c++) dev[c] = (this.chop.value as number) * Math.sqrt(mss[c]);
+    const all = hyp(dev[0], dev[1]), b = this.breaking.value as THREE.Vector4; if (white > 0) b.set(all * limit(white * 7), all * limit(white * 0.8), 0.62 * dev[0], 0.49 * dev[1]); else b.set(9, 10, 0, 0);
   }
   update(r: THREE.WebGPURenderer, time: number, dt: number) {
     this.t.value = time % 4096; this.dt.value = clamp(dt, 0, 0.1);

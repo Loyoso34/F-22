@@ -96,6 +96,8 @@ export class HudMaterial {
   readonly center = uniform(new THREE.Vector3(0, -0.064, -0.656)); readonly half = uniform(new THREE.Vector2(0.172, 0.134)); readonly confine = uniform(1);
   /** screen-space mode: local units are fractions of half the screen height */
   readonly flat = uniform(0); readonly aspect = uniform(2);
+  /** the pilot's vision under load: x grey-out, y red-out; the eye loses the colour of the symbols as well */
+  readonly veil = uniform(new THREE.Vector2());
   readonly material: THREE.NodeMaterial;
   constructor() {
     const vL = varyingProperty('vec4', 'hL'), vK = varyingProperty('vec2', 'hK'), vP = varyingProperty('vec2', 'hP'), vC = varying(attribute('v2', 'vec4'), 'hC'), n = vec3(0, -0.605, 0.796), up = vec3(0, 0.796, 0.605);
@@ -104,7 +106,8 @@ export class HudMaterial {
       const d = vec3(vP, -1), t = dot(this.center, n).div(dot(d, n)), h = d.mul(t).sub(this.center), q = abs(vec2(h.x, dot(h, up))).sub(this.half.sub(0.028)), sd = length(max(q, 0)).add(min(max(q.x, q.y), 0)).sub(0.028), inside = select(this.confine.greaterThan(0.5), saturate(sd.div(-0.0022)), float(1)).toVar();
       Discard(inside.lessThan(0.01)); const c = coverage(vL, vK, this.bold), a = c.a.mul(vC.a).mul(inside).toVar(), hl = c.halo.mul(vC.a).mul(inside); 
       // the darker rim keeps strokes readable against cloud and sunlit sea
-      return vec4(vC.rgb.mul(a).mul(this.gain), max(a.mul(0.78), hl.mul(0.34)));
+      const dull = mix(vC.rgb, vec3(dot(vC.rgb, vec3(0.2126, 0.7152, 0.0722))), saturate(this.veil.x.mul(1.6))), seen = mix(dull, dull.mul(vec3(1.5, 0.35, 0.3)), this.veil.y).mul(saturate(this.veil.x.sub(0.5).mul(2)).oneMinus());
+      return vec4(seen.mul(a).mul(this.gain), max(a.mul(0.78), hl.mul(0.34)));
     })();
     const m = rawMaterial('hud', vertex, fragment, { transparent: true, depthTest: false, blending: THREE.CustomBlending }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation; m.blendSrcAlpha = THREE.OneFactor; m.blendDstAlpha = THREE.OneMinusSrcAlphaFactor; this.material = m;
   }

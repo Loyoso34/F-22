@@ -113,7 +113,7 @@ export class TileTree {
     D[o] = x0 - this.V.origin[0]; D[o + 1] = z0 - this.V.origin[2]; D[o + 2] = s; D[o + 3] = this.kin * 2 * level;
     D[o + 4] = (x0 - a.ix * A) / A; D[o + 5] = (z0 - a.iz * A) / A; D[o + 6] = s / A; D[o + 7] = a.slot;
     D[o + 8] = (x0 - p.ix * P) / P; D[o + 9] = (z0 - p.iz * P) / P; D[o + 10] = s / P; D[o + 11] = p.slot;
-    D[o + 12] = own && p !== a ? 1 : 0; D[o + 13] = Math.min(0.5 + 0.36 / this.kin, 0.94); D[o + 14] = this.V.clear; D[o + 15] = n.rise;
+    D[o + 12] = own && p !== a ? 1 : 0; D[o + 13] = Math.min(0.5 + 0.36 / this.kin, 0.94); D[o + 14] = this.V.clear; D[o + 15] = out === this.W ? level / s : n.rise; // water has no skirts; it needs to know when a patch belongs to the next level
   }
   private want(n: Node, d: number, vis: number) {
     const s = LEAF * 2 ** n.lv; n.want = this.frame; n.prio = (n.lv === LEVELS - 1 ? 1e6 : 0) + (s / Math.max(d, s * 0.25)) * (vis ? 4 : 1) + n.lv * 0.02;

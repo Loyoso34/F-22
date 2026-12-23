@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, clamp, dot, exp2, float, floor, fn, log2, max, mix, saturate, smoothstep, sqrt, step, texture, uniform, uv, vec2, vec3, vec4 } from './tsl';
+import { Fn, If, abs, clamp, dot, exp2, float, floor, fn, log2, max, mix, saturate, smoothstep, sqrt, texture, uniform, uv, vec2, vec3, vec4 } from './tsl';
 import { Pass, draw, makeTarget } from './gpu';
 import type { N } from './tsl';
 
@@ -79,11 +79,14 @@ export class Shadows {
   /** Aircraft shadow on the world below: a prefiltered silhouette whose blur follows the sun's angular size. */
   readonly fromAircraft = fn(([p]) => {
     const d = p.sub(this.air.center), along = dot(d, this.air.to).negate().toVar();
-    const q = vec2(dot(d, this.air.right), dot(d, this.air.up).negate()).div(this.air.radius).toVar(), lat = max(abs(q.x), abs(q.y));
-    const texel = this.air.radius.mul(2 / MASK), lod = clamp(log2(max(max(along, 0).mul(0.0062).div(texel), 1)), 0, 8).toVar();
-    const o = exp2(lod).mul(0.5 / MASK), uv = q.mul(0.5).add(0.5), t = (x: number, y: number) => texture(this.mask.texture, uv.add(vec2(o.mul(x), o.mul(y)))).level(lod).r;
-    const occ = t(-0.5, -0.5).add(t(0.5, -0.5)).add(t(-0.5, 0.5)).add(t(0.5, 0.5)).mul(0.25);
-    return occ.mul(step(lat, 1.4)).mul(step(-3, along)).mul(this.air.valid).mul(this.strength).mul(smoothstep(3200, 1200, along)).oneMinus();
+    const q = vec2(dot(d, this.air.right), dot(d, this.air.up).negate()).div(this.air.radius).toVar(), lat = max(abs(q.x), abs(q.y)), out = float(1).toVar();
+    If(lat.lessThan(1.4).and(along.greaterThan(-3)).and(along.lessThan(3200)), () => {
+      const texel = this.air.radius.mul(2 / MASK), lod = clamp(log2(max(max(along, 0).mul(0.0062).div(texel), 1)), 0, 8).toVar();
+      const o = exp2(lod).mul(0.5 / MASK), uv = q.mul(0.5).add(0.5), t = (x: number, y: number) => texture(this.mask.texture, uv.add(vec2(o.mul(x), o.mul(y)))).level(lod).r;
+      const occ = t(-0.5, -0.5).add(t(0.5, -0.5)).add(t(-0.5, 0.5)).add(t(0.5, 0.5)).mul(0.25);
+      out.assign(occ.mul(this.air.valid).mul(this.strength).mul(smoothstep(3200, 1200, along)).oneMinus());
+    });
+    return out;
   });
   /** Samples only the finest cascade that covers the point, with a short cross-fade. */
   private pick(p: N, A: () => N, B: () => N, C: () => N, beyond: N): N {

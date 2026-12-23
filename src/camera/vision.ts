@@ -16,7 +16,7 @@ export class Vision implements Follower {
   reset() { this.strain.reset(); this.mode = ''; }
   update(v: Snapshot, s: Session, dt: number, live: boolean) {
     const { rig, e } = s, p = e.post, flow = p.flow.value as THREE.Vector3, pan = p.pan.value as THREE.Vector4, c = e.camera;
-    if (dt > 0) this.strain.update(v[CH.nz], dt); const inside = rig.inside && live && !v[CH.crashed]; p.blackout.value = inside ? this.strain.grey * this.gain : 0; p.redout.value = inside ? this.strain.red * this.gain : 0;
+    if (dt > 0) this.strain.update(v[CH.nz], dt); const inside = rig.inside && live && !v[CH.crashed]; p.blackout.value = inside ? this.strain.grey * this.gain : 0; p.redout.value = inside ? this.strain.red * this.gain : 0; (s.hud.mat.veil.value as THREE.Vector2).set(p.blackout.value as number, p.redout.value as number);
     // how fast the camera itself turns, in its own axes; a cut starts afresh
     const key = rig.mode + (rig.script ? '*' : ''), cut = key !== this.mode; this.mode = key; if (dt > 0) { _i.copy(this.q0).invert(); _d.copy(_i).multiply(rig.q); if (_d.w < 0) _d.set(-_d.x, -_d.y, -_d.z, -_d.w); const k = cut || hyp3(_d.x, _d.y, _d.z) > 0.12 ? 0 : 2 / dt; this.w.x = damp(this.w.x, _d.x * k, 20, dt); this.w.y = damp(this.w.y, _d.y * k, 20, dt); this.w.z = damp(this.w.z, _d.z * k, 20, dt); if (cut) this.w.set(0, 0, 0); } this.q0.copy(rig.q);
     const on = s.motionBlur * (dt > 0 && !rig.script && rig.mode !== 'cockpit' ? 1 : 0), ty = Math.tan((c.fov * DEG) / 2), tx = ty * c.aspect; p.moving = on > 0; if (on <= 0) { flow.set(0, 0, 0); pan.set(0, 0, 0, c.aspect); return; }

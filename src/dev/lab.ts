@@ -24,7 +24,7 @@ async function main() {
   state.errors.push('I ' + JSON.stringify(e.info));
   const displays = makeTarget(1024, 768, { name: 'displays', type: THREE.UnsignedByteType });
   const assets = await loadAircraft(new AssetLoader());
-  const ac = new AircraftVisual(assets, { frame: e.frame, light: e.light, shadows: e.shadows, atm: e.atm, noise: e.noise, displays: displays.texture });
+  const ac = new AircraftVisual(assets, { frame: e.frame, light: e.light, shadows: e.shadows, atm: e.atm, noise: e.noises.sharp, displays: displays.texture });
   e.scene.add(ac.root); e.light.build();
   e.renderer.setRenderTarget(displays); e.renderer.clear(true, false, false);
   const v = newSnapshot(); v[CH.qw] = 1; v[CH.y] = 300;

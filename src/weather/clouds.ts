@@ -13,16 +13,18 @@ import { Pass, dataTexture, makeTarget, recheckTextures } from '../render/gpu';
 import { Break, Fn, If, Loop, abs, clamp as clampN, dot, exp, float, floor, fract, int, length, log, max, min, mix, normalize, pow, saturate, screenCoordinate, select, smoothstep, sqrt, step, texture, texture3D, twoOutputs, uniform, uv, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { WorkerPool } from '../world/pool';
-import { BASE_M, BASE_N, DETAIL_M, DETAIL_N, MAP_M, MAP_N, SPAN, coverLevels, equalise, levelFor } from './cloudnoise';
+import { BASE_M, BASE_N, DETAIL_M, DETAIL_N, MAP_M, MAP_N, REACH_N, SPAN, coverLevels, equalise, levelFor, reachMap } from './cloudnoise';
 import type { Weather } from './environment';
 
 const EARTH = 6.371e6, SHADOW = 2048, TILES = 8, CIRRUS = 12800, PANELS = 3;
 /**
- * Crossing clear air: normal steps are a share of the distance (finer close to the camera), long strides follow the distance to
- * the next cloud that the shape gives, and once at a cloud the ray walks in with short steps. Compared with even steps of 5 m
- * the mean error of the transmittance is 1 to 4 percent, from below, above and inside the layer.
+ * Crossing clear air: normal steps are a share of the distance (finer close to the camera), long strides cover the distance
+ * that is certainly free of cloud, and once at a cloud the ray walks in with short steps. The distance that the shape itself
+ * gives is only trusted up to NEAR: beside small clouds it can be far too long, and rays would jump over them at some heights
+ * and cut them into slabs. Compared with even steps of 8 m the mean error of the transmittance is about 1 percent, from
+ * below, above and inside the layer. OVERHANG is how far a cloud can bulge out over its rim.
  */
-const SHORT = 0.24, STRIDE = 0.9, FARTHEST = 2500;
+const SHORT = 0.24, STRIDE = 0.9, NEAR = 350, FARTHEST = 2500, OVERHANG = 150;
 /** Shape of the clouds: growth and lumps as a share of the cloud's height; billows, finest billows and soft edge in metres. */
 const GROW = 0.20, LUMP = 0.36, BILLOW = 110, FINEST = 70, EDGE = 16, BASE = 2.4;
 /** Height for a given half width, least height in metres; share of the height at which the cloud is widest and how far it draws in below. */
@@ -45,7 +47,7 @@ export class Clouds {
   private readonly cirrus = uniform(0.3); private readonly off = uniform(new THREE.Vector2()); private readonly lift = uniform(0); private readonly drift: [number, number] = [0, 0]; private rise = 0;
   private readonly steps = uniform(64, 'int'); private readonly stepMin = uniform(46); private readonly stepK = uniform(0.012); private readonly jit = uniform(new THREE.Vector2()); private readonly phase = uniform(0); private readonly blend = uniform(0.1);
   private readonly pCam = uniform(new THREE.Vector3()); private readonly pR = uniform(new THREE.Vector3()); private readonly pU = uniform(new THREE.Vector3()); private readonly pF = uniform(new THREE.Vector3()); private readonly pCamAbs: V3 = [0, 0, 0];
-  private readonly mapT: THREE.DataTexture; private readonly baseT: THREE.Data3DTexture; private readonly detT: THREE.Data3DTexture;
+  private readonly mapT: THREE.DataTexture; private readonly reachT: THREE.DataTexture; private readonly baseT: THREE.Data3DTexture; private readonly detT: THREE.Data3DTexture;
   private readonly trace = makeTarget(4, 4, { count: 2, name: 'cloudTrace' }); private readonly hist = [0, 1].map((k) => makeTarget(4, 4, { count: 2, name: 'cloudHist' + k }));
   /** left half: light and transmittance, right half: distances in km. One texture, so surfaces need a single binding. */
   private readonly out = makeTarget(8, 4, { name: 'cloud' }); private readonly outW = uniform(4);
@@ -61,7 +63,7 @@ export class Clouds {
   }
   constructor(private readonly e: RenderEngine, private readonly d: CloudData) {
     this.levels = coverLevels(d.map);
-    this.mapT = dataTexture(d.map, MAP_N, MAP_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true }); this.baseT = volume(d.base, BASE_N); this.detT = volume(d.detail, DETAIL_N);
+    this.mapT = dataTexture(d.map, MAP_N, MAP_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true }); this.reachT = dataTexture(reachMap(d.map), REACH_N, REACH_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true, filter: THREE.NearestFilter }); this.baseT = volume(d.base, BASE_N); this.detT = volume(d.detail, DETAIL_N);
     this.tracePass = new Pass(this.traceNode(), 'cloud-trace'); this.outPass = new Pass(this.resolveNode(), 'cloud-resolve'); this.shadePass = new Pass(this.shadeNode(), 'cloud-shade');
     this.packPass = new Pass(Fn(() => {
       const x = uv().x.mul(PANELS), u = vec2(fract(x), uv().y).toVar(), mi = e.mirror, live = step(0.001, mi.on);
@@ -75,6 +77,8 @@ export class Clouds {
   // ---------------------------------------------------------------- shape: positions are map coordinates (metres), heights above sea level
   /** x: metres inside the rim of the cloud, y: height its top can reach above the base. */
   private column(m: N): N { const w = texture(this.mapT, m.div(MAP_M)).level(0).toVar(), s = w.w.mul(w.w).mul(SPAN).toVar(); return vec2(w.x.add(w.y.div(255)).sub(this.level).mul(s), min(max(w.z.sub(this.level).mul(s).mul(RISE), 0).add(LOW), this.top.sub(this.base).mul(saturate(w.z.mul(1.5).sub(0.35)).mul(0.5).add(0.5)).div(1 + GROW))); }
+  /** Metres around a place that are certainly free of cloud, 0 if there could be some within 512 m. */
+  private clearAir(m: N): N { return dot(step(texture(this.reachT, m.div(MAP_M)).level(0), vec4(this.level)), vec4(512, 512, 1024, 2048)).sub(OVERHANG); }
   /** Metres below the surface of the cloud, how deep in a crease between billows (0..1), and metres per unit of depth across the surface. `near` brings in the finest billows. */
   private depth(m: N, alt: N, col: N, fine: boolean, near?: N): { d: N; k: N; g: N } {
     const z = alt.sub(this.base).toVar(), H = col.y, w = vec3(m.x, alt.add(this.lift), m.y).toVar(), u = float(1).sub(clampN(col.x.div(H.mul(0.8)), -1, 1)), y = z.div(H).sub(WAIST).toVar(), v = select(y.greaterThan(0), y.div(1 - WAIST), y.mul(-TUCK / WAIST));
@@ -115,7 +119,7 @@ export class Clouds {
         const S0 = size(t).toVar(), ds = S0.mul(select(walk.greaterThan(0), float(SHORT), float(1))).toVar(), h = dir.xz.mul(t).toVar(), alt = alt0.add(b.mul(t)).add(a.mul(t).mul(t)).toVar(), m = F.camPos.xz.add(h).add(this.off).toVar(), col = this.column(m).toVar(), d = float(0).toVar(), under = col.x.toVar(), crease = float(0).toVar(), slope = float(1).toVar();
         If(col.x.greaterThan(col.y.mul(-0.8 * GROW)), () => { const g = this.depth(m, alt, col, fine, fine ? smoothstep(9000, 3500, t) : undefined); under.assign(g.d); crease.assign(g.k); slope.assign(g.g); d.assign(this.dense(under, alt, max(t.mul(0.005), EDGE))); });
         If(d.lessThan(0.004), () => {
-          If(walk.lessThanEqual(0).and(t.greaterThanEqual(hold)), () => { ds.assign(max(ds, min(under.mul(-STRIDE), FARTHEST))); });
+          If(walk.lessThanEqual(0).and(t.greaterThanEqual(hold)), () => { ds.assign(max(ds, fine ? max(this.clearAir(m), min(under.mul(-STRIDE), NEAR)) : min(under.mul(-STRIDE), FARTHEST))); });
           clear.assign(select(walk.greaterThan(0), float(-1), t)); walk.subAssign(1); t.addAssign(ds);
         })
         .ElseIf(clear.greaterThan(0), () => {
@@ -176,7 +180,8 @@ export class Clouds {
   private px!: N; private readonly histA = texture(this.hist[0].textures[0]); private readonly histB = texture(this.hist[0].textures[1]); private readonly packA = texture(this.hist[1].textures[0]); private readonly packB = texture(this.hist[1].textures[1]);
 
   // ---------------------------------------------------------------- what surfaces and sky ask for
-  private read(suv: N, half: number): N { const e = float(0.5).div(this.outW); return texture(this.out.texture, vec2(clampN(suv.x, e, e.oneMinus()).add(half).div(PANELS), suv.y)).level(0); }
+  // a little inside of the outermost texel centres: rounding there would mix in the next panel, whose numbers are of another kind
+  private read(suv: N, half: number): N { const e = float(0.53).div(this.outW); return texture(this.out.texture, vec2(clampN(suv.x, e, e.oneMinus()).add(half).div(PANELS), suv.y)).level(0); }
   /** Put the cloud between the camera and a point at `dist` metres over a colour. */
   private apply(c: N, dist: N, suv: N): N {
     const k = this.read(suv, 0).toVar(), z = this.read(suv, 1).rgb.div(k.a.oneMinus().add(THIN)).toVar(), d = dist.div(1000).toVar();
@@ -229,7 +234,7 @@ export class Clouds {
   // ---------------------------------------------------------------- per frame
   set(w: Weather, quality: number) {
     const n = this.now; n.cover = sat(w.cover); n.level = this.level.value = levelFor(this.levels, n.cover); n.base = w.base; n.top = w.top; n.density = w.density; this.cover.value = n.cover; this.base.value = w.base; this.top.value = w.top; this.sigma.value = 0.075 * w.density; this.cirrus.value = w.cirrus;
-    this.quality = quality; this.steps.value = Math.round(44 + 36 * quality);
+    this.quality = quality; this.steps.value = Math.round(64 + 36 * quality);
   }
   /** Move with the wind at cloud height. `from` in degrees. */
   move(dt: number, wind: number, from: number) { const v = wind * 1.5 + 2, a = from * DEG; this.drift[0] += Math.sin(a) * v * dt; this.drift[1] -= Math.cos(a) * v * dt; this.rise = (this.rise + dt * 0.4) % BASE_M; }

@@ -83,6 +83,19 @@ export function cloudMap(): Uint8Array {
   for (let k = 0; k < 2; k++) for (const s of [1, -1]) for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) { const y = s > 0 ? a : n - 1 - a, x = s > 0 ? b : n - 1 - b, q = y * n + x; top[q] = Math.max(top[q], top[at(x - s, y)] - F, top[at(x, y - s)] - F, top[at(x - s, y - s)] - G, top[at(x + s, y - s)] - G); }
   const o = new Uint8Array(n * n * 4); for (let i = 0; i < v.length; i++) { const q = Math.round(v[i] * 65025), a = Math.floor(q / 255); o[i * 4] = a; o[i * 4 + 1] = q - a * 255; o[i * 4 + 2] = clamp(top[i] + 0.05 * turret[i], 0, 1) * 255; o[i * 4 + 3] = Math.sqrt(clamp(1 / Math.max(g[i], 1e-5) / SPAN, 0.004, 1)) * 255; } return o;
 }
+/** Tiles per side of the map of clear distances. */
+export const REACH_N = 256;
+/**
+ * Largest value of the field within 512, 1024, 2048 and 4096 m of every tile of 512 m, rounded up. Where that stays below the
+ * level there is certainly no cloud so near, whatever the weather: a ray can cross the gap in one stride and misses nothing.
+ */
+export function reachMap(map: Uint8Array): Uint8Array {
+  const n = REACH_N, M = MAP_N, C = M / n, o = new Uint8Array(n * n * 4); let a = new Uint8Array(n * n);
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { let m = 0; for (let j = -1; j <= C; j++) for (let i = -1; i <= C; i++) { const q = (((y * C + j + M) % M) * M + ((x * C + i + M) % M)) * 4; m = Math.max(m, map[q] + (map[q + 1] > 0 ? 1 : 0)); } a[y * n + x] = Math.min(255, m); }
+  // what has been widened by r already is widened by another r with three samples along each axis
+  [1, 1, 2, 4].forEach((r, k) => { for (const [dx, dy] of [[r, 0], [0, r]]) { const b = new Uint8Array(n * n); for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) b[y * n + x] = Math.max(a[y * n + x], a[((y + dy) % n) * n + ((x + dx) % n)], a[((y - dy + n) % n) * n + ((x - dx + n) % n)]); a = b; } for (let i = 0; i < a.length; i++) o[i * 4 + k] = a[i]; });
+  return o;
+}
 /** For each of 256 levels the share of the map above it; `levelFor` finds the level that a given share exceeds. */
 export function coverLevels(map: Uint8Array): Float32Array { const h = new Float32Array(257), n = map.length / 4; for (let i = 0; i < map.length; i += 4) h[map[i]]++; for (let v = 255; v >= 0; v--) h[v] = h[v] / n + h[v + 1]; return h; }
 export function levelFor(h: Float32Array, cover: number): number { if (cover <= 0) return 2; let v = 256; while (v > 0 && h[v] < cover) v--; const a = h[v], b = h[Math.min(256, v + 1)]; return (v + (a > b ? clamp((a - cover) / (a - b), 0, 1) : 0)) / 255; }

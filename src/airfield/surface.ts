@@ -109,7 +109,7 @@ export class AirfieldSurface {
   setOrigin(o: readonly number[]) { this.place(o); for (const [u, r] of this.centers) u.value.set(r.x * 1000 - o[0], r.z * 1000 - o[2]); this.line.value.set(LINE.x - o[0], LINE.z - o[2]); }
 
   private material(sdf: THREE.Texture, glowMap: THREE.Texture) {
-    const { light, atm, noise } = this.d, F = light.frame, curve = makeCurve(F), vP = varyingProperty('vec3', 'aP'), vU = varyingProperty('vec2', 'aU');
+    const { light, atm, sharp: noise } = this.d, F = light.frame, curve = makeCurve(F), vP = varyingProperty('vec3', 'aP'), vU = varyingProperty('vec2', 'aU');
     const vertex = Fn(() => { const q = attribute('position', 'vec3'), p = modelWorldMatrix.mul(vec4(q, 1)).xyz.toVar(); p.y.addAssign(0.02); vP.assign(p); vU.assign(q.xz); return toClipNear(curve(p), 0.0006); })();
     const fragment = Fn(() => {
       const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist);

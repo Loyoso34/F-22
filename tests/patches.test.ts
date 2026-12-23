@@ -44,7 +44,7 @@ function patches(layers: number, cam: V3, heading: number, pitch: number) {
     const side = (f: (k: number) => [number, number], along: 'x' | 'z'): Edge => Array.from({ length: GRID + 1 }, (_, k) => { const p = vertex(...f(k)); return [p[along], p.y]; });
     out.push({ x: x0, z: z0, s, skirt: Math.min(0.018 * s + 0.3 * D[o + 15], 0.2 * s), edges: [side((k) => [0, k], 'z'), side((k) => [GRID, k], 'z'), side((k) => [k, 0], 'x'), side((k) => [k, GRID], 'x')] });
   }
-  return { out, made, eye: c.position, resident: layers - free.length };
+  return { out, made, eye: c.position, resident: layers - free.length, sea: water };
 }
 const on = (e: Edge, t: number) => { let i = 0; while (i < e.length - 2 && e[i + 1][0] < t) i++; const [a, b] = [e[i], e[i + 1]], w = b[0] === a[0] ? 0 : Math.min(Math.max((t - a[0]) / (b[0] - a[0]), 0), 1); return a[1] + (b[1] - a[1]) * w; };
 
@@ -63,6 +63,28 @@ describe('terrain patches', () => {
         }
       }
       expect(open, `${name}: places where one could look through`).toBe(0); expect(wide / shared, `${name}: share of joints that need the skirt`).toBeLessThan(0.004);
+    }
+  }, 60000);
+  // waves bend between the vertices, so patches of the sea need the same vertices on both sides of every joint, moved by equally smooth waves
+  const seas: [string, V3, number, number][] = [['wave tops', [30000, 14, 40000], 248, -4], ['above the islands', [24000, 120, 20000], 62, -30], ['high up', [24000, 6000, 20000], 62, -40], ['bay', [3000, 260, -5000], 40, -20]];
+  it('of the sea share their vertices', () => {
+    for (const [name, cam, heading, pitch] of seas) {
+      const { sea, eye } = patches(512, cam, heading, pitch), D = sea.data, P = Array.from({ length: sea.count }, (_, n) => n * STRIDE); expect(sea.count, name).toBeGreaterThan(30); let mixed = 0;
+      /** vertices on one side of a patch, as the shader places them: position along the side and spacing of the grid there */
+      const side = (o: number, e: number) => {
+        const [x0, z0, s, R] = D.subarray(o, o + 4), step = D[o + 15], start = D[o + 13], found = new Map<number, number>();
+        for (let n = 0; n <= GRID; n++) {
+          const i = e === 0 ? 0 : e === 1 ? GRID : n, j = e === 2 ? 0 : e === 3 ? GRID : n, gi = i - (i % step), gj = j - (j % step), d = Math.hypot(x0 + (gi / GRID) * s - eye.x, D[o + 14], z0 + (gj / GRID) * s - eye.z), k = Math.min(Math.max((d / R - start) / (0.98 - start), 0), 1);
+          const g = e < 2 ? gj : gi; found.set(Math.round(((e < 2 ? z0 : x0) + ((g - (g % (2 * step)) * k) / GRID) * s) * 1e3), Math.round(((s / GRID) * step * (1 + k)) * 1e3));
+        }
+        return found;
+      };
+      for (const a of P) for (const b of P) for (const e of [1, 3]) {
+        const v = e === 1, [ax, az, as] = D.subarray(a, a + 3), [bx, bz, bs] = D.subarray(b, b + 3); if (Math.abs((v ? ax : az) + as - (v ? bx : bz)) > 0.01) continue;
+        const lo = Math.max(v ? az : ax, v ? bz : bx) * 1e3, hi = Math.min((v ? az : ax) + as, (v ? bz : bx) + bs) * 1e3; if (hi - lo < 1000) continue; if (as !== bs) mixed++;
+        const pick = (m: Map<number, number>) => [...m].filter(([t]) => t >= lo - 1 && t <= hi + 1).sort((p, q) => p[0] - q[0]).map((x) => x.join()).join(' '); expect(pick(side(a, e)), `${name}: ${ax} ${az} ${as} beside ${bx} ${bz} ${bs}`).toBe(pick(side(b, e - 1)));
+      }
+      expect(mixed, `${name}: joints between levels`).toBeGreaterThan(0);
     }
   }, 60000);
 });

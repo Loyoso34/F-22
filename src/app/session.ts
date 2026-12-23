@@ -74,7 +74,7 @@ export class Session {
     const e = await RenderEngine.create(canvas, o); step('gpu'); const files: Record<string, Uint8Array> = {};
     const [acA, font, names] = await Promise.all([loadAircraft(a), a.rdt('ui/font.rdt'), a.rdt('ui/signs.rdt'), ...WORLD_FILES.map(async (f) => { files[f] = await a.bytes('world/' + f); })]); step('assets'); setFont(font as never); setSigns(names as never);
     const w = await World.create(e, files, { layers: o.layers }), kit = new StructureKit(w.deps), sprites = new LightSprites(e.frame), fields = new Airfields(w, kit, sprites), sim = new Simulator(w.sim), env = new Environment(e, w, sim.wind), displays = new Displays(); step('world');
-    const ac = new AircraftVisual(acA, { frame: e.frame, light: e.light, shadows: e.shadows, atm: e.atm, noise: e.noise, displays: displays.target.texture }), lamps = new AircraftLamps(e, ac, sprites); step('aircraft');
+    const ac = new AircraftVisual(acA, { frame: e.frame, light: e.light, shadows: e.shadows, atm: e.atm, noise: e.noises.sharp, displays: displays.target.texture }), lamps = new AircraftLamps(e, ac, sprites); step('aircraft');
     for (const k of [0, 1]) void w.pool.request<{ img: Uint8Array }>({ kind: 'chart', level: k } as never, 1).then((r) => displays.setChart(k, r.img));
     return new Session(e, w, kit, sprites, fields, sim, env, ac, displays, lamps);
   }

@@ -213,7 +213,7 @@ export class Atmosphere {
   /** Light scattered in and light getting through between the camera and a distance in metres. */
   aerialAt(dist: N, suv: N): { L: N; T: N } {
     const w = sqrt(saturate(dist.div(1000).div(this.apRange))).mul(AP_Z).toVar(), k = clamp(w.sub(1), 0, AP_Z - 1).toVar(), s0 = floor(k), f = k.sub(s0), s1 = min(s0.add(1), AP_Z - 1);
-    const q = clamp(suv, 0, 1).mul(vec2(AP_X - 1, AP_Y - 1)).add(0.5).toVar(), at = (s: N, half: number) => texture(this.apRT.texture, vec2(s.mul(AP_X).add(q.x).div(AP_X * AP_Z), q.y.div(AP_Y * 2).add(half * 0.5))).level(0), near = saturate(w), n2 = near.mul(near);
+    const q = clamp(suv, 0.001, 0.999).mul(vec2(AP_X - 1, AP_Y - 1)).add(0.5).toVar(), at = (s: N, half: number) => texture(this.apRT.texture, vec2(s.mul(AP_X).add(q.x).div(AP_X * AP_Z), q.y.div(AP_Y * 2).add(half * 0.5))).level(0), near = saturate(w), n2 = near.mul(near);
     const l = mix(at(s0, 0), at(s1, 0), f).mul(n2).toVar(), L = l.rgb.add(vec3(...TOWN_COLOR).mul(l.a));
     const T = mix(vec3(1), mix(at(s0, 1).rgb, at(s1, 1).rgb, f), n2); return { L, T };
   }

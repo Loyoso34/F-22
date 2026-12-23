@@ -20,15 +20,15 @@ import { Vapour } from './vapour';
 
 /** Everything the aircraft does to the air and ground around it. Reads only the snapshot, so it also plays in replays. */
 export class Effects implements Follower {
-  readonly plumes: Plumes; readonly vapour: Vapour; readonly tips: Trails; readonly contrails: Trails; readonly puffs: Puffs; readonly sparks: Sparks; readonly debris: Debris; readonly rain: Rain; readonly wet = newMoisture(); private patch = 0.5; private run = 0; private seed = 7; private acc = [0, 0, 0, 0]; private readonly q = new THREE.Quaternion(); private readonly v = new THREE.Vector3(); private readonly at: V3[] = Array.from({ length: 4 }, () => [0, 0, 0] as V3); /** seconds the wreck keeps burning, and since the impact */ private burn = 0; private blaze = 0; private readonly wreck: V3 = [0, 0, 0];
+  readonly plumes: Plumes; readonly vapour: Vapour; readonly tips: Trails; readonly contrails: Trails; readonly puffs: Puffs; readonly sparks: Sparks; readonly debris: Debris; readonly rain: Rain; readonly wet = newMoisture(); private patch = 0.5; private run = 0; /** nothing has been drawn of this flight yet */ private fresh = true; private seed = 7; private acc = [0, 0, 0, 0]; private readonly q = new THREE.Quaternion(); private readonly v = new THREE.Vector3(); private readonly at: V3[] = Array.from({ length: 4 }, () => [0, 0, 0] as V3); /** seconds the wreck keeps burning, and since the impact */ private burn = 0; private blaze = 0; private readonly wreck: V3 = [0, 0, 0];
   constructor(s: Session) {
     const { e, ac } = s; this.plumes = new Plumes(e, ac, s.sprites); this.vapour = new Vapour(e, ac); this.puffs = new Puffs(e); this.sparks = new Sparks(e); this.debris = new Debris(e, ac); this.rain = new Rain(e);
-    this.tips = new Trails(e, 2, { n: 84, gap: 3.2, w0: 0.10, grow: 0.26, depth: 1.5, twist: 0.10, onset: 0.012 }, 'tip vortices'); this.contrails = new Trails(e, 2, { n: 200, gap: 60, w0: 2.6, grow: 1.7, depth: 2.6, twist: 0, onset: 0.32 }, 'contrails');
+    this.tips = new Trails(e, 2, { n: 84, gap: 3.2, w0: 0.10, grow: 0.26, depth: 1.5, twist: 0.10, onset: 0.012 }, 'tip vortices'); this.contrails = new Trails(e, 2, { n: 200, gap: 60, w0: 1.3, grow: 1.9, depth: 4.2, twist: 0, onset: 0.13 }, 'contrails');
     e.beforeMain.push((r) => this.plumes.distort(r));
   }
   private rnd() { return ((this.seed = (this.seed * 48271) % 2147483647) & 0xfffff) / 0x100000; }
   private world(v: Snapshot, p: readonly number[], o: V3) { this.v.set(p[0], p[1], p[2]).applyQuaternion(this.q); o[0] = v[CH.x] + this.v.x; o[1] = v[CH.y] + this.v.y; o[2] = v[CH.z] + this.v.z; return o; }
-  reset() { this.tips.reset(); this.contrails.reset(); this.puffs.reset(); this.sparks.reset(); this.debris.reset(); this.burn = 0; this.wet.wing = this.wet.core = this.wet.shock = 0; }
+  reset() { this.fresh = true; this.tips.reset(); this.contrails.reset(); this.puffs.reset(); this.sparks.reset(); this.debris.reset(); this.burn = 0; this.wet.wing = this.wet.core = this.wet.shock = 0; }
 
   event(ev: SimEvent, s: Session) {
     const v = s.view; this.q.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]);
@@ -65,7 +65,10 @@ export class Effects implements Follower {
     this.vapour.update(o, v[CH.alpha], v[CH.beta], v[CH.tas], dt);
     const m = s.sim.wind.mean, wind: V3 = [m[0], -0.3, m[2]]; const L = ac.man.lights, N0 = ac.man.nozzle; this.tips.sun.value = this.contrails.sun.value = 1;
     this.world(v, [L.nav_L[0] + 0.05, L.nav_L[1], L.nav_L[2] + 1.1], this.at[0]); this.world(v, [L.nav_R[0] - 0.05, L.nav_R[1], L.nav_R[2] + 1.1], this.at[1]); this.world(v, [-N0.exit[0], N0.exit[1], N0.exit[2]], this.at[2]); this.world(v, N0.exit, this.at[3]);
-    if (dt > 0) { this.tips.update(this.at, [o.tip, o.tip], 0.5 + 1.3 * smooth(0.6, 0.95, o.rh), wind, dt); this.contrails.update([this.at[2], this.at[3]], [o.trail, o.trail], o.life, wind, dt); this.ground(v, s, dt, pos); }
+    if (dt > 0) { this.tips.update(this.at, [o.tip, o.tip], 0.5 + 1.3 * smooth(0.6, 0.95, o.rh), wind, dt); 
+      // a flight that begins at cruising height has a contrail behind it from the first moment
+      const past = this.fresh && v[CH.tas] > 100 && Math.abs(v[CH.nz] - 1) < 0.4 ? { v: [v[CH.vx], v[CH.vy], v[CH.vz]] as V3, k: _m.trail * dead } : undefined; this.fresh = false; if (past) o.trail = past.k;
+      this.contrails.update([this.at[2], this.at[3]], [o.trail, o.trail], o.life, wind, dt, past); this.ground(v, s, dt, pos); }
     // the fireball lights up its surroundings, then the flames flicker on
     if (this.burn > 0) { this.blaze += dt; const t = this.blaze, c = (9e5 * Math.exp(-t * 1.9) + 4e4 * sat(this.burn / 3) * (0.8 + 0.2 * Math.sin(t * 23) * Math.sin(t * 37))) * NIT * Math.min(s.e.frame.pre.value as number, 20), L = s.e.light; const g = L.glowPos.value as THREE.Vector3; s.e.rel(this.wreck, g); g.y += 5; (L.glowE.value as THREE.Color).setRGB(c, c * 0.48, c * 0.15); }
     this.debris.update(dt, v[CH.crashed] > 1.5, s.w.sim, (d) => { const u = hyp3(...d.v); if (u > 6) this.puffs.add({ p: [d.p[0], 0.2, d.p[2]], v: [d.v[0] * 0.12, 3 + u * 0.09, d.v[2] * 0.12], life: 1 + this.rnd() * 0.7, r0: 0.4, r1: 1.4 + d.r * 1.1, a: 0.62, kind: 'spray', floor: 0, drag: 1.2, rise: -1.5 }); }, (d) => { if (this.rnd() < dt * 13) this.puffs.add({ p: [...d.p], v: [d.v[0] * 0.1, 1, d.v[2] * 0.1], life: 1.4 + this.rnd(), r0: 0.35, r1: 1.8 + this.rnd() * 1.4, a: 0.5, kind: this.rnd() < 0.4 ? 'fire' : 'soot', floor: v[CH.groundH], drag: 1.4, rise: 1.4 }); });

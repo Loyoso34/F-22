@@ -26,7 +26,7 @@ export class Trails {
     const vertex = Fn(() => {
       const q = attribute('position', 'vec3'), i = q.x.toInt().toVar(), a = at(i, int(0)).toVar(), b = at(i, int(1)).toVar(), p = pos(i).toVar(), p0 = pos(max(i.sub(1), 0)).toVar(), p1 = pos(min(i.add(1), W - 1)).toVar(), age = max(this.now.sub(a.w), 0).toVar(), wide = float(s.w0).add(age.sqrt().mul(s.grow)).toVar();
       const T = p1.sub(p0).toVar(), V = p.sub(F.camPos).toVar(), side = cross(T, V).toVar(), L = length(side).toVar(), dist = length(V).toVar(), vis = max(wide, dist.mul(F.pixel).mul(0.8)).toVar(); side.assign(side.div(max(L, 1e-4)));
-      const P = p.add(side.mul(q.y.mul(vis)).mul(step(1e-3, L))).toVar(); vP.assign(P); const fade = smoothstep(s.onset * 0.4, s.onset * 1.3, age).mul(smoothstep(1, 0.45, age.div(max(b.y, 0.05)))).mul(b.x);
+      const P = p.add(side.mul(q.y.mul(vis)).mul(step(1e-3, L))).toVar(); vP.assign(P); const fade = smoothstep(s.onset * 0.3, s.onset * 2.4, age).mul(smoothstep(1, 0.45, age.div(max(b.y, 0.05)))).mul(b.x);
       // seen along its length a trail is much deeper than across
       const along = min(float(1).div(max(L.div(max(length(T).mul(dist), 1e-3)), 0.12)), 6); vQ.assign(vec4(q.y, b.z, fade.mul(wide.div(vis)).mul(along).mul(float(s.w0).div(wide).pow(0.62)), wide));
       // points never written lie on top of each other; moving them behind the camera would drag the last segment across the sky
@@ -41,13 +41,13 @@ export class Trails {
     const m = rawMaterial(name, vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, side: THREE.DoubleSide }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendEquation = THREE.AddEquation; return m;
   }
   reset() { this.data.fill(0); this.live.fill(0); this.head.fill(0); this.alive = 0; this.mesh.visible = false; this.tex.needsUpdate = true; }
-  /** `p` holds absolute emitter positions, `k` their strengths; `life` seconds until gone. */
-  update(p: readonly V3[], k: readonly number[], life: number, wind: V3, dt: number) {
+  /** `p` holds absolute emitter positions, `k` their strengths; `life` seconds until gone. `past` is given when a flight begins under way: the velocity so far, and the strength of the trail that has been left behind already. */
+  update(p: readonly V3[], k: readonly number[], life: number, wind: V3, dt: number, past?: { v: V3; k: number }) {
     this.t += dt; const { W, data: D, s, ref } = this, o = this.e.origin; let any = false; if (!this.alive) { ref[0] = p[0][0]; ref[2] = p[0][2]; } (this.shiftBy.value as THREE.Vector2).set(ref[0] - o[0], ref[2] - o[2]); (this.wind.value as THREE.Vector3).set(wind[0], wind[1], wind[2]); this.now.value = this.t;
     for (let e = 0; e < this.emitters; e++) {
-      const row = e * 2 * W * 4, r2 = row + W * 4, on = k[e] > 0.004; if (!on && !this.live[e]) continue;
+      const row = e * 2 * W * 4, r2 = row + W * 4, on = k[e] > 0.004 || (!!past && past.k > 0.004); if (!on && !this.live[e]) continue;
       const x = p[e][0] - ref[0], y = p[e][1], z = p[e][2] - ref[2];
-      if (!this.live[e]) { this.live[e] = 1; for (let i = 0; i < W; i++) { D.set([x, y, z, this.t], row + i * 4); D.set([0, 1, 0, 0], r2 + i * 4); } this.last.set([x, y, z], e * 3); }
+      if (!this.live[e]) { this.live[e] = 1; for (let i = 0; i < W; i++) { D.set([x, y, z, this.t], row + i * 4); D.set([0, 1, 0, 0], r2 + i * 4); } this.last.set([x, y, z], e * 3); if (past && past.k > 0.004) { const u = hyp3(...past.v); for (let i = 1; i < W; i++) { const t = (i * s.gap) / u; D.set([x - past.v[0] * t, y - past.v[1] * t, z - past.v[2] * t, this.t - t], row + i * 4); D.set([past.k, life, -i * s.gap, 0], r2 + i * 4); } } }
       // points shift towards the tail once the emitter has moved far enough; point 0 stays on the emitter
       const d = hyp3(x - this.last[e * 3], y - this.last[e * 3 + 1], z - this.last[e * 3 + 2]), flown = D[r2 + 6] + d; if (d > s.gap) { D.copyWithin(row + 4, row, row + (W - 1) * 4); D.copyWithin(r2 + 4, r2, r2 + (W - 1) * 4); this.last.set([x, y, z], e * 3); D.set([x, y, z, this.t], row + 4); D.set([k[e], life, flown, 0], r2 + 4); }
       D.set([x, y, z, this.t], row); D.set([k[e], life, flown, 0], r2); let left = on; if (!on) for (let i = 1; i < W && !left; i++) if (D[r2 + i * 4] > 0.004 && this.t - D[row + i * 4 + 3] < D[r2 + i * 4 + 1]) left = true; this.live[e] = left ? 1 : 0; any ||= left;
