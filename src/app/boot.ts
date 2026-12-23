@@ -40,7 +40,7 @@ export class BootScreen {
     this.part[s] = Math.max(this.part[s], clamp(f, 0, 1));
     let sum = 0;
     for (const k of ORDER) sum += STAGES[k] * this.part[k];
-    this.shown = Math.max(this.shown, sum);
+    this.shown = Math.max(this.shown, Math.min(sum + 1e-9, 1)); // the shares add up to 0.9999999999999999
     $('pc').textContent = pct(Math.floor(this.shown * 100) / 100);
     $('pb').style.transform = `scaleX(${this.shown})`;
     const cur = ORDER.find((k) => this.part[k] < 1);

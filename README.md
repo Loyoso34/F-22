@@ -56,6 +56,8 @@ WebGPU needs a secure origin. `localhost` counts as one; for a phone on the same
 
 All paths are relative, so the page works in a sub-directory such as `https://<user>.github.io/F-22/`.
 
+Some hosts refuse binary files. For those, `node tools/text-host.mjs dist <out>` writes a copy of the bundle with the data maps stored as text.
+
 ## Device test
 
 Open *Settings → Graphics → Run device test* on the phone.
