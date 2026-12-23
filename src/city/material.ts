@@ -71,7 +71,8 @@ export class StructureKit {
     return rawMaterial('paint', vertex, fragment, { transparent: true, side: THREE.DoubleSide, still: true });
   }
   private buildShadow() {
-    const curve = makeCurve(this.d.light.frame); const v = Fn(() => toClip(curve(modelWorldMatrix.mul(vec4(attribute('position', 'vec4').xyz, 1)).xyz)))();
+    // roads that lie on the ground have nothing to shade but themselves
+    const curve = makeCurve(this.d.light.frame), v = Fn(() => { const id = attribute('ids', 'uvec4'), c = toClip(curve(modelWorldMatrix.mul(vec4(attribute('position', 'vec4').xyz, 1)).xyz)).toVar(); return vec4(c.xyz, select(id.x.equal(MAT.ROAD).and(id.w.greaterThanEqual(64)), float(-1), c.w)); })();
     return rawMaterial('structureShadow', v, vec4(1), { side: THREE.DoubleSide, still: true });
   }
   /** Structure material for things that move: `pose` places a local position, `paint` colours palette index 63. */

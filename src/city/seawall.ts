@@ -35,7 +35,7 @@ export function buildWall(b: MeshBuf, w: Wall, cx: number, cz: number, detail: b
   if (detail) { b.use(MAT.CONCRETE, 1, seed); strip(-0.12, y - 0.32, -0.12, y + 0.14); strip(-0.12, y + 0.14, 0.42, y + 0.14); strip(0.42, y + 0.14, 0.42, y); }
   b.use(MAT.SLAB, 43, seed); strip(detail ? 0.42 : 0, y, paving, y);
   // The ground only reaches its full height at the next point of the terrain grid. A bank fills the dip behind the promenade and runs out below the ground.
-  if (w.name === 'ramp') strip(paving, y, paving + 0.05, y - 1.1); else { strip(paving, y, paving + 0.05, w.h - 0.3); b.use(w.name === 'port' ? MAT.SLAB : MAT.LAWN, w.name === 'port' ? 42 : 32, seed); strip(paving + 0.02, w.h - 0.03, paving + 14, w.h - 0.4); }
+  if (w.name === 'ramp') strip(paving, y, paving + 0.05, y - 1.1); else { strip(paving, y, paving + 0.05, w.h - 0.3); b.use(w.name === 'port' ? MAT.SLAB : MAT.LAWN, w.name === 'port' ? 3 : 32, seed); strip(paving + 0.02, w.h - 0.03, paving + 14, w.h - 0.4); }
   // pile caps give the face a rhythm at the water line
   if (detail) { b.use(MAT.CONCRETE, 2, seed); const n = Math.max(1, Math.round(l / 6.5)); for (let i = 0; i < n; i++) { const t = (i + 0.5) / n, x = w.ax + (w.bx - w.ax) * t, z = w.az + (w.bz - w.az) * t, m = [-(w.na[0] + w.nb[0]) / 2, -(w.na[1] + w.nb[1]) / 2]; const p = [x + m[0] * 0.18, z + m[1] * 0.18]; b.beam([p[0], -2, p[1]], [p[0], y - 0.34, p[1]], 0.42); } }
 }

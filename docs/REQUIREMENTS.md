@@ -1,58 +1,155 @@
 # Requirements checklist
 
-One line per requirement of the project brief. `[x]` built and checked in this repository (tests, probes or inspected renders on a software GPU), `[~]` built, but part of the check is still open, `[ ]` open. Nothing here has been run on a physical iPhone; see "Device test" in the README.
+One line per requirement of the project brief, in its order. `[x]` built and checked in this repository (automated tests, probes or inspected renders on a software GPU), `[~]` built, but part of the check needs the phone, `[ ]` open. Nothing here has been run on a physical iPhone; see "Device test" in the README.
 
 ## Additional requirements
-- [~] Bespoke loading screen: path-traced original picture of the simulator's own F-22, branding, real byte and stage progress, status text, dissolve into the live menu at the same viewpoint
-- [x] Runways to scale with concrete or asphalt, grooves, joints, cracks, rubber, drainage, complete ICAO/FAA style markings and numbers, edge/centre/threshold/touchdown lighting
-- [x] Thrust vectoring produces pitching moments from redirected thrust, rate and angle limited, nozzle flaps show the same angle
+- [x] Bespoke loading screen: path-traced original picture of the simulator's own F-22, PROJECT RAPTOR lettering, slow light and haze movement, real byte and stage progress, status text, dissolve into the live menu at the same viewpoint
+- [x] Runways to scale: concrete and asphalt, grooves, slab joints, cracks, rubber, drainage, complete markings and numbers, touchdown zones, edge, centre, threshold and touchdown lights
+- [x] Thrust vectoring makes pitching moments from the redirected thrust; rate and angle limits; the nozzle flaps show the same angle that the physics uses
 
-## 01-03 Vision, target, architecture
-- [x] Only the F-22A, no combat, no arcade rules
-- [~] iPhone Safari, landscape, touch only; WebGPU first, WebGL 2 from the same shader graphs; not yet run on the phone
-- [x] TypeScript, Vite, Three.js WebGPU, TSL compiled to WGSL and GLSL, Web Audio worklet, meshopt-compressed GLB, separate modules
-- [x] Fixed 120 Hz simulation, interpolated rendering, workers for terrain, city and trees, streaming by distance, floating origin, spatial cells, instancing, LODs, frustum culling, pooling, disposal, warm-up of shaders, adaptive resolution, lifecycle and context-loss handling
-- [x] Occlusion culling by terrain: skyline sweep in a worker, tested never to hide visible ground; behind hills about a third of the patches are skipped
-- [x] KTX2/Basis was evaluated and not used: all surface detail is generated from small data maps and shaders, so there are no colour textures to transcode
+## 01 Vision
+- [x] Only the F-22A can be flown; no combat, no arcade rules, no unfinished menu entries
+- [x] Original world and assets; other simulators served as yardsticks for quality only
 
-## 04-06 Aircraft
-- [x] Dimensions from the manufacturer's data at 1:1; sources and estimates listed in docs/SOURCES.md
-- [x] Original mesh: airframe, intakes, ducts, fans, nozzles, bays, doors, gear, cockpit, seat, pilot; three LODs; skin maps for seams, fasteners, markings, wear
-- [x] Every listed animation driven by simulation state with rate limits
-- [~] Inspection from all sides and at extreme close range
+## 02 Target
+- [x] iPhone, landscape, touch only; safe areas, home indicator and rounded corners respected
+- [x] Browser abilities are tested before use: WebGPU, WebGL 2, AudioWorklet, tilt sensor, wake lock, storage
+- [~] Sustained 60 frames per second on the target phone: governor and device test are built, no device numbers yet
 
-## 07-09 Flight
-- [x] 6DOF rigid body, mass, fuel, CG, inertia, ISA, nonlinear aerodynamics, compressibility, ground effect, wind, gusts, turbulence, stall and recovery
-- [x] Tyres, struts, brakes, steering, crosswind, hard landings, gear collapse
-- [x] Rate-command control laws, protection, trim, allocation, vectoring, differential braking surfaces
-- [x] Two independent engines from cold start to staged afterburner, fuel flow, nozzle schedule, supercruise
+## 03 Architecture
+- [x] TypeScript, Vite, Three.js WebGPU with TSL compiled to WGSL; WebGL 2 from the same shader graphs; Web Audio worklet; meshopt-compressed GLB
+- [x] KTX2/Basis was evaluated and not used: surfaces come from small data maps and shaders, so there are no colour textures to transcode
+- [x] Fixed 120 Hz simulation with interpolated rendering, independent of the frame rate
+- [x] Asynchronous loading, workers for terrain, city, trees and visibility, streaming by distance
+- [x] Floating origin, quadtree and cells, instancing, frustum, curvature and terrain occlusion culling
+- [x] Levels of detail: morphing terrain, impostor trees, four airframe levels, four city levels
+- [x] Object pools, shader warm-up behind the loading screen, adaptive internal resolution, disposal of distant cells
+- [x] Life cycle: hidden page, orientation change, page discarded by the system, loss of the GPU
+- [x] Physics, rendering, input, sound, aircraft systems, environment and interface in separate modules
 
-## 10, 17, 18 Picture, weather, effects
-- [x] HDR pipeline, Rayleigh/Mie scattering, aerial perspective, cascaded shadows, AO, environment light, bloom, ACES curve, auto-exposure, motion blur, white balance
-- [x] Ray-marched clouds with shadows, haze, fog, rain, wind layers, day and night, stars, moon
-- [x] Plumes with shock diamonds, heat refraction, vapour by humidity, vortices, contrails by the Schmidt-Appleman criterion, tyre smoke, spray, dust
-- [~] Look development across weather and time of day
+## 04 Specifications
+- [x] Manufacturer's dimensions at 1:1 in metres, thrust class, wing area, tailplane span
+- [x] docs/SOURCES.md lists sources and separates published values from estimates; nothing classified is claimed
 
-## 11-16 World
-- [x] One continuous continent with city, islands, canyon, mountains, desert, forests, rivers, lakes; collision from the same height function
-- [x] Downtown, suburbs, canals, villas, resorts, marinas, port, bridges, tunnels, interchanges, moving traffic, signals, ships and boats with wakes
-- [x] FFT ocean with depth colour, foam, shore waves, reflections and glitter
-- [x] Air base, international airport and dry-lake runway, all usable
-- [~] Close inspection of quay walls, signs, fences and portals
+## 05 Aircraft model
+- [x] Original mesh made from public reference drawings, compared in top, bottom, front, rear, side and three-quarter views
+- [x] Blended body, wing planform, edges, intakes with S-ducts and fan faces, canted fins, stabilators, rectangular nozzles with interiors
+- [x] Gold-tinted canopy, complete cockpit, ejection seat, proportioned pilot
+- [x] Bays, doors, struts, hydraulic lines, wheels, tyres
+- [x] Seams, access panels, fasteners, stencils, unit markings, wear, varying roughness
+- [x] Four airframe levels that keep the outline
 
-## 19-22 Cockpit, controls, cameras, sound
-- [x] 3D cockpit, live displays, working switches, collimated HUD from simulation data
-- [x] Touch controls with independent fingers, tilt option, settings
-- [x] Nine cameras and replay
-- [x] Synthesised sound: engines, wind, cockpit, gear, warnings, surroundings, propagation delay, sonic boom
-- [~] Listening test by ear on a phone
+## 06 Animation
+- [x] Ailerons, flaperons, leading edge flaps, stabilators together and apart, rudders, vectoring nozzles, nozzle area
+- [x] Gear doors in sequence, extension, retraction, struts under load, wheel spin, nose wheel steering
+- [x] Canopy, pilot's head, throttle and stick, navigation, anti-collision, formation, landing and taxi lights
+- [x] All driven by simulation state with rate limits
+
+## 07 Flight physics
+- [x] Rigid body with quaternion attitude, mass, fuel, centre of gravity, inertia tensor
+- [x] Standard atmosphere, IAS, TAS, Mach, dynamic pressure, angle of attack, sideslip
+- [x] Nonlinear lift, drag, moments, damping, compressibility, wave drag, ground effect
+- [x] Wind layers, gusts, turbulence, crosswind, stall, departure and recovery
+- [x] Tyres, struts, rolling resistance, brakes, slip and lock, steering, surface friction, hard landings, collapse of the gear
+- [x] No speed caps, no scripted manoeuvres, no direct rotation from the stick
+
+## 08 Flight control
+- [x] Rate commands in pitch and roll, damping, automatic trim, coordinated rudder, load factor and angle of attack limits
+- [x] Allocation over all surfaces, vectoring support, authority by airspeed, high angle of attack manoeuvres
+- [x] Aerodynamic braking with differential surfaces instead of a speed brake panel
+
+## 09 Engines
+- [x] Two independent engines: start, shutdown, spool, idle, military power, staged afterburner, fuel flow, temperature, nozzle schedule
+- [x] Thrust by altitude and Mach number, supercruise
+- [x] Plume with bright core, colour gradient, shock diamonds, flicker, heat refraction, light on surroundings
+
+## 10 Picture
+- [x] Linear HDR, physical light units, ACES curve, automatic exposure, white balance, grading
+- [x] Rayleigh and Mie scattering, aerial perspective, moving sun
+- [x] Aircraft shadow map, three cascades, soft aircraft shadow on the ground, occlusion baked into models
+- [x] Environment light from the sky including clouds, planar reflections on calm water and wet ground; screen-space reflections were not used, the planar mirror is cheaper and has no gaps
+- [x] 4x MSAA with brightness-weighted resolve instead of whole-picture TAA, which would smear at flying speed; clouds have their own temporal filter
+- [x] Bloom, glare, restrained motion blur in outside views
+
+## 11 World
+- [x] One continuous fictional continent of about 315 by 320 km (61,000 km² of land, highest summit 4,111 m) with open sea beyond; no loading between regions
+- [x] Collision, wheels and pictures use the same height function
+- [x] Metropolis, islands, bays, canyon, mountains, forests, desert, rivers, lakes
+
+## 12 Metropolis
+- [x] Glass towers, landmarks, hotels, offices, balconies, rooftop pools, helipads, roof equipment, cranes, car parks, parks
+- [x] Individually lit rooms with depth, neon, signs, obstruction lights
+- [x] Villas, contemporary houses, pools, gardens, palm streets, docks, canals, resorts, suburbs
+- [x] Spiral, star and natural islands, lagoons, sandbars, shallows, marinas, causeways, long bridges
+
+## 13 Infrastructure
+- [x] Motorways, interchanges, ramps, coastal roads, suspension and cable-stayed bridges, tunnels, markings, gantries
+- [x] Moving traffic with signals, street lights
+- [x] Container port with cranes, car terminal, cruise ships, freighters, yachts, sailing boats, speedboats, wakes
+
+## 14 Nature
+- [x] Palms, broadleaf trees, conifers, shrubs, saguaro, mesquite; density by moisture and height
+- [x] Wetlands, rivers, lakes, hills, mountains, canyon, desert, dry lake, erosion, remote settlements
+- [x] Materials blend by slope, height and moisture
+
+## 15 Ocean
+- [x] FFT waves in three bands, swell and ripples, Fresnel, refraction, absorption by depth, whitecaps, shore waves, wet sand
+- [x] Sun glitter from the wave statistics, reflections of sky, clouds and buildings
+- [x] Continuous change from shallows to deep water, visible sea bed
+
+## 16 Airfields
+- [x] Cape Halcyon air base: two runways, taxiways, holding positions, PAPI, approach and taxi lights, hangars, shelters, aprons, tower, windsocks, vehicles, fence, patrol road
+- [x] Solana International: two runways, terminals, jet bridges, stands, remote stands, tower, garages, maintenance hangars
+- [x] Mirage Flats: dry lake runway
+- [x] All six runways usable in both directions for take-off and landing
+
+## 17 Weather
+- [x] Ray-marched clouds with inner light, shadows on the ground, flight through them
+- [x] Haze, fog, rain, wet surfaces, wind layers, turbulence, changing weather
+- [x] Continuous day and night, golden hour, stars, moon, town glow, curvature and dark sky at altitude
+
+## 18 Air effects
+- [x] Tip vortices, leading edge and high-G vapour by humidity, transonic condensation only in humid air near Mach 1, contrails by the Schmidt-Appleman criterion
+- [x] Heat refraction, tyre smoke, runway dust, spray, break-up and fire after an impact
+
+## 19 Cockpit and HUD
+- [x] Three-dimensional cockpit, four live displays, up-front panel, working switches, animated stick and throttle, night lighting
+- [x] Collimated HUD: speed, altitude, heading, Mach, vertical speed, G, angle of attack, flight path marker, pitch ladder, bank, fuel, gear, engines, navigation, landing guidance, warnings
+
+## 20 Touch
+- [x] Throttle with detents and fine adjustment, stick with sensitivity, dead zone and curves
+- [x] Rudder, brakes, aerodynamic brake, gear, engines, cameras, free look, pause, restart
+- [x] Independent fingers; no scrolling, zooming, selection or stuck controls
+- [~] Tilt control: built, needs a real sensor
+
+## 21 Cameras
+- [x] Cockpit, chase, close, far, wing, tail, orbit, runway, flyby; replay with time bar and cameras
+- [x] Springs, inertia, zoom, touch rotation, clearance to ground and buildings
+
+## 22 Sound
+- [x] Synthesised in layers: start, idle, spool, roar, burner, wind, airframe, cockpit, hydraulics, gear, warnings, tyres, touchdown, Doppler, propagation delay, air absorption, sonic boom
+- [x] Different sound inside and outside, starts with the first tap
+- [~] Levels were measured; nobody has listened to it on a phone yet
 
 ## 23 Presentation
-- [x] Live menu, settings, 13 flights with time, weather and fuel, English and Turkish, stored preferences
+- [x] Live menu at the coastal hangar in golden light, settings for graphics, controls and sound, stored preferences
+- [x] English and Turkish throughout
+- [x] 13 flights with time, weather and fuel; pause, resume, restart, return
 - [ ] Preview pictures of the 13 flights
 
-## 24-28 Performance, QA, delivery
-- [~] Quality governor, overlay, on-device test; no device numbers yet
-- [~] Automated tests and scripted runs; remaining sequences listed in PROGRESS.md
-- [x] GitHub Actions workflow for Pages, relative paths, production build
-- [x] README, architecture notes, sources, licence texts
+## 24 Performance
+- [x] Quality governor that never reduces the aircraft, cockpit, physics or nearby ground
+- [x] Optional overlay with frame rate, frame time, 1 % low, draws, triangles, physics time
+- [~] 20-minute session on the phone
+
+## 25 Quality
+- [x] Automated tests for physics, world, placement, terrain joints, visibility, sound; scripted runs of the real application with touch events
+- [x] No measurement in this repository claims to come from a phone
+
+## 26 to 28 Delivery
+- [x] Separate modules, sources, assets, licences, README, technical documents
+- [x] Tests, production build, GitHub Actions workflow for Pages, relative paths
+- [x] PROGRESS.md with decisions, results, limits and next steps
+
+## 29 Benchmark flight
+- [ ] Runway at golden hour, afterburner take-off, gear up over turquoise water, islands, bridge, towers, vertical climb through cloud, supersonic at altitude, flown in one piece

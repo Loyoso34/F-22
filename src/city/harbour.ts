@@ -5,7 +5,7 @@ import { NAME, board } from './parts';
 import { midrise, warehouse } from './buildings';
 import { Dice } from './houses';
 import { MAT } from './mesh';
-import { EAST, QUAYS, YARD, beltAt, on, rowAt } from './port';
+import { EAST, EAST_LINE, QUAYS, YARD, beltAt, on, rowAt } from './port';
 import { boat, carCarrier, containerShip, crane, cruiseShip, sailboat, stack } from './ships';
 
 type Kind = 'yard' | 'empties' | 'crane' | 'boxship' | 'cruise' | 'carrier' | 'terminal' | 'tanks' | 'shed' | 'trailers' | 'office' | 'mast' | 'pier';
@@ -25,9 +25,11 @@ const H = 2.9, sites: Site[] = [];
   // north of the main road: offices, empty containers, a logistics yard
   add('office', on(A, 96, 776), A.a, { w: 62, d: 20, n: 8 }); add('office', on(A, 160, 778), A.a, { w: 44, d: 18, n: 4 }); for (let i = 0; i < 11; i++) for (const o of [737, 782, 827]) { const p = on(A, 370 + i * 92, o), e = Math.min(...[-40, 40].flatMap((s) => [-18, 18].map((q) => { const c = on(A, 370 + i * 92 + s, o + q); return beltAt(c.x, c.z); }))); if (e > 34) add('empties', p, A.a + Math.PI / 2, { n: 6, w: 12 }); }
   for (let i = 0; i < 4; i++) add('shed', on(B, 112 + i * 168, 765), B.a + Math.PI, { w: 138, d: 64 });
-  for (const [q, s, o] of [[B, 143, 498], [B, 379, 498], [B, 684, 498], [B, 948, 498], [B, 261, 302], [B, 540, 306], [B, 816, 306], [B, 280, 682], [B, 544, 682], [B, 808, 682], [A, 60, 280], [A, 360, 280], [A, 640, 280], [A, 480, 430], [A, 900, 414], [A, 1240, 414], [A, 700, 604], [A, 1180, 604]] as const) add('mast', on(q, s, o), q.a);
+  for (const [q, s, o] of [[B, 143, 498], [B, 379, 498], [B, 684, 498], [B, 948, 498], [B, 261, 302], [B, 540, 306], [B, 816, 306], [B, 280, 682], [B, 544, 682], [B, 808, 682], [B, 1078, 306], [B, 1080, 470], [B, 1212, 470], [B, 1078, 682], [B, 1066, 160], [A, 60, 280], [A, 360, 280], [A, 640, 280], [A, 480, 430], [A, 900, 414], [A, 1240, 414], [A, 700, 604], [A, 1180, 604]] as const) add('mast', on(q, s, o), q.a);
   // logistics halls and their trailers between the yard and the lot of new cars
   for (let i = 0; i < 4; i++) { add('shed', on(B, 84 + i * 118, 335), B.a, { w: 98, d: 56 }); add('shed', on(B, 84 + i * 118, 476), B.a + Math.PI, { w: 98, d: 58 }); for (let r = 0; r < 3; r++) for (const o of [0, 13.4]) add('trailers', on(B, 84 + i * 118, 542.5 + r * 45 + o), B.a, { n: 28 }); }
+  // trailers for the ships in the east, in rows that end 62 m before their quay
+  for (let r = 0; r < 4; r++) for (const o of [106, 119.4]) { const y = o + r * 45, n = Math.floor(((62 - EAST_LINE.c - y * EAST_LINE.m) / EAST_LINE.k - 1074) / 3.5); add('trailers', on(B, 1074 + n * 1.75, y), B.a, { n }); }
   // marinas: finger piers with moored boats
   for (const m of SHAPES.filter((s) => s.kind === 'cut' && s.name === 'marina')) { const xs = m.pts.map((p) => p[0] * 1000), zs = m.pts.map((p) => p[1] * 1000), x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs), c = Math.max(1, Math.round((z1 - z0 - 30) / 62)); for (let i = 0; i < c; i++) add('pier', { x: x0, z: z0 + ((i + 0.5) * (z1 - z0)) / c }, Math.PI / 2, { h: 0, n: Math.floor(x1 - x0 - 34) }); }
   for (const [x, z, a, l] of [[3520, -5710, 0.4, 90], [2210, -3180, 1.6, 110], [6680, 2600, 1.55, 150], [6470, -1400, 1.45, 130], [5890, 5870, 3.1, 90]]) add('pier', { x, z }, a, { h: 0, n: l });

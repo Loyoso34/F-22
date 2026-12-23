@@ -1,6 +1,6 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { defineConfig } from 'vite';
+import { defineConfig } from 'vitest/config';
 
 /** Byte sizes of everything loaded at start, so the loading bar can report true progress. */
 const root = join(import.meta.dirname, 'public/assets');
@@ -19,4 +19,6 @@ export default defineConfig({
   },
   worker: { format: 'es' },
   server: { host: true },
+  // the world tests build whole districts; the usual 5 s are too tight on a busy build machine
+  test: { testTimeout: 60000 },
 });

@@ -2,15 +2,15 @@
 import { abs, dot, float, floor, fract, max, min, mix, mod, select, smoothstep, step, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { bandAA, hash21 } from './material';
-import { EAST, QUAYS, SHORES, YARD, ZONE } from './port';
+import { EAST, EAST_LINE, QUAYS, SHORES, YARD, ZONE } from './port';
 
-/** Cars parked bumper to bumper in blocks of `rows`, with an aisle behind each block: colour and coverage. */
-function cars(x: N, y: N, fx: N, fy: N, rows: number, aisle: number, share: number, batch: number): N {
+/** Cars parked bumper to bumper in blocks of `rows`, with an aisle behind each block: colour and coverage. `free` decides for the middle of each car whether it may stand there. */
+function cars(x: N, y: N, fx: N, fy: N, rows: number, aisle: number, share: number, batch: number, free?: (x: N, y: N) => N): N {
   const P = rows * 4.95 + aisle, b = floor(y.div(P)), yy = y.sub(b.mul(P)).toVar(), row = floor(yy.div(4.95)).toVar(), sy = yy.sub(row.mul(4.95)).toVar(), i = floor(x.div(2.5)).toVar(), sx = x.sub(i.mul(2.5)).toVar(), h = hash21(vec2(i, row.add(b.mul(7)))).toVar(), g = mix(h, hash21(vec2(floor(i.div(batch)), b.mul(3).add(batch > 1 ? floor(row.div(2)) : row))), batch > 1 ? step(h, 0.8) : float(0)).toVar();
   const body = mix(vec3(0.62), mix(vec3(0.32, 0.33, 0.35), mix(vec3(0.025), mix(vec3(0.03, 0.08, 0.24), vec3(0.32, 0.02, 0.02), step(0.92, g)), step(0.80, g)), step(0.58, g)), step(0.36, g)), glass = bandAA(sy, float(1.35), float(2.05), fy).add(bandAA(sy, float(3.55), float(4.05), fy));
-  const there = step(row, rows - 0.5).mul(step(h, share)), block = mix(bandAA(yy, float(0), float(rows * 4.95), fy), float((rows * 4.95) / P), smoothstep(9, 22, fy)), at = (q: number) => bandAA(sx, float(0.36 - q), float(2.16 + q), fx).mul(bandAA(sy, float(0.25 - q), float(4.7 + q), fy)).mul(there), car = at(0).toVar(), far = smoothstep(1.4, 4, max(fx, fy));
+  const may = free ? free(i.add(0.5).mul(2.5), b.mul(P).add(row.add(0.5).mul(4.95))).toVar() : float(1), there = step(row, rows - 0.5).mul(step(h, share)).mul(may), block = mix(bandAA(yy, float(0), float(rows * 4.95), fy), float((rows * 4.95) / P), smoothstep(9, 22, fy)), at = (q: number) => bandAA(sx, float(0.36 - q), float(2.16 + q), fx).mul(bandAA(sy, float(0.25 - q), float(4.7 + q), fy)).mul(there), car = at(0).toVar(), far = smoothstep(1.4, 4, max(fx, fy));
   // up close the shade between the cars, from afar rows and aisles, and the colour of a batch or the average of a mixed lot
-  return vec4(mix(mix(vec3(0.03), mix(body, vec3(0.02, 0.022, 0.026), glass.mul(0.9)), car), batch > 1 ? mix(body.mul(0.62).add(0.04), vec3(0.23), smoothstep(8, 26, max(fx, fy))) : vec3(0.23), far), mix(max(car, at(0.22).mul(0.6)), block.mul(share), far));
+  return vec4(mix(mix(vec3(0.03), mix(body, vec3(0.02, 0.022, 0.026), glass.mul(0.9)), car), batch > 1 ? mix(body.mul(0.62).add(0.04), vec3(0.23), smoothstep(8, 26, max(fx, fy))) : vec3(0.23), far), mix(max(car, at(0.22).mul(0.6)), block.mul(share).mul(may), far));
 }
 
 /** `X`, `Z` world position, `dx`, `dy` its screen derivatives, `n(scale, amount)` world-space noise. Returns colour and the light level at night in lux. */
@@ -35,7 +35,11 @@ export function portGround(X: N, Z: N, dx: N, dy: N, n: (s: number, r: N) => N, 
   paint(across(ZONE.court[0], ZONE.court[1]), tar); const tp = mix(box(24, 512, 536, 668), box(428, 1392, 536, 668), a).toVar(); paint(tp.mul(bandAA(fract(s.div(3.5)), float(0), float(0.035), fs.div(3.5))).mul(step(mod(o.sub(536), 45), 26)).mul(wear), white);
   const tf = box(18, 408, 494, 672).mul(a).toVar(); paint(tf, vec3(0.32, 0.285, 0.225).mul(big.add(small).add(1))); paint(tf.mul(max(bandAA(abs(fract(s.sub(15).div(130)).sub(0.5)), float(0.494), float(0.5), fs.div(130)), max(across(494, 496), across(670, 672)))), vec3(0.42, 0.41, 0.39)); lux.assign(mix(lux, float(9), tf));
   // ---- new cars waiting for shipment
-  const lot2 = cars(s, o.sub(312), fs, fo, 6, 6.2, 0.95, 24), l2 = box(548, 1072, 312, 676).mul(a.oneMinus()).toVar(), strip = step(mod(s.sub(548), 132), 9).toVar(); paint(l2.mul(strip), lawn); paint(l2.mul(strip.oneMinus()).mul(lot2.w), lot2.xyz);
+  // ---- in the east the lot follows the quay of the car carriers and the planted shore
+  const E = EAST_LINE, NE = SHORES[1], B1 = B, sh = { c: (B1.x - NE.x) * NE.nx + (B1.z - NE.z) * NE.nz, k: B1.ux * NE.nx + B1.uz * NE.nz, m: B1.uz * NE.nx - B1.ux * NE.nz }, free = (x: N, y: N) => step(61, x.mul(E.k).add(y.mul(E.m)).add(E.c)).mul(step(40, x.mul(sh.k).add(y.mul(sh.m)).add(sh.c)));
+  const lot2 = cars(s, o.sub(312), fs, fo, 6, 6.2, 0.95, 24, (x, y) => free(x, y.add(312))), l2 = box(548, 1372, 312, 676).mul(a.oneMinus()).toVar(), strip = step(mod(s.sub(548), 132), 9).toVar(); paint(l2.mul(strip).mul(free(s, o)), lawn); paint(l2.mul(strip.oneMinus()).mul(lot2.w), lot2.xyz);
+  // ---- trailers waiting between the last container block and the quay in the east
+  const tw = box(1074, 1230, 98, 268).mul(a.oneMinus()).mul(free(s, o)).toVar(); paint(tw.mul(bandAA(fract(s.sub(1074).div(3.5)), float(0), float(0.035), fs.div(3.5))).mul(step(mod(o.sub(99.5), 45), 26.6)).mul(wear), white);
   // ---- north of the main road: depot for empty containers, offices, logistics yard
   const north = smoothstep(-0.5, 0.5, o.sub(712).div(max(fo, 0.4))).toVar(), depot = north.mul(a).mul(smoothstep(-0.5, 0.5, s.sub(318).div(max(fs, 0.4)))).toVar(); paint(north, tar); paint(depot, concrete); paint(north.mul(a).mul(depot.oneMinus()), lawn);
   const lot3 = cars(s, o.sub(716), fs, fo, 2, 6.6, 0.66, 1), l3 = box(-70, 296, 716, 748).mul(a).toVar(); paint(l3, tar); paint(l3.mul(lot3.w), lot3.xyz);
@@ -43,6 +47,6 @@ export function portGround(X: N, Z: N, dx: N, dy: N, n: (s: number, r: N) => N, 
   for (const [o0, o1] of [ZONE.road1, ZONE.road2]) { const m = (o0 + o1) / 2; paint(across(o0 - 6, o1 + 6).mul(o0 > 600 ? 1 : 0), lawn); paint(across(o0, o1), tar); paint(across(m - 0.08, m + 0.08).mul(dash(s, fs, 12, 0.3)).mul(wear), white); paint(max(across(o0 + 0.5, o0 + 0.65), across(o1 - 0.65, o1 - 0.5)).mul(wear), white); }
   // ---- planted shores with the perimeter road, and the car carrier berth in the east
   const e = SHORES.map((q) => X.sub(q.x).mul(q.nx).add(Z.sub(q.z).mul(q.nz))).reduce((p, q) => min(p, q)).toVar(), ee = X.sub(EAST.x).mul(EAST.nx).add(Z.sub(EAST.z).mul(EAST.nz)).toVar();
-  paint(smoothstep(46, 45, ee.sub(fp)), concrete); paint(smoothstep(float(33).add(fp), float(33), e), tar); paint(bandAA(e, float(28.4), float(28.56), fp).mul(dash(s, fs, 12, 0.3)), white); paint(smoothstep(float(24).add(fp), float(24), e), lawn); lux.assign(mix(lux, float(3), smoothstep(34, 22, e)));
+  paint(smoothstep(46, 45, ee.sub(fp)), concrete); for (const q of [13, 21, 29, 37]) paint(bandAA(ee, float(q), float(q + 0.2), fp).mul(dash(s, fs, 12, q === 13 || q === 37 ? 1 : 0.5)).mul(wear).mul(step(34, e)), q === 13 ? yellow : white); paint(smoothstep(float(33).add(fp), float(33), e), tar); paint(bandAA(e, float(28.4), float(28.56), fp).mul(dash(s, fs, 12, 0.3)), white); paint(smoothstep(float(24).add(fp), float(24), e), lawn); lux.assign(mix(lux, float(3), smoothstep(34, 22, e)));
   return { c, lux };
 }
