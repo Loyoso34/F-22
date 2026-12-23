@@ -13,8 +13,8 @@ export class CockpitTouch {
     let best: { id: string; kind: string } | null = null, bd = 27;
     for (const c of C.controls) { _p.set(c.p[0], c.p[1], c.p[2]).applyMatrix4(root); _d.copy(_p).sub(cam.position); if (_d.dot(_u.set(0, 0, -1).applyQuaternion(cam.quaternion)) < 0.05) continue; _p.project(cam); const px = (_p.x * 0.5 + 0.5) * W, py = (0.5 - _p.y * 0.5) * H, d = hyp(px - x, py - y); if (d < bd) { bd = d; best = c; } }
     // displays: intersect the finger's ray with each screen
-    _d.set((x / W) * 2 - 1, 1 - (y / H) * 2, 0.5).unproject(cam).sub(cam.position).normalize(); _m.copy(root).invert(); const o = _p.copy(cam.position).applyMatrix4(_m), dir = _d.transformDirection(_m); let hit = '', hd = 1e9;
-    for (const [k, q] of Object.entries(C.displays)) { _c.fromArray(q.c); _r.fromArray(q.r); _u.fromArray(q.u); const n = _r.clone().cross(_u), t = _c.clone().sub(o).dot(n) / dir.dot(n); if (!(t > 0) || t > hd) continue; const w = o.clone().addScaledVector(dir, t).sub(_c); if (Math.abs(w.dot(_r)) < q.w / 2 && Math.abs(w.dot(_u)) < q.h / 2) { hd = t; hit = k + (w.dot(_u) > 0 ? '+' : '-'); } }
+    _d.set((x / W) * 2 - 1, 1 - (y / H) * 2, 0.5).unproject(cam).sub(cam.position).normalize(); _m.copy(root).invert(); const o = _p.copy(cam.position).applyMatrix4(_m), dir = _d.transformDirection(_m); let hit = '', hd = 0.024;        // the keys of a display's frame work like the screen next to them
+    for (const [k, q] of Object.entries(C.displays)) { _c.fromArray(q.c); _r.fromArray(q.r); _u.fromArray(q.u); const n = _r.clone().cross(_u), t = _c.clone().sub(o).dot(n) / dir.dot(n); if (!(t > 0)) continue; const w = o.clone().addScaledVector(dir, t).sub(_c), out = hyp(Math.max(Math.abs(w.dot(_r)) - q.w / 2, 0), Math.max(Math.abs(w.dot(_u)) - q.h / 2, 0)); if (out < hd) { hd = out; hit = k + (w.dot(_u) > 0 ? '+' : '-'); } }
     if (hit && (!best || bd > 14)) return this.display(hit); return best ? this.operate(best.id, best.kind) : null;
   }
   private display(h: string) {

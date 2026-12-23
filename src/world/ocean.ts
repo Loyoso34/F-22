@@ -7,7 +7,7 @@ import { makeCurve, toClip, toned } from '../render/space';
 import { PatchMesh, morphed, patchVertex, tileHeight, tileUv } from './patch';
 import type { PatchList } from './quadtree';
 import type { SurfaceDeps } from './terrain';
-import { SURF } from './tilegen';
+import { SURF, TN } from './tilegen';
 import { groundLight } from './terrain';
 import { PATCH } from './waves';
 import type { Waves } from './waves';
@@ -49,7 +49,9 @@ export class Ocean {
     const fragment = Fn(() => {
       const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist);
       const s = (t: THREE.Texture, o: N = vec2(0)) => mix(texture(t, vA.xy.add(o)).depth(vA.z.round().toInt()), texture(t, vB.xy).depth(vB.z.round().toInt()), vB.w);
-      const a = s(store.t0).toVar(), code = a.z.sub(0.5).toVar(), dep = code.mul(code).mul(sign(code)).mul(-160).toVar(), ex = a.w.toVar();
+      const a = s(store.t0).toVar(), code = a.z.sub(0.5).toVar(), dep = code.mul(code).mul(sign(code)).mul(-160).toVar();
+      // the channel with the exposure to the open sea means something else on land, so it is read a little further out, down the slope of the bottom
+      const down = a.xy.sub(0.5).toVar(), ex = min(a.w, s(store.t0, down.div(max(length(down), 0.004)).mul(2 / TN)).w).toVar();
       const W = P.xz.add(F.originMod).toVar(), g = gain(ex, dep).toVar();
       // --- waves: slopes from three cascades; what the pixel cannot resolve becomes roughness
       const { gust: g0, share: sh0 } = sea(P), gust = g0.toVar(), share = sh0.toVar(), layer = (i: 0 | 1) => { const d = this.waves2(wv.out[i].textures[1], W, i, share, (t) => t.xyz), a = d.a.toVar(), b = d.b.toVar(); return vec3(a.xy.add(d.turn(b.xy)), a.z.mul(share.x).add(b.z.mul(share.y))).toVar(); };

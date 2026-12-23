@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, dFdx, dFdy, dot, float, floor, fract, length, max, min, mix, normalize, pow, reflect, saturate, select, sign, smoothstep, sqrt, step, texture, varyingProperty, vec2, vec3, vec4, screenUV } from '../render/tsl';
+import { Fn, If, abs, clamp, dFdx, dFdy, dot, float, floor, fract, fwidth, length, max, min, mix, normalize, pow, reflect, saturate, select, sign, smoothstep, sqrt, step, texture, varyingProperty, vec2, vec3, vec4, screenUV } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { dataTexture, rawMaterial } from '../render/gpu';
 import type { Mirror } from '../render/mirror';
@@ -42,7 +42,7 @@ export class Terrain {
     const fragment = Fn(() => {
       const P = vP, V = F.camPos.sub(P).toVar(), dist = length(V).toVar(); V.divAssign(dist);
       const s = (t: THREE.Texture) => mix(texture(t, vA.xy).depth(vA.z.round().toInt()), texture(t, vB.xy).depth(vB.z.round().toInt()), vB.w);
-      const a = s(store.t0).toVar(), c = s(store.t1).toVar(), code = a.z.sub(0.5).toVar(), dep = code.mul(code).mul(sign(code)).mul(160).toVar();
+      const a = s(store.t0).toVar(), c = s(store.t1).toVar(), code = a.z.sub(0.5).toVar(), dep = code.mul(code).mul(sign(code)).mul(160).toVar(), rim = smoothstep(0, clamp(fwidth(dep), 0.06, 0.7), dep.negate()).toVar();
       const alb = c.rgb.mul(c.rgb).toVar(), m = c.a.mul(step(0, dep)).toVar(), nx = a.x.mul(2).sub(1.0039), nz = a.y.mul(2).sub(1.0039), n = vec3(nx, sqrt(max(float(1).sub(nx.mul(nx)).sub(nz.mul(nz)), 0.01)), nz).toVar();
       const N0 = normalize(n).toVar(), steep = N0.y.oneMinus().toVar();
       // --- close-range detail: two scales, projected along the dominant axis, brightness only so the mapped colour stays true
@@ -102,6 +102,18 @@ export class Terrain {
         const fr = pow(nv.oneMinus(), 5).mul(0.86).add(0.02), H = normalize(V.add(light.dir)), g = max(dot(wn, H), 0), a2 = 0.0032, dd = g.mul(g).mul(a2 - 1).add(1), spec = min(float(a2 / Math.PI).div(dd.mul(dd)), 220).mul(0.25);
         const up = alb.div(Math.PI).mul(Lc.mul(sh).mul(max(light.dir.y, 0))).add(alb.mul(light.skyDiffuse(vec3(0, 1, 0))));
         const sky = light.env(normalize(R), mix(float(0.24), float(0.12), calm)); out.assign(mix(up, this.d.mirror ? this.d.mirror.reflect(P, normalize(R), float(0.03), sky, screenUV, dist) : sky, fr).add(Lc.mul(sh).mul(spec).mul(fr.add(0.02))));
+        // rapids and falls: where its surface slopes, water breaks up into foam that runs downhill. Two alternating phases keep the
+        // pattern from drifting apart; seen from above it is drawn out along the fall by itself
+        const fall = length(N0.xz).div(N0.y.max(0.05)).toVar();
+        If(fall.greaterThan(0.012), () => {
+          const down = N0.xz.div(length(N0.xz).max(1e-3)).toVar(), run = mix(float(5), float(16), saturate(fall)).toVar(), k = 211 / T, ph = fract(tm.mul(0.45)).toVar();
+          const lay = (p: N, o: number) => { const t = texture(noise, W.xz.sub(down.mul(p.sub(0.5)).mul(run)).mul(k).add(o)).grad(dPx.mul(k), dPy.mul(k)); return t.r.mul(0.55).add(t.b.mul(0.45)); };
+          const pat = mix(lay(ph, 0), lay(fract(ph.add(0.5)), 0.37), abs(ph.mul(2).sub(1))).toVar(), amount = smoothstep(0.015, 0.34, fall).toVar(), th = amount.oneMinus().mul(0.62).add(0.16), fp = max(length(dPx), length(dPy));
+          const foam = mix(smoothstep(th, th.add(0.24), pat), amount.mul(0.8), smoothstep(2, 9, fp)).mul(smoothstep(0, 0.10, amount)).mul(smoothstep(0, 0.8, dep.negate().add(pat.sub(0.55).mul(1.1)))).toVar();
+          const lit = vec3(0.66, 0.69, 0.70).mul(pat.sub(0.45).mul(1.2).add(0.9)).mul(Lc.mul(sh).mul(saturate(dot(N0, light.dir)).mul(0.65).add(max(light.dir.y, 0).mul(0.2)).add(0.08)).div(Math.PI).add(light.skyDiffuse(N0).mul(0.92)));
+          out.assign(mix(out, lit, foam));
+        });
+        out.assign(mix(up, out, rim));        // the edge fades in over one pixel: multisampling cannot smooth a line drawn inside a triangle
       }).Else(() => {
         const wet = smoothstep(0.35, 0.02, dep).mul(sand).add(F.wet.mul(0.6)).add(smoothstep(0.3, 0.1, cityR).mul(town)).toVar(); alb.mulAssign(mix(float(1), float(0.55), wet.min(1).mul(step(0.3, cityR))));
         const nl = saturate(dot(n, light.dir)), nl0 = saturate(dot(N0, light.dir)).toVar(), nv0 = saturate(dot(N0, V)), lv = dot(light.dir, V).toVar(), micro = saturate(nl0.mul(3)), amb = light.skyDiffuse(n);

@@ -113,8 +113,10 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
   const maps = new Uint8Array(TN * TN * 8), n = TN, far = cell > 60;
   for (let j = 0, t = 0; j < n; j++) for (let i = 0; i < n; i++, t++) {
     const k = j * CN + i, a = H[k], b = H[k + 1], c = H[k + CN], d = H[k + CN + 1], h = (a + b + c + d) / 4, x = x0 + (i - BORDER + 0.5) * cell, z = z0 + (j - BORDER + 0.5) * cell;
-    const sx = (b + d - a - c) / (2 * cell), sz = (c + d - a - b) / (2 * cell), slope = hyp(sx, sz), il = 1 / hyp3(sx, 1, sz);
-    const inl = IN[k] | IN[k + 1] | IN[k + CN] | IN[k + CN + 1], wl = inl ? Math.max(W[k], W[k + 1], W[k + CN], W[k + CN + 1]) : 0, dep = h - wl; hc[t] = dep;
+    let sx = (b + d - a - c) / (2 * cell), sz = (c + d - a - b) / (2 * cell); const slope = hyp(sx, sz), i0 = IN[k], i1 = IN[k + 1], i2 = IN[k + CN], i3 = IN[k + CN + 1], inl = i0 | i1 | i2 | i3, wl = inl ? Math.max(W[k], W[k + 1], W[k + CN], W[k + CN + 1]) : 0;
+    // depth below the water of each corner, so that a stream may fall steeply inside one cell; its normal is that of the water
+    const under = (q: number, i: number) => (i ? H[q] - W[q] : Math.max(H[q] - wl, 0.45)), dep = inl ? (under(k, i0) + under(k + 1, i1) + under(k + CN, i2) + under(k + CN + 1, i3)) / 4 : h; hc[t] = dep;
+    if (inl && dep < 0) { const p = vis(k), r = vis(k + 1), u = vis(k + CN), v = vis(k + CN + 1); sx = (r + v - p - u) / (2 * cell); sz = (u + v - p - r) / (2 * cell); } const il = 1 / hyp3(sx, 1, sz);
     const q = (j + M) * B + i + M, r0 = 5, r1 = M - 1, bh = base[q];
     const around = (r: number) => (base[q + r] + base[q - r] + base[q + r * B] + base[q - r * B]) / 4 - bh;
     const ao = clamp(1 - 1.1 * Math.max(0, around(r0) / (r0 * cell)) - 0.9 * Math.max(0, around(r1) / (r1 * cell)), 0.35, 1);
@@ -122,9 +124,9 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
     maps[t * 4 + 2] = clamp(Math.round(127.5 + 127.5 * Math.sign(dep) * Math.sqrt(Math.min(1, Math.abs(dep) / 40))), 0, 255);
     const bi = S.biome.sample(x, z), moist = bi[0], tree = bi[1], red = bi[2], wet = bi[3], murk = bi[4];
     if (dep < 0) {
-      const e = inl ? 0 : ex.at(x, z); maps[t * 4 + 3] = e * 255 + 0.5;
-      if (inl) fresh(x, z, -dep, smooth(30, -10, BK[k]), moist, cell, t); else seabed(x, z, -dep, murk * smooth(70, 18, -dep), e, cell, t); mat[t] = inl ? 0 : shore.on ? Math.sqrt(clamp(shore.at(x, z) / SURF, 0, 1)) : 1;
-    } else { maps[t * 4 + 3] = ao * 255 + 0.5; ground(x, z, h, inl ? h - wl : h, slope, moist, tree, red, wet, BK[k], cell, S.metro.inside(x, z), inl ? 0 : ex.at(x, z), t, far, sh.a.reduce((q, f) => Math.max(q, smooth(-60, -25, f.ground.sd(x, z))), 0)); }
+      const e = inl ? 0 : ex.at(x, z) * (1 - wet); maps[t * 4 + 3] = e * 255 + 0.5;        // no swell reaches the marshes
+      if (inl) fresh(x, z, -dep, smooth(30, -10, BK[k]), moist, cell, t); else seabed(x, z, -dep, murk * smooth(70, 18, -dep), e, wet, cell, t); mat[t] = inl ? 0 : shore.on ? Math.sqrt(clamp(shore.at(x, z) / SURF, 0, 1)) : 1;
+    } else { maps[t * 4 + 3] = ao * 255 + 0.5; ground(x, z, h, dep, slope, moist, tree, red, wet, BK[k], cell, S.metro.inside(x, z), inl ? 0 : ex.at(x, z), t, far, sh.a.reduce((q, f) => Math.max(q, smooth(-60, -25, f.ground.sd(x, z))), 0)); }
   }
   painter?.paint(x0 - BORDER * cell, z0 - BORDER * cell, cell, n, rgb, mat, hc);
   for (let t = 0, o = TN * TN * 4; t < TN * TN; t++, o += 4) { for (let c = 0; c < 3; c++) maps[o + c] = Math.sqrt(sat(rgb[t * 3 + c])) * 255 + 0.5; maps[o + 3] = sat(mat[t]) * 255 + 0.5; }
@@ -134,16 +136,16 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
 /** Share of woodland: used for the ground colour here and for planting trees. */
 export const woodland = (tree: number, river: number, h: number, slope: number, big: number, mid: number, fine: number) => smooth(0.46, 0.62, sat(tree + river * 0.5) * smooth(2350, 1950, h + big * 260) * smooth(1.15, 0.7, slope) * 0.86 + mid * 0.34 + big * 0.12 + fine * 0.05);
 
-function seabed(x: number, z: number, d: number, murk: number, open: number, cell: number, t: number) {
+function seabed(x: number, z: number, d: number, murk: number, open: number, wet: number, cell: number, t: number) {
   // sand, seagrass and reef, then the light that survives the way down and back
   const wx = cell < 60 ? 70 * noise2(x / 140, z / 140, 93) : 0, p = cell < 60 ? fbm2((x + wx) / 330, (z - wx) / 210, cell < 10 ? 5 : 4, 91) : fbm2(x / 2600, z / 2600, 2, 92) * 0.6, f = cell < 14 ? noise2(x / 23, z / 23, 95) : 0, hole = cell < 30 ? smooth(0.10, 0.42, noise2(x / 58, z / 47, 96) + 0.35 * f) : 0.15;
   // meadows with ragged edges and sandy blow-outs; too little light reaches the floor of the deeper channels
   const grass = smooth(0.04, 0.30, p + f * 0.16) * (1 - 0.8 * hole) * smooth(0.8, 2.2, d) * smooth(13, 6, d) * (0.42 + 0.4 * murk), reef = smooth(0.22, 0.46, fbm2((x - wx) / 480, (z + wx) / 480, cell < 30 ? 5 : 2, 97) + f * 0.14) * smooth(0.3, 0.6, open) * smooth(2.5, 5, d) * smooth(30, 14, d) * (1 - murk);
   const s = 0.86 + 0.16 * p + 0.10 * f;
   for (let c = 0; c < 3; c++) {
-    let b = lerp(CORAL_SAND[c], ALB.sand[c], Math.max(murk, 0.25)) * (0.92 - 0.35 * murk) * s; b = lerp(b, [0.030, 0.042, 0.018][c], grass * 0.88); b = lerp(b, [0.066, 0.074, 0.040][c], reef * (0.62 + 0.3 * f));
+    let b = lerp(CORAL_SAND[c], ALB.sand[c], Math.max(murk, 0.25)) * (0.92 - 0.35 * murk) * s; b = lerp(b, [0.030, 0.026, 0.016][c] * (1 + 0.5 * p), wet); b = lerp(b, [0.030, 0.042, 0.018][c], grass * 0.88); b = lerp(b, [0.066, 0.074, 0.040][c], reef * (0.62 + 0.3 * f));
     const k = lerp(K0[c], K1[c], murk * murk), e = Math.exp(-k * (1.9 * d + 0.55));
-    rgb[t * 3 + c] = b * e + lerp(DEEP[c], SILT[c], smooth(0.25, 0.95, murk)) * (1 - e);
+    rgb[t * 3 + c] = b * e + lerp(lerp(DEEP[c], SILT[c], smooth(0.25, 0.95, murk)), [0.0105, 0.0125, 0.0075][c], wet) * (1 - e);
   }
 }
 
@@ -167,7 +169,7 @@ function ground(x: number, z: number, h: number, dep: number, slope: number, moi
   // open ground: patches of bare soil and scrub
   set(ALB.soil, smooth(0.18, 0.5, mid + fine * 0.18) * (0.30 + 0.3 * dry) * (1 - arid), 0.25);
   set(ALB.scrub, smooth(0.0, 0.42, -mid + fine * 0.35 + big * 0.2) * (0.16 + 0.5 * dry + 0.30 * arid * (1 - red * 0.4)), 0.42);
-  set(ALB.marsh, wet * sat(0.75 + mid * 0.5), 0.55); set(ALB.mud, wet * smooth(0.12, 0.34, fbm2(x / 170, z / 170, cell < 30 ? 4 : 2, 63)) * 0.8, 0.1);
+  set(ALB.marsh, wet * sat(0.75 + mid * 0.5), 0.55); set(ALB.mud, wet * smooth(0.12, 0.34, fbm2(x / 170, z / 170, cell < 30 ? 4 : 2, 63)) * 0.35, 0.1);
   // alpine meadow above the tree line
   set(ALB.alpine, smooth(1950, 2350, h + big * 220) * (1 - arid) * 0.85, 0.42);
   // woodland
@@ -186,8 +188,8 @@ function ground(x: number, z: number, h: number, dep: number, slope: number, moi
   // snow, thinner on steep faces
   const sn = smooth(0, 1, (h + big * 260 + mid * 150 - 2780) / 420) * smooth(1.45, 0.75, slope); set(ALB.snow, sn, 0.05);
   // beaches; rivers have low banks, grown over or muddy, with bars of gravel here and there
-  const rv = smooth(48, 32, bank), top = 0.85 + 0.75 * exp + 0.3 * mid, bch = smooth(top + 0.5, top - 0.1, dep) * (1 - rv) * smooth(0.32, 0.14, slope) * (met > 0 ? 1 : sat(0.55 + exp + big));
-  set(ALB.sand, bch * (1 - wet * 0.7), 0.0); set(ALB.wetSand, smooth(0.42, 0.10, dep) * 0.9 * (1 - wet * 0.5) * (1 - rv), 0.0); set(ALB.mud, smooth(0.8, 0.1, dep) * wet, 0.1);
+  const rv = smooth(48, 32, bank) * smooth(0.95, 0.40, slope), top = 0.85 + 0.75 * exp + 0.3 * mid, bch = smooth(top + 0.5, top - 0.1, dep) * (1 - rv) * smooth(0.32, 0.14, slope) * (met > 0 ? 1 : sat(0.55 + exp + big));
+  set(ALB.sand, bch * (1 - wet), 0.0); set(ALB.wetSand, smooth(0.42, 0.10, dep) * 0.9 * (1 - wet) * (1 - rv), 0.0); set(ALB.mud, smooth(0.16, 0.02, dep) * 0.8 * wet, 0.3);
   if (rv > 0) {
     const bar = smooth(0.12, 0.36, noise2(x / 410, z / 410, 64) + 0.3 * mid) * (1 - wet), s = Math.max(bar, 0.6 * arid);
     set([lerp(ALB.mud[0], 0.250, s), lerp(ALB.mud[1], 0.205, s), lerp(ALB.mud[2], 0.145, s)], rv * smooth(1.25 + 0.9 * bar, 0.72, dep + 0.2 * fine) * (0.45 + 0.5 * bar), 0.22);

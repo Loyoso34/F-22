@@ -7,17 +7,17 @@ import { GRID } from '../src/world/patch';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import { PatchList, STRIDE, TileTree } from '../src/world/quadtree';
 import { WorldShape } from '../src/world/shape';
-import { HN } from '../src/world/tilegen';
+import { HN, QUADS } from '../src/world/tilegen';
 
 let S: WorldShape;
 beforeAll(async () => { const f: Record<string, Uint8Array> = {}; for (const n of WORLD_FILES) f[n] = new Uint8Array(readFileSync(new URL('../public/assets/world/' + n, import.meta.url))); S = new WorldShape(await decodeWorld(f)); });
 
 interface Job { x0: number; z0: number; size: number; }
-/** Heights of a tile at its 65 x 65 corners, evaluated when asked for: own level and the parent's level, linear in between. */
+/** Visible heights of a tile at its 65 x 65 corners (water where a river covers the ground), evaluated when asked for: own level and the parent's level, linear in between. */
 class Heights {
   private readonly own = new Map<number, number>(); lo = 1e9; hi = -1e9;
   constructor(readonly j: Job) { for (let b = 0; b < HN; b += 4) for (let a = 0; a < HN; a += 4) { const h = this.at(a, b); this.lo = Math.min(this.lo, h); this.hi = Math.max(this.hi, h); } }
-  at(i: number, k: number): number { const n = k * HN + i, st = this.j.size / (HN - 1); let h = this.own.get(n); if (h === undefined) this.own.set(n, (h = S.at(this.j.x0 + i * st, this.j.z0 + k * st))); return h; }
+  at(i: number, k: number): number { const n = k * HN + i, st = this.j.size / (HN - 1); let h = this.own.get(n); if (h === undefined) { h = S.at(this.j.x0 + i * st, this.j.z0 + k * st, this.j.size / QUADS); if (S.inland) h = Math.max(h, S.water); this.own.set(n, h); } return h; }
   up(i: number, k: number): number { return i & 1 ? (this.up(i - 1, k) + this.up(i + 1, k)) / 2 : k & 1 ? (this.up(i, k - 1) + this.up(i, k + 1)) / 2 : this.at(i, k); }
   sample(u: number, v: number, f: (i: number, k: number) => number) { const a = Math.min(Math.max(u * (HN - 1), 0), HN - 1.0001), b = Math.min(Math.max(v * (HN - 1), 0), HN - 1.0001), i = Math.floor(a), k = Math.floor(b), x = a - i, y = b - k; return (f(i, k) * (1 - x) + (x ? f(i + 1, k) : 0) * x) * (1 - y) + (y ? f(i, k + 1) * (1 - x) + (x ? f(i + 1, k + 1) : 0) * x : 0) * y; }
 }

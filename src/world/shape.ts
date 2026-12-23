@@ -35,7 +35,9 @@ interface Strip { x: number; z: number; ux: number; uz: number; hl: number; hw: 
 export interface AirfieldGeo { id: string; elev: number; ground: Poly; runways: Strip[]; taxi: Strip[]; aprons: { p: Poly; surf: number }[]; cx: number; cz: number; r: number; }
 
 /** River segments: ax az dx dz halfwidth0 halfwidth1 level0 level1 */
-const RS = 8, CELL = 1024;
+const RS = 10, CELL = 1024;
+/** Water level a share t along a segment, following the slopes at both of its ends. */
+const riverLevel = (R: Float64Array, i: number, t: number) => { const u = 1 - t; return u * u * ((1 + 2 * t) * R[i + 6] + t * R[i + 8]) + t * t * ((3 - 2 * t) * R[i + 7] - u * R[i + 9]); };
 
 /** Everything needed to know the ground anywhere. One instance per thread. */
 export class WorldShape {
@@ -61,7 +63,10 @@ export class WorldShape {
     // --- rivers
     const v = new DataView(d.rivers.buffer, d.rivers.byteOffset), n = v.getUint32(0, true), off = Array.from({ length: n + 1 }, (_, i) => v.getUint32(8 + i * 4, true)), b = 8 + (n + 1) * 4;
     const at = (i: number, k: number) => v.getFloat32(b + (i * 4 + k) * 4, true), out: number[] = [];
-    for (let r = 0; r < n; r++) for (let i = off[r]; i < off[r + 1] - 1; i++) out.push(at(i, 0), at(i, 1), at(i + 1, 0) - at(i, 0), at(i + 1, 1) - at(i, 1), at(i, 2) / 2, at(i + 1, 2) / 2, at(i, 3), at(i + 1, 3));
+    // levels run through the given points as a smooth curve that never rises: a kink in the surface would show as a line across the water
+    const len = (i: number) => hyp(at(i + 1, 0) - at(i, 0), at(i + 1, 1) - at(i, 1)) || 1, fall = (i: number) => (at(i + 1, 3) - at(i, 3)) / len(i);
+    const slope = (i: number, r: number) => { if (i === off[r]) return fall(i); if (i === off[r + 1] - 1) return fall(i - 1); const p = fall(i - 1), q = fall(i), a = len(i - 1), c = len(i); return p * q <= 0 ? 0 : (3 * (a + c)) / ((2 * c + a) / p + (c + 2 * a) / q); };
+    for (let r = 0; r < n; r++) for (let i = off[r]; i < off[r + 1] - 1; i++) out.push(at(i, 0), at(i, 1), at(i + 1, 0) - at(i, 0), at(i + 1, 1) - at(i, 1), at(i, 2) / 2, at(i + 1, 2) / 2, at(i, 3), at(i + 1, 3), slope(i, r) * len(i), slope(i + 1, r) * len(i));
     this.river = new Float64Array(out);
     for (let i = 0; i < out.length; i += RS) {
       const M = 420, x0 = Math.min(out[i], out[i] + out[i + 2]) - M, x1 = Math.max(out[i], out[i] + out[i + 2]) + M, z0 = Math.min(out[i + 1], out[i + 1] + out[i + 3]) - M, z1 = Math.max(out[i + 1], out[i + 1] + out[i + 3]) + M;
@@ -93,12 +98,12 @@ export class WorldShape {
     return this.net;
   }
   private readonly cells = new Map<number, { r: number[]; f: Fill[]; a: AirfieldGeo[]; road: number[] }>();
-  /** Ground height at a point, with the same function the terrain tiles use. Allocation-free after the first visit to a cell. */
+  /** Ground height at a point, with the same function the terrain tiles use for corners `spacing` apart. Allocation-free after the first visit to a cell. */
   at(x: number, z: number, spacing = 4): number {
     const e = 24, h = this.base(x, z), sx = (this.base(x + e, z) - this.base(x - e, z)) / (2 * e), sz = (this.base(x, z + e) - this.base(x, z - e)) / (2 * e);
     const i = Math.floor(x / CELL), j = Math.floor(z / CELL), k = j * 4096 + i; let c = this.cells.get(k);
     if (!c) { if (this.cells.size > 4000) this.cells.clear(); c = { r: this.hash.get(k) ?? NONE, ...this.shapesIn(i * CELL, j * CELL, (i + 1) * CELL, (j + 1) * CELL) }; this.cells.set(k, c); }
-    this.nearRiver(x, z, c.r); return this.finish(x, z, h, sx, sz, spacing, this.rb, this.rh, this.rl, c.f, c.a, c.road);
+    this.nearRiver(x, z, c.r, spacing); return this.finish(x, z, h, sx, sz, spacing, this.rb, this.rh, this.rl, c.f, c.a, c.road);
   }
   /** Level of the nearest river or lake within `reach` metres of a point, or 0 where there is only the sea. */
   freshWater(x: number, z: number, reach: number): number {
@@ -107,11 +112,11 @@ export class WorldShape {
     this.nearRiver(x, z, this.riversIn(x - reach, z - reach, x + reach, z + reach)); return this.rb < b ? this.rl : level;
   }
   private rb = 1e9; private rh = 0; private rl = 0;
-  private nearRiver(x: number, z: number, riv: number[]) {
+  private nearRiver(x: number, z: number, riv: number[], cell = 0) {
     const R = this.river; let b = 1e9;
     for (let q = 0; q < riv.length; q++) {
-      const i = riv[q], px = x - R[i], pz = z - R[i + 1], ex = R[i + 2], ez = R[i + 3], t = sat((px * ex + pz * ez) / (ex * ex + ez * ez)), d = hyp(px - ex * t, pz - ez * t) - R[i + 4] - (R[i + 5] - R[i + 4]) * t;
-      if (d < b) { b = d; this.rh = R[i + 4] + (R[i + 5] - R[i + 4]) * t; this.rl = R[i + 6] + (R[i + 7] - R[i + 6]) * t; }
+      const i = riv[q]; if (Math.max(R[i + 4], R[i + 5]) < cell * 0.22) continue; const px = x - R[i], pz = z - R[i + 1], ex = R[i + 2], ez = R[i + 3], t = sat((px * ex + pz * ez) / (ex * ex + ez * ez)), d = hyp(px - ex * t, pz - ez * t) - R[i + 4] - (R[i + 5] - R[i + 4]) * t;
+      if (d < b) { b = d; this.rh = R[i + 4] + (R[i + 5] - R[i + 4]) * t; this.rl = riverLevel(R, i, t); }
     }
     this.rb = b;
   }
@@ -123,7 +128,7 @@ export class WorldShape {
       const i0 = Math.max(0, Math.ceil((Math.min(ax, ax + ex) - m - x0) / cell)), i1 = Math.min(n - 1, Math.floor((Math.max(ax, ax + ex) + m - x0) / cell)), j0 = Math.max(0, Math.ceil((Math.min(az, az + ez) - m - z0) / cell)), j1 = Math.min(n - 1, Math.floor((Math.max(az, az + ez) + m - z0) / cell));
       for (let j = j0; j <= j1; j++) for (let k = i0; k <= i1; k++) {
         const px = x0 + k * cell - ax, pz = z0 + j * cell - az, t = sat((px * ex + pz * ez) * q), dx = px - ex * t, dz = pz - ez * t, w = w0 + (w1 - w0) * t, d = Math.sqrt(dx * dx + dz * dz) - w, o = j * n + k;
-        if (d < rb[o]) { rb[o] = d; rh[o] = w; rl[o] = R[i + 6] + (R[i + 7] - R[i + 6]) * t; }
+        if (d < rb[o]) { rb[o] = d; rh[o] = w; rl[o] = riverLevel(R, i, t); }
       }
     }
   }
@@ -158,19 +163,34 @@ export class WorldShape {
     }
     // --- irregular natural shoreline away from the surveyed city coast
     if (h > -7 && h < 7 && wild > 0 && spacing < 260) h += fbm2(x / 410, z / 410, spacing < 40 ? 6 : 3, 71, 0.55) * 1.5 * wild * (1 - Math.abs(h) / 7);
+    // --- marshes lie barely above the water; sloughs follow the flow to the sea, ponds lie between them
+    if (h > 0.05 && h < 9 && x > -76000 && x < 0 && z > 12000 && z < 80000) {
+      const wet = this.biome.sample(x, z)[3], k = wet * smooth(9, 5, h);
+      if (k > 0.02) {
+        h += (0.30 + 0.16 * h - h) * k; const u = x * 0.49 + z * 0.872, v = x * 0.872 - z * 0.49, o = spacing < 40 ? 5 : 3;
+        h -= 1.15 * k * Math.max(smooth(0.15, 0.31, fbm2(u / 2300, v / 520, o, 101)), 0.85 * smooth(0.24, 0.36, fbm2(x / 340, z / 340, o, 102)));
+        h += k * (h < 0 ? -0.35 : 0.12) * smooth(0, 0.07, Math.abs(h));        // peat banks: hardly any ground lies within a hand's breadth of the water
+      }
+    }
     // --- lakes
     for (const l of this.lakes) {
       const dx = x - l.x, dz = z - l.z; if (Math.abs(dx) > l.a * 1.8 || Math.abs(dz) > l.a * 1.8) continue;
       const r = hyp((dx * l.c + dz * l.s) / l.a, (-dx * l.s + dz * l.c) / l.b) + fbm2(x / 2100, z / 2100, 5, 81) * 0.2;
-      if (r < 1.6) { const t = smooth(0.985, 1.6, r); h = l.level + (h - l.level) * t + (r < 1 ? -26 * smooth(1, 0.55, r) - 0.4 * smooth(1, 0.98, r) : 2.0 * smooth(1, 1.02, r) * (1 - t)); if (r < 1.12) { this.water = l.level; this.inland = true; } }
+      if (r < 1.6) {
+        const t = smooth(0.985, 1.6, r); h = l.level + (h - l.level) * t + (r < 1 ? -26 * smooth(1, 0.55, r) - 0.4 * smooth(1, 0.98, r) : 2.0 * smooth(1, 1.02, r) * (1 - t));
+        if (r > 1) h = Math.max(h, l.level + 1.6 * smooth(1, 1.02, r) - Math.max(0, r - 1.13) * l.b * 0.45);        // where the land falls away behind the shore, a low ridge holds the water back
+        if (r < 1.12) { this.water = l.level; this.inland = true; }
+      }
     }
     // --- rivers
-    this.bank = rb;
+    const lake = this.inland; this.bank = lake ? 1e9 : rb;
     if (rb < 420) {
       const grow = Math.min(rh, Math.max(0, spacing * 0.45 - rh)), b = rb - grow + noise2(x / 60, z / 60, 90) * Math.min(6, rh * 0.2) * (spacing < 40 ? 1 : 0);
       if (b < 0) h = Math.min(h, rl - 0.5 - (1.2 + rh * 0.07) * (1 - (1 + b / (rh + grow)) ** 2));
       else if (h > rl - 0.2) { const B = clamp(Math.abs(h - rl) * 2.3, 22, 360); h = rl + 0.55 + (h - rl - 0.55) * smooth(0, B, b); }
-      if (rl > 0.35 && b < Math.max(30, spacing)) { this.water = rl; this.inland = true; }
+      // where the ground beside it is lower than the water, a river runs between banks of its own
+      const lip = clamp(spacing * 1.5, 12, 40); if (!lake && b >= 0 && b < lip && rl > 0.35) h = Math.max(h, rl + 0.45);
+      if (rl > 0.35 && b < Math.max(30, spacing) && (b < lip || h > rl)) { this.water = rl; this.inland = true; }
     }
     // --- artificial land and basins
     for (const f of fills) {

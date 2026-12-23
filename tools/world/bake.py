@@ -15,6 +15,13 @@ def enc(h, z0, fine, coarse):
     return np.round(v).astype(np.uint16), dict(z0=z0, fine=fine, coarse=coarse, c0=c0)
 
 
+def rivers(out, dst):
+    R = np.load(os.path.join(out, 'rivers.npz')); p, off = R['p'], R['off']
+    w = np.zeros((len(p), 4), np.float32); w[:, :2] = p[:, :2] * 1000; w[:, 2:] = p[:, 2:]
+    with open(os.path.join(dst, 'rivers.bin'), 'wb') as f:
+        f.write(np.array([len(off) - 1, len(p)], '<u4').tobytes()); f.write(off.astype('<u4').tobytes()); f.write(w.astype('<f4').tobytes())
+
+
 def main(out, dst):
     import json
     import geo as G
@@ -29,13 +36,10 @@ def main(out, dst):
     third = np.where(z2(M['red']) > .02, 128 + np.round(z2(M['red']) * 31) * 4, np.round(z2(M['wet']) * 31) * 4).clip(0, 255).astype(np.uint8)
     rdt.save(os.path.join(dst, 'biome.rdt'), np.stack([q(z2(M['moist']), 51), q(z2(M['tree']), 51), third, q(z2(M['murk']), 25)], -1))
     meta['biome'] = dict(n=1024, cell=400., x0=G.MACRO_X0 * 1000, z0=G.MACRO_Z0 * 1000)
-    R = np.load(os.path.join(out, 'rivers.npz')); p, off = R['p'], R['off']
-    w = np.zeros((len(p), 4), np.float32); w[:, :2] = p[:, :2] * 1000; w[:, 2:] = p[:, 2:]
-    with open(os.path.join(dst, 'rivers.bin'), 'wb') as f:
-        f.write(np.array([len(off) - 1, len(p)], '<u4').tobytes()); f.write(off.astype('<u4').tobytes()); f.write(w.astype('<f4').tobytes())
+    rivers(out, dst)
     json.dump(meta, open(os.path.join(dst, 'terrain.json'), 'w'))
     for f in sorted(os.listdir(dst)): print('%-16s %8.0f KB' % (f, os.path.getsize(os.path.join(dst, f)) / 1024))
 
 
 if __name__ == '__main__':
-    main(*sys.argv[1:3])
+    rivers(*sys.argv[1:3]) if 'rivers' in sys.argv[3:] else main(*sys.argv[1:3])

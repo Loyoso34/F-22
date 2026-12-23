@@ -181,7 +181,7 @@ export const TOWNS: { name: string; x: number; z: number; r: number; kind: 'beac
   { name: 'Isla Serena', x: 24.0, z: 3.5, r: 1.3, kind: 'resort' }, { name: 'Monte Azul', x: 36.4, z: 8.6, r: 1.1, kind: 'resort' }, { name: 'Palmetto Cay', x: 29.5, z: 8, r: 0.8, kind: 'resort' }, { name: 'Serrano Bay', x: 50.8, z: 18.9, r: 1.0, kind: 'resort' },
 ];
 export const LAKES: { x: number; z: number; a: number; b: number; ang: number; level: number }[] = [
-  { x: -41, z: -30, a: 5.2, b: 2.6, ang: 35, level: 212 }, { x: -47.5, z: 16, a: 3.4, b: 1.9, ang: -20, level: 148 }, { x: -62, z: -112, a: 4.6, b: 2.2, ang: 60, level: 520 },
+  { x: -41, z: -30, a: 5.2, b: 2.6, ang: 35, level: 16 }, { x: -47.5, z: 16, a: 3.4, b: 1.9, ang: -20, level: 20 }, { x: -62, z: -112, a: 4.6, b: 2.2, ang: 60, level: 960 },
 ];
 /** Places the presets and menu refer to. */
 /** Palms planted on the air base, where nothing grows by itself: x and z in metres, size, 1 for a royal palm. */

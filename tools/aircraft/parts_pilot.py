@@ -167,7 +167,8 @@ def body(h=.0085):
     t = _smin(t, ell(P, J['chest'], [.182, .175, .122], R), .07)
     for n, s in (('r', 1), ('l', -1)):
         t = _smin(t, cap(P, J['sh_' + n], J['neck'] - S_UP * .055, .060, .046)[0], .05)
-    # a seated man's suit bunches across the lap
+    t = _smin(t, ell(P, J['neck'] - S_UP * .105 + S_FW * .050, [.092, .060, .052], R), .05)        # breastbone up to the collar
+    # sitting down, the suit bunches across the lap
     u = (P - SRP) @ S_UP; x = P[..., 1]
     for i, (c, amp) in enumerate(((.075, .007), (.105, .006), (.142, .0045), (.172, .003))):
         t = t - amp * np.exp(-((u - c - .02 * np.cos(9 * x + i)) / .0085) ** 2) * np.exp(-(x / .13) ** 4)
@@ -193,7 +194,6 @@ def body(h=.0085):
         th = _smin(th, ell(P, kn + [.004, 0, .004], [.066, .064, .066]), .03)
         sh = creased(P, kn - [0, 0, .02], an + [.01, 0, .05], .062, .050, (.006, .006), [1, 0, 0], 23 if n == 'r' else 24, .002)[0]
         sh = _smin(sh, ell(P, lerp(kn, an, .35) + [.022, 0, 0], [.060, .056, .11]), .04)
-        F.add(_smin(th, sh, .03), K['suit'])
         # anti-g trousers: thigh and calf bladders proud of the suit, with a piped edge and the lacing down the outside
         e = (kn - hip) / np.linalg.norm(kn - hip); up = np.array([0, 0, 1.0]) - e * e[2]; up /= np.linalg.norm(up); sd = np.cross(e, up) * -s
         g1, t1 = cap(P, lerp(hip, kn, .30), lerp(hip, kn, .80), .0905, .0765)
@@ -202,6 +202,8 @@ def body(h=.0085):
         q = P - hip; lace = np.arctan2(q @ up, q @ sd)
         g1 = g1 - .0030 * np.exp(-(ends / .006) ** 2) + .0040 * np.exp(-((lace - .35) / .16) ** 2) * (.55 + .45 * np.sin(al * 150 + np.sign(lace - .35) * 1.2)) - .0022 * np.exp(-((np.abs(lace - .35) - .24) / .06) ** 2)
         g2, t2 = cap(P, lerp(kn, an, .22), lerp(kn, an, .72), .0655, .0585)
+        th = th + .011 * np.clip(-ends / .010, 0, 1)            # pressed flat below the bladder, so the two layers never show through each other
+        F.add(_smin(th, sh, .03), K['suit'])
         F.add(np.minimum(np.maximum(g1, ends), g2), K['gsuit'])
         # boots
         a, to = an, J['toe_' + n]
@@ -342,6 +344,13 @@ class Skin:
         for _ in range(80):
             up = ((q[:-2] + q[2:]) / 2 - q[1:-1]); k = np.maximum((up * N[1:-1]).sum(1), 0)
             q[1:-1] += N[1:-1] * k[:, None]
+        for _ in range(6):                                    # even out jumps between neighbouring folds, then lift it clear of the cloth again
+            for _ in range(6): q[1:-1] = (q[:-2] + q[1:-1] * 2 + q[2:]) / 4
+            for i in range(1, n - 1):
+                c, m = self.near(q[i]); q[i] += m * max(0.0, -float((q[i] - c) @ m))
+        N = np.array([self.near(p)[1] for p in q])
+        for _ in range(16): N[1:-1] = (N[:-2] + N[1:-1] * 2 + N[2:]) / 4
+        N /= np.linalg.norm(N, axis=1)[:, None]
         return q + N * lift, N
 
 
@@ -371,10 +380,10 @@ def straps(skin):
     box(B, q[5] + N[5] * .0055, [.0045, .0110, .0014], K['ck_metal'], R, .0006)
     # harness: over the shoulders, down the chest, lap belt, chest strap
     for s in (-1, 1):
-        web([sp(s * .082, .66, .000), sp(s * .080, .675, .070), sp(s * .092, .625, .160), sp(s * .100, .53, .240), sp(s * .096, .40, .270), sp(s * .082, .27, .262), sp(s * .062, .165, .250)], .043, .0040, K['harness'], .0042, 34)
+        q, N = web([sp(s * .082, .66, .000), sp(s * .080, .675, .070), sp(s * .092, .625, .160), sp(s * .100, .53, .240), sp(s * .096, .40, .270), sp(s * .082, .27, .262), sp(s * .062, .165, .250)], .043, .0040, K['harness'], .0042, 34)
+        i = int(np.abs((q - SRP) @ S_UP - .47)[10:].argmin()) + 10; t = q[i - 1] - q[i + 1]; t /= np.linalg.norm(t); b = np.cross(t, N[i]); b /= np.linalg.norm(b); A = np.stack([b, t, np.cross(b, t)], 1)      # adjuster, lying in the strap
+        A[:, 2] *= np.sign(A[:, 2] @ N[i]); c = q[i] + N[i] * .0052; box(B, c, [.0245, .0150, .0026], K['ck_metal'], A, .0014); box(B, c + A[:, 2] * .0030, [.0170, .0034, .0018], K['ck_black'], A, .0008)
         web([sp(s * .215, .02, .02), sp(s * .180, .085, .165), sp(s * .090, .125, .248), sp(0, .130, .262)], .045, .0040, K['harness'], .0050)
-        a, n = skin.under(sp(s * .098, .455, .27), S_FW); box(B, a + S_FW * .0115, [.027, .017, .0042], K['ck_metal'], R, .0022)       # adjuster
-        box(B, a + S_FW * .0150, [.019, .0040, .0030], K['ck_black'], R, .0010)
     q, N = web([sp(-.10, .40, .283), sp(0, .395, .292), sp(.10, .40, .283)], .040, .0038, K['harness'], .0085, 14)
     m = q[7]; box(B, m + S_FW * .0065, [.020, .025, .0045], K['ck_metal'], R, .0022); box(B, m + S_FW * .0110, [.009, .014, .0020], K['ck_black'], R, .0010)
     a, n = skin.under(sp(0, .130, .26), S_FW); box(B, a + S_FW * .013, [.028, .022, .006], K['ck_metal'], R, .003); box(B, a + S_FW * .0195, [.012, .012, .0016], K['ck_red'], R, .0008)

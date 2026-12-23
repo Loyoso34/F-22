@@ -16,6 +16,7 @@ import type { AssetLoader } from '../core/assets';
 import { DEG, clamp, damp, hyp } from '../core/math';
 import type { V3 } from '../core/math';
 import { FlightData } from '../hud/data';
+import { statusLamps } from '../hud/status';
 import { Hud } from '../hud/hud';
 import { Displays } from '../hud/mfd';
 import { setFont } from '../hud/vector';
@@ -142,7 +143,8 @@ export class Session {
     const pre = this.e.frame.pre.value as number, glow = (T: number) => { const x = 3e10 * Math.exp(-23200 / Math.max(300, T)) * NIT * pre; return x / (1 + x); }; (ac.heat.value as THREE.Vector4).set(glow(v[CH.egtL]), glow(v[CH.egtR]), v[CH.abL], v[CH.abR]);
     // displays keep their own brightness: bright enough by day, dimmed for the dark-adapted eye
     ac.displayGain.value = (0.15 + sw.kn_mfd) * (0.34 * (1 - night) + 0.10 * night); ac.panelLight.value = ess ? sw.kn_panel * (0.02 + 0.10 * night) : 0; ac.flood.value = main ? sw.kn_flood * 0.035 * night : 0; ac.key.value = 1 + 3.2 * night;
-    const ln = (n: string, leg: number) => { const d = leg > 0.99, m = leg > 0.01 && !d, on = ess ? 1 : 0; ac.setLamp(n, m ? 0.9 * on : 0, d ? 0.75 * on : 0, d ? 0.2 * on : 0); }; ln('lamp_gear_n', v[CH.legN]); ln('lamp_gear_l', v[CH.legL]); ln('lamp_gear_r', v[CH.legR]); const m = this.data.master, bl = (this.time * 3) % 1 < 0.6 ? 1 : 0; ac.setLamp('lamp_warning', m === 'W' ? 1.4 * bl : 0, 0.02, 0.01); ac.setLamp('lamp_caution', m === 'C' ? 1.1 : 0, m === 'C' ? 0.6 : 0, 0.01);
+    const ln = (n: string, leg: number) => { const d = leg > 0.99, m = leg > 0.01 && !d, on = ess ? 1 : 0; ac.setLamp(n, m ? 0.9 * on : 0, d ? 0.75 * on : 0, d ? 0.2 * on : 0); }; ln('lamp_gear_n', v[CH.legN]); ln('lamp_gear_l', v[CH.legL]); ln('lamp_gear_r', v[CH.legR]); const m = this.data.master, bl = (this.time * 3) % 1 < 0.6 ? 1 : 0; ac.setLamp('lamp_warning', m === 'W' ? 1.0 * bl : 0, 0.01, 0.005); ac.setLamp('lamp_caution', m === 'C' ? 0.75 : 0, m === 'C' ? 0.27 : 0, 0.004);
+    statusLamps(v, { parkBrake: !!sw.pbrake, autopilot: this.sim.ap.on }, bl, (part, c) => ac.setLamp(part, c[0], c[1], c[2]));
     // sun visibility at the aircraft: terrain, buildings and cloud between it and the sun
     this.visT -= dt; if (this.visT <= 0) { this.visT = 0.1; const d = e.light.dir.value as THREE.Vector3, p: V3 = [v[CH.x], v[CH.y], v[CH.z]]; let s = this.w.shade.lit(p); if (s > 0.01 && v[CH.agl] < 500) for (let t = 9; t < 420; t *= 1.32) if (this.w.sim.solid(p[0] + d.x * t, p[1] + d.y * t, p[2] + d.z * t)) { s = 0; break; } this.sunVis = s * (this.cloudShade?.(p) ?? 1); } ac.sunVis.value = damp(ac.sunVis.value as number, this.sunVis, 7, dt);
   }

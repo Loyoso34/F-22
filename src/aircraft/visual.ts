@@ -228,6 +228,7 @@ export class AircraftVisual {
       // woven cloth: thread-scale normal variation that fades out before it can alias
       const thread = vec2(sin(v.raw.y.mul(5200).add(v.raw.z.mul(3300))), sin(v.raw.x.mul(5200).sub(v.raw.z.mul(4100)))), tf = smoothstep(0.0004, 0.00012, s.dist.mul(frame.pixel));
       alb.mulAssign(thread.x.mul(thread.y).mul(0.16).mul(isFab).mul(tf).add(1));
+      alb.mulAssign(texture(noise, v.raw.zy.mul(1.1).add(v.raw.xx.mul(vec2(0.9, 0.7)))).level(1.5).r.sub(0.5).mul(0.34).mul(isFab).add(1));        // washed and worn unevenly
       const g = this.glow.element(int(v.pid.add(0.5)));
       emis.addAssign(vec3(0.36, 0.80, 0.55).mul(at.g).mul(isPanel).mul(this.panelLight));
       emis.addAssign(g.rgb.mul(isLamp));

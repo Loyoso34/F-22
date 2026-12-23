@@ -158,6 +158,18 @@ ICP = [('icp_hud', 'HUD'), ('icp_dcl', 'DCLT'), ('icp_cat', 'CAUT'), ('icp_wpp',
        ('icp_att', 'ATT'), ('icp_alt', 'ALT'), ('icp_hdg', 'HDG')]
 
 
+ICP_AT = (460, 1600)
+
+
+def icp_at(i):
+    return (i % 3 - 1) * .031, .183 + (1 - i // 3) * .0225
+
+
+def icp_key(i):
+    """Lettered face of one key of the integrated control panel."""
+    x, y = icp_at(i); return Surface('key', MAIN.p(x, y, .0102), MAIN.r, MAIN.u, .0236, .0156, (ICP_AT[0] + i * 56, ICP_AT[1]))
+
+
 def draw_atlas(path):
     """Panel artwork. RGB: painted albedo, A: backlit legend mask."""
     from PIL import Image, ImageDraw, ImageFont
@@ -247,12 +259,15 @@ def draw_atlas(path):
                 r0, r1 = .0125, .0155
                 line(S, [(x + r0 * np.cos(a), y + r0 * np.sin(a)), (x + r1 * np.cos(a), y + r1 * np.sin(a))], 1.6, True)
     # main panel artwork: seams and data plates around the displays
-    text(MAIN, 0, .2045 - .003, 'INTEGRATED CONTROL', 6.5)
+    for i, (_, lab) in enumerate(ICP):
+        T = icp_key(i); rect(T, 0, 0, T.w + .003, T.h + .003, (44, 46, 49)); text(T, 0, 0, lab, 10.5)
     for S, t in ((GEARP, 'LDG GEAR'), (AUXP, 'STATUS')):
         rect(S, 0, 0, S.w - .008, S.h - .008, (24, 25, 27), (74, 76, 78))
-        text(S, 0, .113, t, 9)
-    text(GEARP, -.036, .078, 'UP', 8); text(GEARP, -.036, -.006, 'DOWN', 8)
-    text(GEARP, 0, -.034, 'N', 7); text(GEARP, -.031, -.072, 'L', 7); text(GEARP, .031, -.072, 'R', 7)
+        text(S, 0, .113, t, 11)
+    for i, (_, t) in enumerate(STATUS):
+        y = status_y(i); text(AUXP, -.022, y, t, 10.5, 'lm'); line(AUXP, [(-.046, y - .0112), (.046, y - .0112)], .8, False, (58, 60, 62)) if i < len(STATUS) - 1 else None
+    text(GEARP, -.036, .078, 'UP', 10.5); text(GEARP, -.034, -.006, 'DOWN', 10.5)
+    text(GEARP, 0, -.034, 'N', 9); text(GEARP, -.031, -.072, 'L', 9); text(GEARP, .031, -.072, 'R', 9)
     T = Surface('tag', [0, 0, 0], [0, 1, 0], [0, 0, 1], .062, .030, TAG_AT)
     rect(T, 0, 0, T.w + .003, T.h + .003, (30, 27, 24))
     gold = (196, 164, 92)
@@ -347,9 +362,25 @@ def tub():
         # structural longeron and stiffeners along the wall
         L = np.array([(s, sg * (min(.470, y - .012) - .002), .745) for s, y in zip(S[8:-10], w[8:-10])])
         tube(B, L, .0075, K['ck_grey'], 8, 0)
-        for s in np.arange(3.72, 4.9, .145):
-            y, zr = aperture(np.array([s]))
-            box(B, [s, sg * (min(.474, y[0] - .010)), .5 * (zr[0] + .70)], [.006, .008, .5 * (zr[0] - .755)], K['ck_grey'], None, .002)
+        # ribs that follow the wall, a wiring loom clamped to them and the air outlet
+        def wall(s, d=0.0):
+            y, zr = aperture(np.array([s])); y, zr = y[0], zr[0] + .003; yc = min(.470, y - .012)
+            return np.array([(s, sg * (y - .021 - d), zr - .036), (s, sg * (yc + .004 - d), lerp(zr, .702, .55)), (s, sg * (yc - d), .706)])
+        ribs = np.arange(3.72, 4.9, .145)
+        for s in ribs:
+            a, b = wall(s, -.001), wall(s, .0075)
+            B.grid(np.stack([a + [-.0085, 0, 0], b + [-.0055, 0, 0], b + [.0055, 0, 0], a + [.0085, 0, 0]], 1), K['ck_grey'])
+            for f in (.22, .62):
+                c = lerp(b[0], b[1], f); cyl(B, c, c - [0, sg * .0014, 0], .0024, None, K['ck_metal'], 8)
+        q = lambda s, f, d: lerp(wall(s, d)[0], wall(s, d)[1], f)
+        for f, r, d in ((.80, .0062, .0165), (.93, .0042, .0150)):
+            tube(B, np.array([q(s, f + .03 * np.sin(s * 21 + f * 9), d + .002 * np.cos(s * 33)) for s in np.linspace(3.66, 4.93, 36)]), r, K['ck_black'], 8, 0)
+        for s in ribs[::2]:
+            box(B, q(s, .865, .0165), [.0050, .0072, .0150], K['ck_black'], None, .0015)
+        c, n = q(3.95 + .0725 - .145, .36, .004), np.array([0, -sg, 0.0]); t = wall(3.90)[1] - wall(3.90)[0]; t /= np.linalg.norm(t); n = np.cross([1.0, 0, 0], t); n *= np.sign(n[1] * -sg); R = np.stack([[1.0, 0, 0], t, n], 1)
+        box(B, c, [.046, .019, .005], K['ck_black'], R, .003)
+        for k in range(4):
+            box(B, c + R @ np.array([0, -.0125 + k * .0083, .0055]), [.041, .0011, .0028], K['ck_metal'], R, .0004)
     # consoles
     for sg, Sf in ((-1, LCON), (1, RCON)):
         x0, x1, zt = 3.730, 4.630, .705
@@ -408,7 +439,7 @@ def tub():
     for sg in (-1, 1):
         for s in (3.55, 3.95, 4.35, 4.75):
             y, zr = aperture(np.array([s]))
-            box(B, [s, sg * (y[0] - .030), zr[0] - .030], [.020, .008, .012], K['ck_metal'], None, .002)
+            box(B, [s, sg * (y[0] - .023), zr[0] - .024], [.024, .006, .010], K['ck_black'], None, .002); box(B, [s, sg * (y[0] - .0285), zr[0] - .022], [.010, .0030, .0045], K['ck_metal'], None, .001)
     return B
 
 
@@ -660,6 +691,14 @@ KBD_AT = (4, 1600)
 TAG_AT = (300, 1600)        # name tag on the vest
 
 
+# annunciators on the right: part name behind `lamp_st_`, engraved legend
+STATUS = (('apu', 'APU'), ('genl', 'GEN L'), ('genr', 'GEN R'), ('hyd', 'HYD PRESS'), ('canopy', 'CANOPY'), ('park', 'PARK BRK'), ('nws', 'NOSE STEER'), ('spd', 'SPD BRAKE'), ('ap', 'AUTOPILOT'))
+
+
+def status_y(i):
+    return .088 - .0232 * i
+
+
 def lamps():
     """Emissive indicator lenses, each its own mesh id via metadata."""
     out = []
@@ -668,6 +707,8 @@ def lamps():
         B = MeshBuf()
         lathe(B, S.p(x, y, .0008), S.n, [(0, .0049), (.0022, .0044), (.0034, .0020), (.0036, .0002)], K['ck_lamp'], 14, caps=False)
         out.append((name, B))
+    for i, (n, _) in enumerate(STATUS):
+        B = MeshBuf(); box(B, AUXP.p(-.036, status_y(i), .0030), [.0085, .0052, .0016], K['ck_lamp'], AUXP.R, .0008); out.append(('lamp_st_' + n, B))
     B = MeshBuf()
     box(B, MAIN.p(-.232, .118, .006), [.024, .0085, .003], K['ck_lamp'], MAIN.R, .001); out.append(('lamp_caution', B))
     B = MeshBuf()
@@ -689,6 +730,8 @@ def build():
     displays(st, scr)
     for S in (GEARP, AUXP):
         st.merge(_plain_panel(S))
+    for i in range(len(STATUS)):
+        box(st, AUXP.p(-.036, status_y(i), .0012), [.0108, .0074, .0014], K['ck_black'], AUXP.R, .0008)
     moving = {}
     for c in CONTROLS:
         S = c['surf']
@@ -702,9 +745,8 @@ def build():
             box(B, S.p(c['x'], c['y'], .005), [.009, .009, .005], K['ck_button'], S.R, .002)
             st.merge(B)
     for i, (id, lab) in enumerate(ICP):
-        x = (i % 3 - 1) * .031
-        y = .187 + (1 - i // 3) * .0225 - .004
-        box(st, MAIN.p(x, y, .005), [.0125, .0085, .005], K['ck_button'], MAIN.R, .002)
+        T = icp_key(i); c = [(-.0116, -.0076), (.0116, -.0076), (.0116, .0076), (-.0116, .0076)]
+        box(st, MAIN.p(*icp_at(i), .005), [.0125, .0085, .005], K['ck_button'], MAIN.R, .0008); st.quad_uv([T.p(*p) for p in c], [T.uv(*p) for p in c], K['ck_panel'])
     g, gs, gp = gear_handle(); st.merge(gs); moving['gear_lever'] = (g, gp, GEARP.r)
     sk, sb = stick(); st.merge(sb); moving['stick'] = (sk, STICK_P, np.array([0, 1.0, 0]))
     st.merge(throttle_quadrant())
@@ -729,7 +771,7 @@ def metadata():
         S = c['surf']
         d['controls'].append(dict(id=c['id'], kind=c['kind'], p=S.p(c['x'], c['y'], .012).tolist(), n=S.n.tolist(), states=c['states'], label=c['label']))
     for i, (id, lab) in enumerate(ICP):
-        x = (i % 3 - 1) * .031; y = .187 + (1 - i // 3) * .0225 - .004
+        x, y = icp_at(i)
         d['controls'].append(dict(id=id, kind='push', p=MAIN.p(x, y, .010).tolist(), n=MAIN.n.tolist(), states=None, label=lab))
     d['controls'].append(dict(id='gear', kind='lever', p=GEARP.p(0, .04, .05).tolist(), n=GEARP.n.tolist(), states=['UP', 'DOWN'], label='LDG GEAR'))
     return d
