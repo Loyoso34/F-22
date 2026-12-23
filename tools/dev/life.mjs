@@ -2,9 +2,9 @@
  * What happens around the flight, in the running application with real touches: cockpit switches and displays, tilt control,
  * going to the background, turning the phone, coming back after the system closed the page, losing the GPU, licence texts.
  * Nothing is drawn (`blind`), so it is quick on a machine without a GPU.
- * Usage: node tools/dev/app.mjs <outDir> tools/dev/life.mjs [--gl] [--base url]      (the lost GPU needs --gl)
+ * Usage: node tools/dev/app.mjs <outDir> tools/dev/life.mjs [--gl] [--base url]
  */
-export default async ({ page, cdp, shot, tap, wait, log, open, expect, W, H }) => {
+export default async ({ page, cx, cdp, shot, tap, wait, log, open, expect, W, H }) => {
   const gl = process.argv.includes('--gl'),
     bad = [],
     ok = (name, pass, info = '') => {
@@ -247,27 +247,27 @@ export default async ({ page, cdp, shot, tap, wait, log, open, expect, W, H }) =
   await wait(600);
   ok('reload by the player opens the menu', (await state()) === 'menu', await state());
 
-  if (gl) {
-    await ev(() => void raptor.g.start('islands'));
-    await until('flight');
-    await wait(1500);
-    const was = await ev(() => raptor.s.sim.ac.pos.slice());
-    expect(/WebGL Device Lost/);
-    await Promise.all([
-      page.waitForNavigation({ timeout: 30000 }),
-      ev(() => {
-        raptor.s.e.renderer.getContext().getExtension('WEBGL_lose_context').loseContext();
-      }),
-    ]);
-    await ready();
-    await until('flight', 90000);
-    const p = await ev(() => raptor.s.sim.ac.pos.slice());
-    ok(
-      'flight goes on after the GPU was lost',
-      Math.hypot(p[0] - was[0], p[2] - was[2]) < 3000,
-      `${Math.hypot(p[0] - was[0], p[2] - was[2]).toFixed(0)} m apart`,
-    );
-  }
+  // the GPU is lost in flight: with WebGPU its whole process is killed
+  await ev(() => void raptor.g.start('islands'));
+  await until('flight');
+  await wait(1500);
+  const was = await ev(() => raptor.s.sim.ac.pos.slice());
+  expect(/Device Lost/);
+  const whole = await cx.browser().newBrowserCDPSession();
+  await Promise.all([
+    page.waitForNavigation({ timeout: 30000 }),
+    gl
+      ? ev(() => raptor.s.e.renderer.getContext().getExtension('WEBGL_lose_context').loseContext())
+      : whole.send('Browser.crashGpuProcess'),
+  ]);
+  await ready();
+  await until('flight', 90000);
+  const p = await ev(() => raptor.s.sim.ac.pos.slice());
+  ok(
+    'flight goes on after the GPU was lost',
+    Math.hypot(p[0] - was[0], p[2] - was[2]) < 3000,
+    `${Math.hypot(p[0] - was[0], p[2] - was[2]).toFixed(0)} m apart`,
+  );
   log(bad.length ? 'FAILED: ' + bad.join(', ') : 'all checks passed');
   if (bad.length) throw new Error(bad.length + ' checks failed');
 };
