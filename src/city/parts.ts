@@ -1,3 +1,4 @@
+import { roadCar } from './cars';
 import { MAT, MeshBuf } from './mesh';
 import { hyp, hyp3 } from '../core/math';
 
@@ -75,7 +76,6 @@ export function powerCart(b: MeshBuf, x: number, y: number, z: number, hdg: numb
   b.use(MAT.STEEL, 28, seed); for (const s of [-1, 1]) b.beam([s * 0.42, 0.42, 1.3], [0, 0.34, 2.1], 0.05); b.beam([0, 0.34, 2.1], [0, 0.34, 2.45], 0.06);
   if (reach > 0) { b.use(MAT.CONCRETE, 30, seed); let p = [0.3, 0.62, -1.3]; for (let i = 1; i <= 14; i++) { const t = i / 14, q = [0.3 + Math.sin(t * 5.2) * 0.42 * (1 - t) - t * 0.3, t < 0.16 ? 0.62 * (1 - t / 0.16) + 0.05 : t > 0.86 ? 0.05 + ((t - 0.86) / 0.14) * 1.15 : 0.05, -1.3 - reach * t]; b.beam(p, q, 0.055); p = q; } }
 }
-/** Road and ramp vehicles, front towards local -z. `fine` adds rounder wheels with hubs for those one can walk up to. */
 /** Names in the sign atlas (tools/city/signs.py). */
 export const NAME = { SHOPS: 39, MARKET: 39, HOTELS: 40, HOTEL_N: 15, OFFICES: 55, OFFICE_N: 5, ARENA: 60, STADIUM: 61, AIRPORT: 62, PORT: 63 } as const;
 /**
@@ -86,11 +86,12 @@ export function board(b: MeshBuf, x: number, z: number, nx: number, nz: number, 
   const rx = (nz * w) / 2, rz = (-nx * w) / 2; b.use(MAT.SIGN, col, Math.min(255, Math.max(1, Math.round(h * 10))), name + 64 * style); b.quad([x - rx, y, z - rz], [x + rx, y, z + rz], [x + rx, y + h, z + rz], [x - rx, y + h, z - rz], 128 - w / 2, 0);
   if (back) { b.use(MAT.STEEL, 7, 1); const t = 0.35, X = x - nx * t, Z = z - nz * t, P = (s: number, q: number, u: number) => [q ? X + rx * s : x + rx * s, u ? y + h : y, q ? Z + rz * s : z + rz * s]; b.quad(P(1, 0, 0), P(1, 1, 0), P(1, 1, 1), P(1, 0, 1)); b.quad(P(-1, 1, 0), P(-1, 0, 0), P(-1, 0, 1), P(-1, 1, 1)); b.quad(P(-1, 0, 1), P(1, 0, 1), P(1, 1, 1), P(-1, 1, 1)); b.quad(P(1, 1, 0), P(-1, 1, 0), P(-1, 1, 1), P(1, 1, 1)); }
 }
+/** Road and ramp vehicles, front towards local -z: light shapes for the middle distance, or `fine` ones that one can walk up to. */
 export function vehicle(b: MeshBuf, k: Vehicle, x: number, y: number, z: number, hdg: number, col: number, seed = 0, fine = false) {
-  b.frame(x, y, z, hdg); const body = () => b.use(MAT.GLOSS, col, seed), gl = () => b.use(MAT.GLASS, 30, seed), blk = () => b.use(MAT.STEEL, 30, seed), W = (zs: number[], hw: number, r: number, w = 0.24, side = 0) => {
+  b.frame(x, y, z, hdg); if (fine && k !== 'fuel' && k !== 'tug' && k !== 'fire') { roadCar(b, k, col, seed); return; } const body = () => b.use(MAT.GLOSS, col, seed), gl = () => b.use(MAT.GLASS, 30, seed), blk = () => b.use(MAT.STEEL, 30, seed), W = (zs: number[], hw: number, r: number, w = 0.24, side = 0) => {
     if (fine && side) hw = side + 0.05 - w / 2;
     for (const q of zs) for (const s of [-1, 1]) {
-      b.use(MAT.CONCRETE, 30, seed); wheel(b, s * (fine ? hw : hw + 0.03), r, q, r, w, fine ? 16 : 8); if (!fine) { b.use(MAT.STEEL, 31, seed); disc(b, s * (hw + 0.04 + w / 2), r, q, r * 0.6, s, 6); continue; }
+      b.use(MAT.CONCRETE, 30, seed); wheel(b, s * (fine ? hw : hw + 0.03), r, q, r, w, fine ? 16 : 8); if (!fine) { b.use(MAT.STEEL, 31, seed); disc(b, s * (hw + 0.062 + w / 2), r, q, r * 0.6, s, 6); continue; }        // clear of the tyre by more than the 1/64 m positions are rounded to
       b.use(MAT.STEEL, 31, seed); disc(b, s * (hw + w / 2 + 0.018), r, q, r * 0.58, s, 12); b.use(MAT.STEEL, 7, seed); disc(b, s * (hw + w / 2 + 0.036), r, q, r * 0.17, s, 8);
       if (side) { b.use(MAT.CONCRETE, 30, seed); b.ao = 0.3; const x = s * (side + 0.02), R = r * 1.22, y0 = r * 0.98, P = (i: number) => { const a = (i / 12) * Math.PI; return [x, y0 + Math.sin(a) * R, q + Math.cos(a) * R]; }; for (let i = 0; i < 12; i += 2) if (s > 0) b.quad([x, y0, q], P(i + 2), P(i + 1), P(i)); else b.quad([x, y0, q], P(i), P(i + 1), P(i + 2)); b.ao = 1; }        // dark wheel arch
     }

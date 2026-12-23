@@ -326,11 +326,11 @@ def mask_sheet():
     rng = np.random.default_rng(22)
 
     def region(chart, P):
-        im = Image.new('L', (N, N), 0)
+        im = Image.new('L', (N * 4, N * 4), 0)
         P = np.asarray(P, float)
         for q, m in poly_px(chart, P):
-            fill_poly(im, q * k, 255)
-        return np.asarray(im, np.float32) / 255
+            fill_poly(im, q * k, 255, 4)
+        return np.asarray(im.reduce(4), np.float32) / 255
     # --- paint tone: 0 light (FS 36251-like) .. 1 dark (FS 36176-like)
     # camouflage from smooth noise in world space so patches run continuously across charts
     tone = np.zeros((N, N), np.float32)

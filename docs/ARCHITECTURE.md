@@ -54,6 +54,8 @@ The snapshot (`src/sim/snapshot.ts`) is a flat list of numbers. Everything outsi
 - **Heights in meshes.** Vertex positions are 16-bit numbers in steps of 1/64 m, which reach 512 m. Cells on higher ground store heights relative to `MeshBuf.base`; whoever places such a mesh has to add it again.
 - **Signs** take their lettering from one distance-field map with 64 names (`tools/city/signs.py`).
 - **Culling**: view frustum, earth curvature and terrain occlusion. For the last one a worker sweeps 160 sight lines around the camera; what lies behind the skyline is not drawn (`src/world/horizon.ts`).
+- **Rivers and lakes.** `tools/world/rivers.py` traces the rivers through the drainage network of the terrain: every course has a source, joins its main river at that river's level and ends in the sea, in a lake or over the rim of the canyon. A point stores position, width and level; `riverLevel` in `src/world/shape.ts` runs a monotone curve through the levels, so that no surface has a kink, and banks and levees hold the water wherever the terrain would let it out. Inland water is part of the terrain mesh, only the sea has its own patches. Foam on rapids and falls follows the slope of the water surface.
+- **Woods** have three forms: modelled trees up to 135 m, pictures of the same trees up to 2600 m, and beyond that the ground itself, shaded with single crowns, groups and stands. The pattern changes its scale with the ground one pixel covers, so it never shrinks to a visible repeat.
 - **Floating origin**: the scene origin snaps to 1024 m near the camera; shaders get positions modulo 4096 m, so detail stays sharp anywhere on the map.
 - There are no colour textures. Surfaces are computed from small data maps and noise, which is why nothing repeats visibly and why KTX2/Basis has nothing to compress.
 
@@ -64,6 +66,9 @@ Physical units with pre-exposure: sun, sky, moon, lamps and displays share one s
 - **Shadows.** One map for the aircraft and three cascades (55, 330 and 2400 m). A lookup steps off the surface by the size of a shadow pixel and the slant of the light, which avoids both self-shadow stripes and detached shadows. Roads that lie on the ground cast none.
 - **Clouds** are described by the distance to their surface in metres. The same function runs in the shader and on the processor (`cpu` in `src/weather/clouds.ts`), where it drives turbulence, humidity and the light on the aircraft. At the start of a flight the field is shifted so that the view shows as much cloud as the weather promises. Rays cross clear air in strides taken from that distance and walk into cloud with short steps: 1 to 5 % error of the transmittance against a reference with 5 m steps, also from inside the layer. Light that has travelled deep into a cloud fades with one over the depth, as diffusion does, which leaves grey undersides below glowing rims at sunset.
 - **Closed decks.** The cloud shadow map knows the clouds near the camera only. Under an overcast sky a low sun would still shine in from the side, so `under` in `src/render/atmosphere/sky.ts` takes direct light away below the deck, from haze, clouds and ground alike, and the light that filters through replaces it.
+- **Clouds against mountains.** The distance stored for a cloud pixel is weighted by opacity and carries a depth range, so ground sinks into cloud softly instead of being cut off along an edge.
+- **Shade.** Skylight is integrated over the hemisphere and corrected to the colour measured for a clear sky (about 12 000 K; three wavelengths alone come out far too blue). Streets between towers see only part of that sky; the rest is light from the facades (`light.wall`). The share per district is estimated in `src/city/paint.ts` and travels in the ambient channel of the terrain tiles.
+- **Reflections on water** come from a planar mirror at a third of the resolution. Waves smear it: a second small picture holds, for every place, the average over the stretch the waves spread it, so the shader needs few samples.
 
 ## Adaptation
 
@@ -74,6 +79,16 @@ Where the browser shows 30 pictures a second however little there is to do (low-
 ## Life cycle
 
 The simulation pauses and the sound stops when the page is hidden or the phone is turned upright. If the system discards the page or the GPU is lost, the flight is restored from `sessionStorage` where it was left.
+
+## Aircraft model
+
+`tools/aircraft` builds everything from measured outlines: airframe, gear, cockpit, pilot. Surfaces are single-sided, so a face that points the wrong way is a hole. `orient.py` lets every patch vote from many viewpoints which side can be seen and turns it if necessary; `tests/airframe.test.ts` then shoots rays from the pilot's eye and from outside and fails when one of them meets the back of a face or gets out through the skin.
+
+Openings (cockpit, gear bays) are cut out of finished skin. The pieces and the doors take their normals from the skin before the cut, otherwise every cut would show as a step in the reflections. Ambient occlusion leaves out the canopy, which can be open.
+
+Panel lines come from a map of distances to the nearest line. Close up the shader rebuilds the line from the four texels around a pixel (`trace` in `visual.ts`), because filtered unsigned distances turn hairlines into dashes. The exhaust shimmer is a small picture of offsets; the same picture marks where the airframe stands in front of the jet, so its edges stay straight.
+
+Lamps in the cockpit are parts of their own (`ac.setLamp`). The status panel on the right is driven by `src/hud/status.ts` from the same system states that the displays show.
 
 ## Assets
 

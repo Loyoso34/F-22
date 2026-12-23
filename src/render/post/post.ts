@@ -95,7 +95,8 @@ export class Post {
     });
     const bloom = texture(this.ups[0].texture);
     this.composite = new Pass(Fn(() => {
-      const q0 = uv(), ds = this.distort.sample(q0).level(0).rg, q = q0.add(ds).toVar();
+      // hot air bends the picture, but neither the airframe in front of it nor its edges
+      const q0 = uv(), ds = this.distort.sample(q0).level(0).toVar(), q = q0.add(ds.rg.mul(saturate(max(ds.b, this.distort.sample(q0.add(ds.rg)).level(0).b).mul(4)).oneMinus())).toVar();
       // restrained radial and rotational blur, driven by the flight state
       const foe = this.motion.xy, r = q.sub(foe), amt = this.motion.z, asp = this.pan.z, tan = vec2(q.y.sub(0.5).negate().div(asp), q.x.sub(0.5).mul(asp)).mul(this.motion.w);
       const keep = length(q.sub(this.still.xy).mul(vec2(asp, 1))), vel = r.mul(amt).mul(smoothstep(0.12, 0.75, length(r))).add(tan).add(this.pan.xy).mul(smoothstep(this.still.z.mul(0.8), this.still.z.mul(1.5).add(0.02), keep)).toVar();

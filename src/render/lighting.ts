@@ -5,6 +5,7 @@ import { Pass, makeTarget } from './gpu';
 import type { Atmosphere } from './atmosphere/sky';
 import { TOWN_COLOR } from './atmosphere/towns';
 import type { RGB } from './atmosphere/model';
+import { smooth } from '../core/math';
 
 /** Per-frame values shared by every material. Positions are relative to the floating origin, in metres. */
 export class FrameUniforms {
@@ -38,6 +39,7 @@ export class Lighting {
   readonly sea = uniform(new THREE.Color());          // the same light at sea level, for materials short of texture slots
   readonly sh = uniformArray(Array.from({ length: 9 }, () => new THREE.Vector3()), 'vec3');
   readonly ground = uniform(new THREE.Color());       // average radiance of the surface below, for reflections
+  readonly wall = uniform(new THREE.Color());         // and of the buildings around a street
   readonly envRT = makeTarget(ENV_W, ENV_H, { mip: true, wrapS: THREE.RepeatWrapping, name: 'env' });
   private envPass?: Pass;
   /** Aircraft lamps and afterburner glow lighting the world around them; colours are pre-exposed. */
@@ -149,8 +151,8 @@ export class Lighting {
         if (moonE.g > 0) { m.sky(hKm, y, d.dot(moon), moon.y, 8, o); l[0] += o[0] * moonE.r; l[1] += o[1] * moonE.g; l[2] += o[2] * moonE.b; }
         l[0] += floor * 0.35; l[1] += floor * 0.5; l[2] += floor;
         if (overcast > 0) { const g = (l[0] + l[1] + l[2]) / 3 * (1 - 0.25 * overcast); for (let k = 0; k < 3; k++) l[k] += (g * 1.15 - l[k]) * overcast * (0.8 + 0.28 * deck.closed); }
-        // three wavelengths stand in for the spectrum, which makes scattered light too blue by about this much
-        const grey = l[0] * 0.2126 + l[1] * 0.7152 + l[2] * 0.0722; for (let k = 0; k < 3; k++) { l[k] += (grey - l[k]) * 0.2; up[k] += l[k] * Math.max(0, d.y) * w; }
+        // three wavelengths stand in for the spectrum, which makes scattered light too blue: measured light of a whole clear sky lies near 12 000 K
+        const grey = l[0] * 0.2126 + l[1] * 0.7152 + l[2] * 0.0722; for (let k = 0; k < 3; k++) { l[k] += (grey - l[k]) * 0.4; up[k] += l[k] * Math.max(0, d.y) * w; }
       }
       L.push(l);
     }
@@ -163,6 +165,8 @@ export class Lighting {
     const sunK = sy * (1 - 0.85 * overcast) * (1 - 0.6 * cu) * (0.1 + 0.9 * open), below = deck.above * deck.cover * 0.9;
     const gr = [0, 1, 2].map((k) => { const g = (groundAlbedo[k] / Math.PI) * (up[k] + T[k] * S[k] * sunK) + town * TOWN_COLOR[k]; return g + ((0.6 / Math.PI) * (up[k] + Tc[k] * S[k] * sy) - g) * below; });
     this.ground.value.setRGB(gr[0], gr[1], gr[2]);
+    // what the facades around a street send back: part of them stands in the sun, all of them see half the sky and the ground
+    const side = Math.sqrt(1 - sy * sy) * 0.2 * smooth(-0.02, 0.05, sun.y) * (1 - 0.85 * overcast) * (1 - 0.6 * cu) * (0.1 + 0.9 * open), wl = [0, 1, 2].map((k) => (0.42 / Math.PI) * (0.5 * up[k] + T[k] * S[k] * side + 0.5 * Math.PI * gr[k])); this.wall.value.setRGB(wl[0], wl[1], wl[2]);
     this.dirs.forEach((d, i) => {
       const l = d.y > -0.02 ? L[i] : gr;
       const b = [0.282095, 0.488603 * d.y, 0.488603 * d.z, 0.488603 * d.x, 1.092548 * d.x * d.y, 1.092548 * d.y * d.z, 0.315392 * (3 * d.z * d.z - 1), 1.092548 * d.x * d.z, 0.546274 * (d.x * d.x - d.y * d.y)];

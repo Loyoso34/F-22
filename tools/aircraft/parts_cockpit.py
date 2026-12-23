@@ -345,8 +345,23 @@ def aperture(s):
     return w, np.array([float(U_body(q, r)) for q, r in zip(np.atleast_1d(s), np.atleast_1d(w))])
 
 
+def rim(B):
+    """Seal strip on the edge of the cockpit opening, all the way round its pointed ends."""
+    o = A.sill_outline(72)
+    ds, dy = np.gradient(o[:, 0]), np.gradient(o[:, 1])
+    L = np.hypot(ds, dy) + 1e-9
+    rows = []
+    for off, up in ((.043, .004), (.059, .009), (.071, .001), (.075, -.032)):
+        s, y = o[:, 0] + dy / L * off, np.maximum(o[:, 1] - ds / L * off, 0)
+        rows.append(np.c_[s, y, [float(U_body(q, r)) + up for q, r in zip(s, y)]])
+    P = np.stack(rows, 1)
+    for sg in (-1, 1):
+        B.grid(P * [1, sg, 1], K['ck_grey'])
+
+
 def tub():
     B = MeshBuf()
+    rim(B)
     # side walls: from the aperture rim down to the console tops
     S = np.linspace(2.66, 5.50, 46)
     w, z = aperture(S)
@@ -356,8 +371,7 @@ def tub():
             zc = .702
             yc = min(.470, y - .012)
             zr += .003
-            rows.append([(s, sg * (y + .012), zr + .001), (s, sg * (y - .004), zr + .006), (s, sg * (y - .016), zr - .002),
-                         (s, sg * (y - .020), zr - .035), (s, sg * (yc + .004), lerp(zr, zc, .55)), (s, sg * yc, zc), (s, sg * (yc - .004), zc - .20)])
+            rows.append([(s, sg * (y - .016), zr - .002), (s, sg * (y - .020), zr - .035), (s, sg * (yc + .004), lerp(zr, zc, .55)), (s, sg * yc, zc), (s, sg * (yc - .004), zc - .20)])
         B.grid(np.array(rows), K['ck_grey'])
         # structural longeron and stiffeners along the wall
         L = np.array([(s, sg * (min(.470, y - .012) - .002), .745) for s, y in zip(S[8:-10], w[8:-10])])
@@ -397,9 +411,11 @@ def tub():
     B.grid(np.array([[(s, y, fl(s)) for y in (-.300, 0, .300)] for s in np.linspace(2.95, 5.0, 8)]), K['ck_black'])
     for sg in (-1, 1):
         B.grid(np.array([[(s, y, fl(s)) for y in (sg * .300, sg * .458)] for s in np.r_[np.linspace(2.95, 5.0, 8)[:3], 3.737]]), K['ck_black'])
-    B.grid(np.array([[(2.95, y, z_) for y in (-.48, .48)] for z_ in (.10, .80)]), K['ck_black'])
+    # their upper edges stay inside the opening, which is narrow this far forward
+    inside = lambda s, y: min(y, float(aperture(np.array([s]))[0][0]) - .03)
+    B.grid(np.array([[(2.95, sg * (.48 if z_ < .5 else inside(2.95, .48)), z_) for sg in (-1, 1)] for z_ in (.10, .45, .785)]), K['ck_black'])
     for sg in (-1, 1):
-        B.grid(np.array([[(s, sg * .455, z_) for z_ in (.10, .80)] for s in (2.95, 3.74)]), K['ck_black'])
+        B.grid(np.array([[(s, sg * (.455 if z_ < .5 else inside(s, .455)), z_) for z_ in (.10, .45, .785)] for s in (2.95, 3.10, 3.30, 3.74)]), K['ck_black'])
         B.grid(np.array([[(3.735, y, z_) for y in (sg * .295, sg * .47)] for z_ in (.10, .704)]), K['ck_black'])
     # centre pedestal below the panel
     ped = [(3.50, .60), (3.665, .505), (3.62, .30), (3.42, .20)]
@@ -416,11 +432,12 @@ def tub():
                 box(B, c + R @ np.array([0, -.052 + k * .034, .011]), [.046, .004, .004], K['ck_rubber'], R, .001)
             beam_seg(B, c + [-.01, 0, .06], [3.06, sg * .175, .56], .012, .016, K['ck_metal'])
     # rear bulkhead + deck behind the seat
-    w2, z2 = aperture(np.linspace(4.93, 5.52, 10))
+    s2 = np.r_[np.linspace(4.93, 5.52, 10), 5.57, 5.62, 5.66, 5.69, 5.704]
+    w2, z2 = aperture(s2)
     rows = []
-    for s, y, zr in zip(np.linspace(4.93, 5.52, 10), w2, z2):
+    for s, y, zr in zip(s2, w2, z2):
         t = np.linspace(-1, 1, 9)
-        rows.append([(s, q * (y - .014), zr - .015 + .02 * (1 - q * q)) for q in t])
+        rows.append([(s, q * max(y - .014, .001), zr - .015 + .02 * (1 - q * q) * min(1, y / .15)) for q in t])
     B.grid(np.array(rows), K['ck_black'])
     r0 = np.array(rows[0])
     dn = r0.copy(); dn[:, 2] = .10; dn[:, 1] = np.clip(dn[:, 1], -.47, .47)
@@ -445,9 +462,9 @@ def tub():
 
 def glareshield():
     B = MeshBuf()
-    S = np.r_[np.linspace(2.60, 3.44, 18), 3.50, 3.545, 3.565]
+    S = np.r_[2.518, 2.534, 2.555, 2.576, np.linspace(2.60, 3.44, 18), 3.50, 3.545, 3.565]
     w, z = aperture(S)
-    zc = pch([2.60, 2.85, 3.15, 3.40, 3.565], [.800, .890, .995, 1.078, 1.108])
+    zc = pch([2.518, 2.60, 2.85, 3.15, 3.40, 3.565], [.779, .800, .890, .995, 1.078, 1.108])
     rows = []
     n = 21
     for s, y, zr in zip(S, w, z):
@@ -455,7 +472,7 @@ def glareshield():
         hump = (1 - np.abs(t) ** 2.6)
         # toward the panel the shield becomes a narrower brow over the displays
         k = float(smoothstep(3.30, 3.56, s))
-        yw = lerp(y - .008, .372, k)
+        yw = lerp(max(y - .008, .001), .372, k)
         ze = lerp(zr + .002, .985, k)
         zz = ze + (float(zc(s)) - ze) * hump
         rows.append(np.c_[np.full(n, s), t * yw, zz])
@@ -480,7 +497,7 @@ def glareshield():
         B.grid(np.stack([side + d, low + d]), K['ck_black'], flip=sg > 0)
         B.grid(np.array([[side[-1], side[-1] + d], [low[-1], low[-1] + d]]), K['ck_black'], flip=sg < 0)
         # the underside shows through the gap beside the quarter panels
-        e = P[8:, :5] if sg < 0 else P[8:, -5:]
+        e = P[12:, :5] if sg < 0 else P[12:, -5:]
         B.grid(e - [0, 0, .004], K['ck_glare'], flip=True)
     return B
 

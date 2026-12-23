@@ -46,8 +46,33 @@ def part_id(name, p0=None, axis=None, parent=None):
     return parts[name]['id']
 
 
-def add(group, name, buf, moff, pid, mirror=False, angle=32.0, weld=2e-4, uvw=None, decimate=None):
-    """Weld, compute split normals, triangulate, and append corner arrays."""
+def from_whole(P, nr, whole):
+    """Corner normals of cut skin panels, read from the skin before it was cut: the cuts leave vertices on the edges of their
+    neighbours, where normals averaged over the pieces would show as steps in the reflections."""
+    from mathutils import Vector
+    tree, WP, WN, WF = whole
+    T = P.reshape(-1, 3, 3); C = T.mean(1); fn = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); fn /= np.linalg.norm(fn, axis=1)[:, None] + 1e-20
+    out = nr.copy()
+    for t in range(len(T)):
+        if tree.find_nearest(Vector(C[t]), .004)[2] is None:
+            continue
+        for k in range(3):
+            j = tree.find_nearest(Vector(T[t, k] * .97 + C[t] * .03), .004)[2]
+            if j is None or WF[j] @ fn[t] < .9:
+                continue
+            a, b, c = WP[j]; e0, e1, r = b - a, c - a, T[t, k] - a
+            d00, d01, d11, d20, d21 = e0 @ e0, e0 @ e1, e1 @ e1, r @ e0, r @ e1; q = d00 * d11 - d01 * d01
+            if q < 1e-16:
+                continue
+            v = np.clip((d11 * d20 - d01 * d21) / q, 0, 1); w = np.clip((d00 * d21 - d01 * d20) / q, 0, 1 - v)
+            n = WN[j, 0] * (1 - v - w) + WN[j, 1] * v + WN[j, 2] * w; n /= np.linalg.norm(n)
+            if n @ fn[t] > .8:
+                out[t * 3 + k] = n
+    return out
+
+
+def add(group, name, buf, moff, pid, mirror=False, angle=32.0, weld=2e-4, uvw=None, decimate=None, whole=None):
+    """Weld, compute split normals, triangulate, and append corner arrays. Without a group only the triangles are returned."""
     v, f, mi = buf.arrays()
     mi = np.asarray(mi, np.int64)
     v = v.copy()
@@ -94,6 +119,11 @@ def add(group, name, buf, moff, pid, mirror=False, angle=32.0, weld=2e-4, uvw=No
     u2 = np.zeros(nt * 6, np.float32); me.uv_layers['W'].data.foreach_get('uv', u2)
     mt = np.zeros(nt, np.int32); me.attributes['mat'].data.foreach_get('value', mt)
     P = co[vi]
+    if group is None:
+        bpy.data.meshes.remove(me)
+        return P.astype(float), nr.astype(float)
+    if whole:
+        nr = from_whole(P.astype(float), nr.astype(float), whole).astype(np.float32)
     # blender (x, y, z) -> three (x, z, -y)
     P3 = np.stack([P[:, 0], P[:, 2], -P[:, 1]], 1); N3 = np.stack([nr[:, 0], nr[:, 2], -nr[:, 1]], 1)
     chunks.setdefault(group, []).append(dict(p=P3, n=N3, u=uv.reshape(-1, 2), w=u2.reshape(-1, 2), m=np.repeat(mt, 3), i=np.full(nt * 3, pid, np.int32)))
@@ -109,6 +139,19 @@ PARENT = {'ng_oleo': 'ng_leg', 'ng_wheel': 'ng_oleo', 'mg_oleo': 'mg_leg', 'mg_w
 GROUP = {'gear': 'gear', 'bay_nose': 'gear', 'bay_main': 'gear'}
 STATIC = {'body', 'intake', 'nozzle_fixed', 'bay_nose', 'bay_main'}
 
+def whole_skin():
+    from mathutils.bvhtree import BVHTree
+    from mathutils import Vector
+    B = AS.merge(AS.PB.body_upper(), AS.PB.body_lower_fore(), AS.PB.body_lower_main())
+    v, f, m = B.arrays()
+    b = B.add_verts(v * [1, -1, 1]); B.f += [tuple(b + i for i in reversed(q)) for q in f]; B.m = list(m) + list(m)
+    wp, wn = add(None, 'whole', B, 0, 0)
+    T = wp.reshape(-1, 3, 3); fn = np.cross(T[:, 1] - T[:, 0], T[:, 2] - T[:, 0]); fn /= np.linalg.norm(fn, axis=1)[:, None] + 1e-20
+    return BVHTree.FromPolygons([Vector(q) for q in wp], [(3 * i, 3 * i + 1, 3 * i + 2) for i in range(len(T))]), T, wn.reshape(-1, 3, 3), fn
+
+
+WHOLE = whole_skin()
+CUT = {'body', 'ng_door', 'mg_door_u', 'mg_door_l'}
 for p in P:
     skinny = p.pal is PB.MAT_NAMES and any(m >= 100 for m in p.buf.m)
     buf, tag = (skin.cut_decals(p.buf) if skinny else (p.buf, None))
@@ -133,7 +176,7 @@ for p in P:
         uvw = None
         if skinny:
             uvw = skin.face_uvs(buf, tag, left)
-        add(group, p.name + sd, buf, moff, pid, mirror=left, angle=32 if moff == 0 else 38, uvw=uvw)
+        add(group, p.name + sd, buf, moff, pid, mirror=left, angle=32 if moff == 0 else 38, uvw=uvw, whole=WHOLE if p.name in CUT else None)
 
 print('exterior %.1fs' % (time.time() - T0))
 # ---------------------------------------------------------------- cockpit
@@ -273,7 +316,9 @@ def ao_all(nray=28, dist=2.2, up=False):
                     arr[s] = q * math.cos(an) + np.cross(k, q) * math.sin(an) + k * (q @ k)[:, None] * (1 - math.cos(an)) + o_
         pose[g] = (pp, nn)
         V.append(pp); F.append(t + off); off += len(pp)
-    tree = BVHTree.FromPolygons([Vector(p) for p in np.concatenate(V)], np.concatenate(F).tolist(), epsilon=0.0)
+    # the canopy opens, so it darkens neither the sill it closes on nor the cockpit, and gets no shade from them
+    lid = parts['canopy']['id']; pts = [Vector(p) for p in np.concatenate(V)]; tri = np.concatenate(F); of = np.concatenate([M[g][0]['i'] for g in occ])[tri[:, 0]] == lid
+    tree = BVHTree.FromPolygons(pts, tri[~of].tolist(), epsilon=0.0); tree_lid = BVHTree.FromPolygons(pts, tri[of].tolist(), epsilon=0.0); is_lid = {g: M[g][0]['i'] == lid for g in occ}
     rng = np.random.default_rng(1)
     # cosine-weighted directions, fixed set per vertex via random rotation about the normal
     u1 = (np.arange(nray) + .5) / nray; ph = np.arange(nray) * 2.399963
@@ -282,6 +327,8 @@ def ao_all(nray=28, dist=2.2, up=False):
     deep = {g: np.isin(M[g][0]['m'], [k for k, m in enumerate(MATS) if (m if isinstance(m, str) else m.get('name', '')).split('/')[-1] in ('duct', 'fan')]) for g in occ}
     # beside the intake the shadow edge is sharper than the mesh: average over the neighbourhood of a vertex
     soft = {g: (pose[g][0][:, 2] > 3.6 - S_REF) & (pose[g][0][:, 2] < 6.4 - S_REF) & (np.abs(pose[g][0][:, 0]) < 1.0) & (pose[g][0][:, 1] < 0.36 - Z_REF) & ~deep[g] & (g == 'air') for g in occ}
+    # the seal strip lies a few millimetres above the skin along the cockpit opening: look over it
+    lift = {g: np.where((pose[g][0][:, 2] > 2.4 - S_REF) & (pose[g][0][:, 2] < 5.8 - S_REF) & (np.abs(pose[g][0][:, 0]) < .62) & (pose[g][0][:, 1] > .74 - Z_REF) & (g == 'air'), .014, .003) for g in occ}
     m = np.arange(224) + .5; fine = np.stack([np.sqrt(m / 224) * np.cos(m * 2.399963), np.sqrt(m / 224) * np.sin(m * 2.399963), np.sqrt(1 - m / 224)], 1)
     global _work
 
@@ -296,7 +343,7 @@ def ao_all(nray=28, dist=2.2, up=False):
             r = (i * 0.754877) % 1 * 6.283
             c, s = math.cos(r), math.sin(r)
             D = (loc[:, :1] * c - loc[:, 1:2] * s) * t + (loc[:, :1] * s + loc[:, 1:2] * c) * b + loc[:, 2:] * n
-            o = Vector(pp[i] + n * .003)
+            o = Vector(pp[i] + n * lift[g][i])
             acc = 0.0
             if deep[g][i]:
                 seen = sum(tree.ray_cast(o, Vector(q[0] * t + q[1] * b + q[2] * n), 12.0)[3] is None for q in fine) / len(fine)
@@ -307,8 +354,9 @@ def ao_all(nray=28, dist=2.2, up=False):
                     h = tree.ray_cast(Vector(pp[i] + n * .015 + (t * math.cos(k * 1.7) + b * math.sin(k * 1.7)) * q), Vector(d), dist)
                     acc += 1.0 if h[3] is None else min(1.0, h[3] / dist) ** .8
             else:
+                near = tree_lid if is_lid[g][i] else tree
                 for d in D:
-                    h = tree.ray_cast(o, Vector(d), dist)
+                    h = near.ray_cast(o, Vector(d), dist)
                     acc += 1.0 if h[3] is None else min(1.0, h[3] / dist) ** .8
             out[i - lo] = acc / nray
         return g, lo, out

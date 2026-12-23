@@ -6,7 +6,8 @@ import type { WorldShape } from './shape';
 export const HN = 65, TN = 132, QUADS = 128, BORDER = 2, MIPS = 5;
 export interface Tile { heights: Float32Array; maps: Uint8Array; lo: number; hi: number; sea: boolean; land: boolean; }
 /** Paints streets, lots, pavement and roofs into a tile. Supplied by the city layout. */
-export interface Painter { paint(x0: number, z0: number, cell: number, n: number, rgb: Float32Array, mat: Float32Array, h: Float32Array): void; }
+/** Adds what people built to a tile: colours, material and how much of the sky the buildings leave open. */
+export interface Painter { paint(x0: number, z0: number, cell: number, n: number, rgb: Float32Array, mat: Float32Array, h: Float32Array, open: Float32Array): void; }
 
 const C = (r: number, g: number, b: number) => [r, g, b] as const;
 /** Linear albedos. */
@@ -25,7 +26,7 @@ const base = new Float32Array(B * B), alt = new Float32Array(B * B), H = new Flo
 const RB = new Float32Array(CN * CN), RH = new Float32Array(CN * CN), RL = new Float32Array(CN * CN);
 /** How far the terrain lies below airfield pavement, in metres. */
 export const SUNK = 0.25; const PV = new Uint8Array((HN + 4) ** 2);
-const rgb = new Float32Array(TN * TN * 3), mat = new Float32Array(TN * TN), hc = new Float32Array(TN * TN);
+const rgb = new Float32Array(TN * TN * 3), mat = new Float32Array(TN * TN), hc = new Float32Array(TN * TN), sky = new Float32Array(TN * TN);
 
 /** Exposure of the sea to ocean swell, from the smooth regional bathymetry. */
 class Exposure {
@@ -128,7 +129,7 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
       if (inl) fresh(x, z, -dep, smooth(30, -10, BK[k]), moist, cell, t); else seabed(x, z, -dep, murk * smooth(70, 18, -dep), e, wet, cell, t); mat[t] = inl ? 0 : shore.on ? Math.sqrt(clamp(shore.at(x, z) / SURF, 0, 1)) : 1;
     } else { maps[t * 4 + 3] = ao * 255 + 0.5; ground(x, z, h, dep, slope, moist, tree, red, wet, BK[k], cell, S.metro.inside(x, z), inl ? 0 : ex.at(x, z), t, far, sh.a.reduce((q, f) => Math.max(q, smooth(-60, -25, f.ground.sd(x, z))), 0)); }
   }
-  painter?.paint(x0 - BORDER * cell, z0 - BORDER * cell, cell, n, rgb, mat, hc);
+  if (painter) { sky.fill(1); painter.paint(x0 - BORDER * cell, z0 - BORDER * cell, cell, n, rgb, mat, hc, sky); for (let t = 0; t < n * n; t++) if (hc[t] >= 0) maps[t * 4 + 3] = maps[t * 4 + 3] * sky[t] + 0.5; }
   for (let t = 0, o = TN * TN * 4; t < TN * TN; t++, o += 4) { for (let c = 0; c < 3; c++) maps[o + c] = Math.sqrt(sat(rgb[t * 3 + c])) * 255 + 0.5; maps[o + 3] = sat(mat[t]) * 255 + 0.5; }
   return { heights, maps, lo, hi, sea, land };
 }

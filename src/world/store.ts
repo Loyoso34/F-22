@@ -32,7 +32,8 @@ function write(r: THREE.WebGPURenderer, t: THREE.Texture, layer: number, level: 
   const b = (r as N).backend, d = b.get(t);
   if (b.isWebGPUBackend) { b.device.queue.writeTexture({ texture: d.texture, mipLevel: level, origin: [0, 0, layer] }, data, { bytesPerRow: n * bpp, rowsPerImage: n }, [n, n, 1]); return; }
   const gl = b.gl as WebGL2RenderingContext; b.state.bindTexture(gl.TEXTURE_2D_ARRAY, d.textureGPU);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4); gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, false); gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false); gl.pixelStorei(gl.UNPACK_ROW_LENGTH, 0);
+  // through three's record of these settings: changed behind its back, its own next upload would use the wrong ones
+  for (const [k, v] of [[gl.UNPACK_ALIGNMENT, 4], [gl.UNPACK_FLIP_Y_WEBGL, false], [gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, false], [gl.UNPACK_ROW_LENGTH, 0]]) b.state.pixelStorei(k, v);
   if (bpp === 8) gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, layer, n, n, 1, gl.RG, gl.FLOAT, data); else gl.texSubImage3D(gl.TEXTURE_2D_ARRAY, level, 0, 0, layer, n, n, 1, gl.RGBA, gl.UNSIGNED_BYTE, data);
   b.state.unbindTexture();
 }

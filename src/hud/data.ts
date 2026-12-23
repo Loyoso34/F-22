@@ -45,7 +45,8 @@ export class FlightData {
     if (g('wow') === 0) { this.gMax = Math.max(this.gMax, this.g); this.gMin = Math.min(this.gMin, this.g); }
     this.navigate(dt); this.slow -= dt; if (this.slow <= 0) { this.slow = 0.12; this.warn(v, live); this.approach(v); }
   }
-  resetPeaks() { this.gMax = this.gMin = 1; }
+  /** A new flight starts without the peaks and warnings of the last one. */
+  reset() { this.gMax = this.gMin = 1; this.slow = 0; this.alerts.length = 0; this.master = ''; this.quiet.clear(); this.impact = 99; this.stall = false; this.app = null; }
   private navigate(_dt: number) {
     const w = this.route[this.leg]; if (!w) { this.wpDist = 0; return; }
     const dx = w.x - this.pos[0], dz = w.z - this.pos[2], d = hyp(dx, dz); this.wpDist = d / 1852; this.wpBrg = wrap360(Math.atan2(dx, -dz) * RAD); this.wpTtg = this.gs > 40 ? (this.wpDist / this.gs) * 3600 : 0;

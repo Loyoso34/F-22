@@ -197,7 +197,9 @@ export class StructureKit {
       const wall = up.oneMinus().mul(step(n.y.abs(), 0.6)); alb.mulAssign(mix(float(1), grime.mul(0.35).add(0.80), wall.mul(glass.oneMinus()))); ao.mulAssign(mix(float(1), smoothstep(-1.5, 5, v).mul(0.45).add(0.55), wall.mul(step(M, 9.5))));
       const wet = F.wet.mul(up).mul(glass.oneMinus()).toVar(); alb.mulAssign(wet.mul(-0.45).add(1)); rough.assign(mix(rough, float(0.18), wet.mul(0.8)));
       const sh = groundLight(this.d, P, normalize(vN.xyz)).toVar(), Lc = light.lightAt(P.y).toVar(), upness = n.y.mul(0.5).add(0.5), bounce = light.ground.mul(upness.oneMinus()).mul(0.55);
-      const base = light.shade({ albedo: alb, N: n, V, rough: light.filterRough(rough, n), metal, ao, shadow: sh, light: Lc, f0, bounce }).toVar();
+      // the lower floors look at the houses across the street instead of the sky
+      const across = wall.mul(step(M, 9.5)).mul(exp(v.max(0).mul(-1 / 38))).mul(0.36).toVar();
+      const base = light.shade({ albedo: alb, N: n, V, rough: light.filterRough(rough, n), metal, ao: ao.mul(across.oneMinus()), shadow: sh, light: Lc, f0, bounce: bounce.add(light.wall.mul(across.div(across.oneMinus()))) }).toVar();
       If(glass.greaterThan(0.01), () => {
         // coated glass: mirror of sky and surroundings over a dark interior
         const nv = saturate(dot(n, V)), R = reflect(V.negate(), n).toVar(), f1 = select(M.equal(MAT.CURTAIN), float(0.27), float(0.11)), fr = pow(nv.oneMinus(), 5).mul(f1.oneMinus()).add(f1).toVar(), env = light.env(normalize(vec3(R.x, max(R.y, -0.25), R.z)), float(0.10)).mul(mix(float(0.5), float(1), smoothstep(-0.30, 0.10, R.y))).toVar();

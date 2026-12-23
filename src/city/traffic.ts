@@ -21,7 +21,7 @@ import { hyp, hyp3 } from '../core/math';
 export interface SlotPart { x: number; z: number; cars: Float32Array | null; /** see parking.ts */ parked?: Float32Array | null; }
 /** Length, width, height of the simple shape used far away. */
 const SIZE = [[4.5, 1.84, 0.92, 1.42], [4.5, 1.84, 1.12, 1.78], [4.5, 1.84, 1.12, 1.76], [5.6, 2.1, 1.3, 2.3], [9.2, 2.4, 2.9, 3.6], [11.8, 2.2, 1.7, 3.1]];
-const MAX = 9000, NEAR = 260, FAR = 2300, PARKED_MAX = 6000, PARKED_NEAR = 130, MODELS = 420;
+const MAX = 9000, NEAR = 260, FAR = 2300, PARKED_MAX = 6000, PARKED_NEAR = 130, MODELS = 420, FINE_NEAR = 75, FINE = 90;
 
 export class Traffic {
   /** fraction and whole part of the slots passed, per class */
@@ -33,13 +33,14 @@ export class Traffic {
   private now: SlotPart[] = []; private prev: SlotPart[] = []; private dirty = true; private wait = 0;
   private readonly colours = uniformArray(COLOURS.map((c) => new THREE.Vector3(...c)), 'vec3'); private readonly sizes = uniformArray(SIZE.map((s) => new THREE.Vector4(...s)), 'vec4');
   private readonly buf = new THREE.InstancedInterleavedBuffer(new Float32Array(MAX * SLOT), SLOT, 1); private readonly far: THREE.Mesh; private readonly lamps: THREE.Mesh; private readonly distant: THREE.Mesh | null = null;
+  /** models of each type for the middle distance, then the detailed ones for the closest vehicles */
   private readonly types: { buf: THREE.InstancedInterleavedBuffer; geo: THREE.InstancedBufferGeometry; mesh: THREE.Mesh; cast: THREE.Mesh; n: number }[] = [];
   constructor(private readonly w: World, kit: StructureKit, private readonly sprites: LightSprites) {
     const root = new THREE.Group(); root.name = 'traffic'; w.e.scene.add(root);
     const box = this.boxes(), fg = Traffic.instanced(box, this.buf); const fm = this.farMaterial(); this.far = this.add(root, fg, fm, 'cars'); this.parked = this.add(root, Traffic.instanced(box, this.pbuf), fm, 'parked'); const q = new THREE.BufferGeometry(); q.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3)); q.setIndex([0, 1, 2, 0, 2, 3]);
     const lm = this.lampMaterial(); this.lamps = this.add(root, Traffic.instanced(q, this.buf), lm, 'carLights'); this.lamps.renderOrder = 54;
     const mat = kit.mover('car', (p, n) => { const s = this.pose(); return { p: s.place(p), n: s.turn(n), keep: s.keep.mul(step(s.dist, s.near)), pull: s.pull, lit: s.lit }; }, () => this.pose().colour), cast = kit.moverShadow('carShadow', (p) => { const s = this.pose(); return { p: s.place(p), keep: s.keep.mul(step(s.dist, s.near)) }; });
-    TYPES.forEach((k) => { const g = Traffic.model(k), buf = new THREE.InstancedInterleavedBuffer(new Float32Array(MODELS * SLOT), SLOT, 1); const geo = Traffic.instanced(g, buf), mesh = this.add(root, geo, mat, 'car-' + k), s = new THREE.Mesh(geo, cast); s.layers.set(LAYER.SHADOW_NEAR); s.frustumCulled = false; root.add(s); this.types.push({ buf, geo, mesh, cast: s, n: 0 }); });
+    for (const fine of [false, true]) TYPES.forEach((k) => { const g = Traffic.model(k, fine), buf = new THREE.InstancedInterleavedBuffer(new Float32Array((fine ? FINE : MODELS) * SLOT), SLOT, 1); const geo = Traffic.instanced(g, buf), mesh = this.add(root, geo, mat, (fine ? 'fine-' : 'car-') + k), s = new THREE.Mesh(geo, cast); s.layers.set(LAYER.SHADOW_NEAR); s.frustumCulled = false; root.add(s); this.types.push({ buf, geo, mesh, cast: s, n: 0 }); });
     // sparse lights of all freeways, for the view from altitude
     const all = new Slots(); for (const p of w.shape.roads.paths) if (p.kind === 'freeway' || p.kind === 'causeway') laneSlots(all, p, 0, p.len, 0, 0, true); if (all.d.length) { const b = new THREE.InstancedInterleavedBuffer(all.done(), SLOT, 1); this.distant = this.add(root, Traffic.instanced(q, b), lm, 'farLights'); this.distant.renderOrder = 54; this.distant.visible = false; }
     w.e.onOrigin.push((o) => { this.dirty = true; this.wait = 0; this.pc[0] = 1e9; this.distant?.position.set(-o[0], 0, -o[2]); }); }
@@ -48,8 +49,9 @@ export class Traffic {
   private add(root: THREE.Group, g: THREE.BufferGeometry, m: THREE.NodeMaterial, name: string) { const o = new THREE.Mesh(g, m); o.layers.set(LAYER.MAIN); o.frustumCulled = false; o.name = name; root.add(o); return o; }
   private static instanced(g: THREE.BufferGeometry, b: THREE.InstancedInterleavedBuffer): THREE.InstancedBufferGeometry { const o = new THREE.InstancedBufferGeometry(); for (const k of Object.keys(g.attributes)) o.setAttribute(k, g.getAttribute(k)); o.setIndex(g.getIndex()); for (let i = 0; i < 4; i++) o.setAttribute('s' + i, new THREE.InterleavedBufferAttribute(b, 4, i * 4)); o.instanceCount = b.count; return o; }
   /** Detailed vehicle with lamps. Palette index 63 stands for the vehicle's own colour. */
-  private static model(k: (typeof TYPES)[number]) {
-    const b = new MeshBuf(1), z0 = { car: -2.27, suv: -2.27, pickup: -3.01, van: -2.82, truck: -4.62, bus: -5.92 }[k], z1 = { car: 2.22, suv: 2.22, pickup: 3.02, van: 2.82, truck: 4.62, bus: 5.92 }[k], w = k === 'truck' ? 1.0 : k === 'bus' || k === 'van' ? 0.82 : 0.66, y = k === 'truck' ? 0.9 : k === 'bus' ? 0.75 : 0.62; vehicle(b, k, 0, 0, 0, 0, 63, 5); b.frame(0, 0, 0);
+  private static model(k: (typeof TYPES)[number], fine: boolean) {
+    const b = new MeshBuf(1); if (fine) { vehicle(b, k, 0, 0, 0, 0, 63, 5, true); return StructureKit.geometry(b.done()); }
+    const z0 = { car: -2.27, suv: -2.27, pickup: -3.01, van: -2.82, truck: -4.62, bus: -5.92 }[k], z1 = { car: 2.22, suv: 2.22, pickup: 3.02, van: 2.82, truck: 4.62, bus: 5.92 }[k], w = k === 'truck' ? 1.0 : k === 'bus' || k === 'van' ? 0.82 : 0.66, y = k === 'truck' ? 0.9 : k === 'bus' ? 0.75 : 0.62; vehicle(b, k, 0, 0, 0, 0, 63, 5); b.frame(0, 0, 0);
     for (const s of [-1, 1]) { const a = s * w - 0.17, c = s * w + 0.17; b.use(MAT.LAMP, 0, 1, 200); b.quad([c, y, z0], [a, y, z0], [a, y + 0.14, z0 + 0.02], [c, y + 0.14, z0 + 0.02]); b.use(MAT.LAMP, 24, 1, 60); b.quad([a, y + 0.06, z1], [c, y + 0.06, z1], [c, y + 0.2, z1], [a, y + 0.2, z1]); }
     const m = b.done(), g = StructureKit.geometry(m); return g;
   }
@@ -123,13 +125,15 @@ export class Traffic {
     }
     this.standing = n; this.pbuf.clearUpdateRanges(); if (n) { this.pbuf.addUpdateRange(0, n * SLOT); this.pbuf.needsUpdate = true; } (this.parked.geometry as THREE.InstancedBufferGeometry).instanceCount = n; this.parked.visible = n > 0;
   }
+  /** The list a vehicle of a type belongs to, by the square of its distance. */
+  private pick(type: number, d2: number) { const f = this.types[type + TYPES.length]; return d2 < FINE_NEAR * FINE_NEAR && this.w.high < 120 && f.n < FINE ? f : this.types[type]; }
   /** Nearby vehicles are sorted by type for the detailed models. */
   private sort(c: V3) {
     const a = this.buf.array as Float32Array, x = c[0] - this.o[0], z = c[2] - this.o[1], R = this.near.value + 110, fl = this.flow.value; for (const t of this.types) t.n = 0; if (this.w.high < 700) for (let i = 0, e = this.count * SLOT; i < e; i += SLOT) {
       const dx = a[i] - x, dz = a[i + 2] - z; if (dx * dx + dz * dz > R * R) continue; const cls = Math.floor(a[i + 3]), id = (((a[i + 7] - this.n[cls]) % 8192) + 8192) % 8192, h = carHash(id, a[i + 12]); if ((h & 1023) / 1024 > (a[i + 3] - cls) * fl || (a[i + 13] >= 0 && (id + a[i + 13]) % CYCLE > 2.5)) continue;
-      const t = this.types[typeOf(h, cls === CLS.STREET)]; if (t.n * SLOT >= t.buf.array.length) continue; (t.buf.array as Float32Array).set(a.subarray(i, i + SLOT), t.n * SLOT); t.n++;
+      const t = this.pick(typeOf(h, cls === CLS.STREET), dx * dx + dz * dz); if (t.n * SLOT >= t.buf.array.length) continue; (t.buf.array as Float32Array).set(a.subarray(i, i + SLOT), t.n * SLOT); t.n++;
     }
-    const p = this.pbuf.array as Float32Array, S = PARKED_NEAR + 50; if (this.w.high < 700) for (let i = 0, e = this.standing * SLOT; i < e; i += SLOT) { const dx = p[i] - x, dz = p[i + 2] - z; if (dx * dx + dz * dz > S * S) continue; const t = this.types[parkedType(carHash(p[i + 7], p[i + 12]))]; if (t.n >= MODELS) continue; (t.buf.array as Float32Array).set(p.subarray(i, i + SLOT), t.n * SLOT); t.n++; }
+    const p = this.pbuf.array as Float32Array, S = PARKED_NEAR + 50; if (this.w.high < 700) for (let i = 0, e = this.standing * SLOT; i < e; i += SLOT) { const dx = p[i] - x, dz = p[i + 2] - z; if (dx * dx + dz * dz > S * S) continue; const t = this.pick(parkedType(carHash(p[i + 7], p[i + 12])), dx * dx + dz * dz); if (t.n >= MODELS) continue; (t.buf.array as Float32Array).set(p.subarray(i, i + SLOT), t.n * SLOT); t.n++; }
     this.close = 0; for (const t of this.types) { this.close += t.n; t.geo.instanceCount = t.n; t.mesh.visible = t.cast.visible = t.n > 0; if (t.n) { t.buf.clearUpdateRanges(); t.buf.addUpdateRange(0, t.n * SLOT); t.buf.needsUpdate = true; } }
   }
 }

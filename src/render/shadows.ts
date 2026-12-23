@@ -71,9 +71,9 @@ export class Shadows {
   }
   /** Aircraft shadow on itself. `n` is the geometric normal in world orientation. */
   readonly onAircraft = fn(([p, n]) => {
-    // the offset along the normal must cover the filter radius (about 2.7 cm) at grazing light
+    // the offset along the normal must cover the filter radius of 2.5 texels at grazing light
     const nl = dot(n, this.air.to), sinT = sqrt(saturate(nl.mul(nl).oneMinus()));
-    const c = this.air.coords(p.add(n.mul(sinT.mul(0.032).add(0.004))), float(0.003)).toVar();
+    const c = this.air.coords(p.add(n.mul(sinT.mul(this.air.radius.mul(6 / this.air.size)).add(0.004))), float(0.003)).toVar();
     return mix(float(1), this.pcf(this.air, c, true), this.strength);
   });
   /** Aircraft shadow on the world below: a prefiltered silhouette whose blur follows the sun's angular size. */

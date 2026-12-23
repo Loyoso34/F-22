@@ -30,6 +30,10 @@ Living document: what works, what is left, decisions, measurements, known issues
 - Whatever exists both as painted ground and as an object (streets, lots, car parks, parked cars, vacant plots) follows one rule set that the ground shader and the TypeScript generators share, so that both always agree.
 - Buildings, trees and villas are placed after the main roads and give way to them; building meshes in the mountains store heights relative to a base height.
 - The planar mirror follows the nearest water level (sea, river, lake, wet airfield).
+- Rivers are part of the terrain mesh; the ocean has its own patches at sea level. The river network is traced from the terrain, so its levels fit together at every junction, lake and mouth.
+- Rain leaves a wet film with shallow puddles in hollows of the paving instead of a uniformly glossy ground.
+- Skylight is corrected to measured colour temperatures, and streets between towers receive part of their light from the facades.
+- Fabric, metal and paint in the cockpit are single-sided surfaces; their orientation is decided by a visibility vote in the generator and checked by ray tests.
 - Three.js refreshes every object with a custom material on every draw. Own culling, shared parameter buffers and a "still object" mode avoid that; see "Keeping the CPU side cheap" in docs/ARCHITECTURE.md.
 - The title picture is path traced from the simulator's own aircraft, hangar and sky, so that it can dissolve into the live menu at the same viewpoint.
 
@@ -43,8 +47,9 @@ Flight
 - One physics step: 0.05 ms in Node on the build machine.
 
 World
-- 128 tests in 18 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
+- 129 tests in 18 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
 - A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
+- River network: 122 courses with 9,947 points. No course ends in nothing, no level rises downstream, no kink between segments (9,825 checked), no open edge around the three lakes (about 50,000 points each).
 
 Application
 - Production bundle served below `/F-22/` and driven with real touch events: loads, starts, flies, pauses, no errors.

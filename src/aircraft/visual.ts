@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, If, abs, atan, attribute, cameraProjectionMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, length, max, min, mix, modelViewMatrix, modelWorldMatrix, normalize, objectUniform, normalGeometry, positionGeometry, pow, reflect, saturate, screenUV, select, sin, smoothstep, step, texture, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, If, abs, atan, attribute, cameraProjectionMatrix, clamp, cross, dFdx, dFdy, dot, exp, float, floor, fract, fwidth, int, ivec2, length, max, min, mix, modelViewMatrix, modelWorldMatrix, normalize, objectUniform, normalGeometry, positionGeometry, pow, reflect, saturate, screenUV, select, sin, smoothstep, step, texture, textureLoad, uniform, uniformArray, uv, varying, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { AssetLoader } from '../core/assets';
 import { readGlb } from '../core/assets';
@@ -132,6 +132,22 @@ export class AircraftVisual {
   }
 
   // ---------------------------------------------------------------- airframe and landing gear
+  /**
+   * The line map holds unsigned distances. Filtered, they never reach zero where a line runs between two texels, and thin
+   * lines would break into dashes close up. There the line is rebuilt from the four texels around: of all ways to give them
+   * signs, the one that comes closest to the distance from a straight line counts.
+   */
+  private trace(d: N, at: N, w: N) {
+    If(w.lessThan(6).and(d.lessThan(10)), () => {
+      const P = at.mul(SKIN_PX).sub(0.5).toVar(), I = ivec2(floor(P)).toVar(), f = fract(P).toVar(), mm = 1000 / SKIN_DENS;
+      const t = [[0, 0], [1, 0], [0, 1], [1, 1]].map(([x, y]) => textureLoad(this.assets.lines, I.add(ivec2(x, y))).r.mul(24 / mm).toVar()), best = float(9).toVar();
+      for (const s of [[1, 1, 1, 1], [-1, 1, 1, 1], [1, -1, 1, 1], [1, 1, -1, 1], [1, 1, 1, -1], [-1, -1, 1, 1], [-1, 1, -1, 1]]) {
+        const [a, b, c, e] = t.map((q, i) => (s[i] < 0 ? q.negate() : q));
+        const off = abs(a.add(e).sub(b).sub(c)).add(abs(length(vec2(b.add(e).sub(a).sub(c), c.add(e).sub(a).sub(b))).mul(0.5).sub(1))).toVar();
+        If(off.lessThan(best), () => { best.assign(off); d.assign(abs(mix(mix(a, b, f.x), mix(c, e, f.x), f.y)).mul(mm)); });
+      }
+    });
+  }
   private exterior(v: ReturnType<AircraftVisual['vertex']>, st: Stand = this.flown) {
     const { light, shadows, noise } = this.ctx;
     return Fn(() => {
@@ -141,7 +157,8 @@ export class AircraftVisual {
       const nFine = texture(noise, v.raw.xz.mul(2.7).add(v.raw.yy.mul(vec2(1.9, 1.3)))).toVar();
       // --- painted skin: two-tone scheme, seams, fillers, fasteners, soiling and markings
       const px = v.uv.mul(SKIN_PX), w = max(length(vec2(length(dFdx(px)), length(dFdy(px)))).mul(1000 / SKIN_DENS / 1.41), 0.35).toVar();
-      const d = texture(this.assets.lines, v.uv).r.mul(24).toVar(), mk = texture(this.assets.mask, v.uv).toVar();
+      const d = texture(this.assets.lines, v.uv).r.mul(24).toVar(), mk = texture(this.assets.mask, v.uv).toVar(); this.trace(d, v.uv, w);
+      const cover = saturate(mk.a.mul(1.8)), soft = clamp(w.mul(0.09), 0.10, 0.5), recess = smoothstep(soft.negate().add(0.5), soft.add(0.5), cover).mul(max(mk.a, 0.55)).toVar();
       const dec = texture(this.assets.lines, v.uv1).r.toVar(), dw = max(fwidth(dec), 0.02);
       const isSkin = step(abs(kind.sub(KIND.SKIN)), 0.5).toVar(), isNoz = step(abs(kind.sub(KIND.NOZZLE)), 0.5).toVar(), painted = max(isSkin, isNoz);
       const seam = saturate(float(1.55).add(w.mul(0.5)).sub(d).div(w)).mul(saturate(float(3.4).div(w))).mul(painted).toVar();
@@ -153,7 +170,7 @@ export class AircraftVisual {
       paint.assign(mix(paint, vec3(0.070, 0.066, 0.060), mk.b.mul(0.42).mul(nFine.r.mul(0.7).add(0.5))));
       const mark = smoothstep(dw.negate().add(0.5), dw.add(0.5), dec).mul(isSkin);
       paint.assign(mix(paint, vec3(0.050, 0.053, 0.057), mark.mul(0.82).mul(nFine.r.mul(0.35).add(0.75))));
-      paint.assign(mix(paint, vec3(0.012), mk.a.mul(0.9)));
+      paint.assign(mix(paint, vec3(0.012), recess.mul(0.9)));
       alb.assign(mix(alb, paint, isSkin));
       // exhaust-stained nozzle flaps with tempering colours toward the exit
       const nz = saturate(v.raw.z.sub(5.35).div(0.95));
@@ -167,7 +184,7 @@ export class AircraftVisual {
       // gentle oil-canning keeps long reflections from looking machined
       const wv = texture(noise, v.raw.xz.mul(0.83).add(v.raw.y.mul(0.6))).rg.sub(0.5).mul(isSkin.mul(0.020));
       n.assign(normalize(n.add(st.turn(vec3(wv.x, 0, wv.y)))));
-      ao.mulAssign(mk.a.mul(isSkin).mul(0.7).oneMinus());
+      ao.mulAssign(recess.mul(isSkin).mul(0.7).oneMinus());
       if (st.deps) {                                                                    // cold and dark: no glow, no lamps, light of the place it stands in
         const r = light.filterRough(rough, n).toVar(), P = s.rel.add(this.ctx.frame.camPos).toVar(), hall = st.indoor as N, open = hall.mul(-0.85).add(1), below = this.fromBelow(n, s.V, r, vec4(3.6, 2.45, 1.9, 1), float(1)), lamps = alb.mul(vec3(1, 0.82, 0.58)).mul(n.y.mul(0.35).add(0.65)).mul(ao).mul(hall.mul(330 * NIT)).mul(this.ctx.frame.pre);
         return toned(this.ctx.atm.aerial(light.shade({ albedo: alb, N: n, V: s.V, rough: r, metal, ao, shadow: groundLight(st.deps, P, s.N).mul(hall.oneMinus()), light: light.lightAt(s.alt).mul(this.key), bounce: below.bounce, env: below.env, envScale: open }).mul(open).add(lamps).add(alb.mul(light.local(P, n))), s.dist, screenUV));
@@ -304,6 +321,10 @@ export class AircraftVisual {
     this.root.matrix.compose(pos, q, _one); this.root.matrixWorldNeedsUpdate = true;
     this.rel.value.copy(pos).sub(cam);
     this.rot.value.setFromMatrix4(this.root.matrix);
+  }
+  /** One more draw of the bare airframe, for a pass that only has to know where it is. */
+  outline(material: (clip: N, local: N) => THREE.NodeMaterial) {
+    const L = this.lods.get('air')!, v = this.vertex(), m = new THREE.Mesh(L[Math.min(2, L.length - 1)].geometry, material(v.clip, v.local)); m.frustumCulled = false; m.matrixAutoUpdate = false; return m;
   }
   private ghosts: THREE.Mesh[] | null = null;
   /** Show the aircraft in the mirror image: only worth drawing when it is low over water or on wet pavement. */

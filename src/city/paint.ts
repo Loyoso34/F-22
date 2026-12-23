@@ -1,5 +1,5 @@
 /** Paints built-up land into terrain tiles: block averages, golf courses, parks and the villa islands. */
-import { clamp, smooth, hyp } from '../core/math';
+import { clamp, lerp, smooth, hyp } from '../core/math';
 import { DISTRICTS } from '../world/design';
 import { fbm2, hash01, noise2 } from '../world/noise';
 import { Poly } from '../world/shape';
@@ -17,6 +17,8 @@ import { PALETTE } from './mesh';
 
 type C3 = readonly [number, number, number];
 /** Mean colour of a whole block, streets and roofs included. */
+/** Share of the sky that buildings leave open over the streets of a district, estimated from their height and spacing. */
+const OPEN: Record<number, number> = { [K.CORE]: 0.44, [K.FINANCE]: 0.40, [K.MIDTOWN]: 0.60, [K.DECO]: 0.74, [K.MIXED]: 0.76, [K.RESORT]: 0.68, [K.BAYSIDE]: 0.64, [K.BEACH]: 0.80, [K.CAMPUS]: 0.86, [K.STRIP]: 0.88, [K.VILLAGE]: 0.82, [K.INDUSTRIAL]: 0.88, [K.SUBURB]: 0.88, [K.DESERT]: 0.94 };
 const MEAN: Record<number, C3> = {
   [K.SUBURB]: [0.140, 0.135, 0.090], [K.VILLAGE]: [0.140, 0.135, 0.090], [K.RESORT]: [0.170, 0.170, 0.125], [K.DESERT]: [0.300, 0.245, 0.180], [K.FARM]: [0.120, 0.125, 0.070], [K.VERGE]: [0.075, 0.095, 0.038], [K.MIXED]: [0.190, 0.185, 0.160], [K.MIDTOWN]: [0.230, 0.225, 0.205], [K.CORE]: [0.230, 0.225, 0.210], [K.FINANCE]: [0.230, 0.225, 0.210],
   [K.BEACH]: [0.260, 0.250, 0.220], [K.DECO]: [0.250, 0.235, 0.205], [K.STRIP]: [0.200, 0.197, 0.187], [K.LOT]: [0.150, 0.150, 0.145], [K.INDUSTRIAL]: [0.260, 0.255, 0.245], [K.BAYSIDE]: [0.200, 0.200, 0.170], [K.CAMPUS]: [0.120, 0.130, 0.075], [K.PORT]: [0.190, 0.185, 0.172],
@@ -44,11 +46,16 @@ export class CityPainter implements Painter {
   private readonly o = [0, 0];
   private readonly hd: { h: Hood; x0: number; z0: number; x1: number; z1: number }[]; private readonly w = [0, 0];
   constructor(private readonly S: WorldShape, private readonly map: BlockMap) { this.hd = hoods(S).map((h) => { let x0 = 1e9, z0 = 1e9, x1 = -1e9, z1 = -1e9; for (const l of h.lots) { x0 = Math.min(x0, l.x); x1 = Math.max(x1, l.x); z0 = Math.min(z0, l.z); z1 = Math.max(z1, l.z); } return { h, x0: x0 - 160, z0: z0 - 160, x1: x1 + 160, z1: z1 + 160 }; }); }
-  paint(x0: number, z0: number, cell: number, n: number, rgb: Float32Array, mat: Float32Array, h: Float32Array) {
+  /** Share of the sky seen from the streets of a block, blended from the middle of one block to the next. */
+  private openness(g: Grid, u: number, v: number) {
+    const a = Math.floor(u - 0.5), b = Math.floor(v - 0.5), f = smooth(0.1, 0.9, u - 0.5 - a), e = smooth(0.1, 0.9, v - 0.5 - b), o = (i: number, j: number) => OPEN[this.map.kind(g, i, j)] ?? 1;
+    return lerp(lerp(o(a, b), o(a + 1, b), f), lerp(o(a, b + 1), o(a + 1, b + 1), f), e);
+  }
+  paint(x0: number, z0: number, cell: number, n: number, rgb: Float32Array, mat: Float32Array, h: Float32Array, open: Float32Array) {
     const x1 = x0 + n * cell, z1 = z0 + n * cell, cx = (x0 + x1) / 2, cz = (z0 + z1) / 2, set = (t: number, c: C3, k: number, m: number) => { for (let i = 0; i < 3; i++) rgb[t * 3 + i] += (c[i] - rgb[t * 3 + i]) * k; mat[t] += (m - mat[t]) * k; };
     const any = [cx, x0, x1].some((x) => [cz, z0, z1].some((z) => gridAt(x, z))) || cell > 60; if (!any) { this.roads(x0, z0, cell, n, h, set); return; } const w = this.w;
     for (let j = 0, t = 0; j < n; j++) for (let i = 0; i < n; i++, t++) {
-      if (h[t] < 1.05) continue; const x = x0 + (i + 0.5) * cell, z = z0 + (j + 0.5) * cell, g = gridAt(x, z); if (!g) continue; toGrid(g, x, z, w); const u = w[0] / g.cu, v = w[1] / g.cv, a = Math.floor(u), b = Math.floor(v), q = this.map.index(g, a, b); if (q < 0) continue; const k = this.map.d[q];
+      if (h[t] < 1.05) continue; const x = x0 + (i + 0.5) * cell, z = z0 + (j + 0.5) * cell, g = gridAt(x, z); if (!g) continue; toGrid(g, x, z, w); const u = w[0] / g.cu, v = w[1] / g.cv, a = Math.floor(u), b = Math.floor(v), q = this.map.index(g, a, b); if (q < 0) continue; const k = this.map.d[q]; open[t] = this.openness(g, u, v);
       if (!k) continue;        // streets along open land are drawn by the ground shader, exactly where they are
       if (k === K.GOLF || k === K.PARK) this.green(x, z, k, cell, t, set); else { const c = MEAN[k] ?? MEAN[K.MIXED], y = 1 + 0.10 * noise2(x / 330, z / 330, 151); set(t, [c[0] * y, c[1] * y, c[2] * y], smooth(1.0, 1.5, h[t]), cell < 9 && isHouses(k) && this.isFree(g, a, b, w[0] - a * g.cu, w[1] - b * g.cv) ? VACANT : 1); }
     }

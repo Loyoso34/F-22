@@ -1,5 +1,5 @@
 import * as THREE from 'three/webgpu';
-import { Fn, Loop, abs, attribute, cameraProjectionMatrix, cameraViewMatrix, exp, float, floor, fract, instanceIndex, int, length, max, min, mix, normalize, pow, saturate, screenCoordinate, dot, smoothstep, texture, uniform, uniformArray, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
+import { Fn, Loop, abs, attribute, cameraProjectionMatrix, cameraViewMatrix, exp, float, floor, fract, instanceIndex, int, length, max, min, mix, modelWorldMatrix, normalize, pow, saturate, screenCoordinate, dot, smoothstep, step, texture, uniform, uniformArray, varyingProperty, vec2, vec3, vec4 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { clamp, lerp, sat, smooth } from '../core/math';
 import { draw, rawMaterial } from '../render/gpu';
@@ -16,14 +16,14 @@ import type { AircraftVisual } from '../aircraft/visual';
 const HALF_W = 0.49;
 /** Exhaust of both engines: a glowing volume with shock cells when the afterburner burns, and refracting hot air always. */
 export class Plumes {
-  readonly root = new THREE.Group(); readonly haze = new THREE.Scene(); private readonly hazeMesh: THREE.Mesh; private readonly mesh: THREE.Mesh; private readonly halo: THREE.Mesh; private readonly haloBuf: THREE.InstancedInterleavedBuffer;
+  readonly root = new THREE.Group(); readonly haze = new THREE.Scene(); private readonly hazeMesh: THREE.Mesh; private readonly solid: THREE.Mesh; private readonly mesh: THREE.Mesh; private readonly halo: THREE.Mesh; private readonly haloBuf: THREE.InstancedInterleavedBuffer;
   /** per engine: origin and length | axis and half height | up and shock cell length | lateral and fire | camera in local axes and heat */
   private readonly d = Array.from({ length: 10 }, () => new THREE.Vector4()); private readonly u = uniformArray(this.d, 'vec4'); private readonly cam = uniform(new THREE.Vector3());
   private readonly flick = uniform(new THREE.Vector4(1, 1, 0, 0)); private t = 0; private hot = 0; private shown = false;
   constructor(private readonly e: RenderEngine, private readonly ac: AircraftVisual, sprites: LightSprites) {
     const box = new THREE.BoxGeometry(2, 2, 1).translate(0, 0, 0.5), g = new THREE.InstancedBufferGeometry(); g.setAttribute('position', box.getAttribute('position')); g.setIndex(box.getIndex()); g.instanceCount = 2;
-    this.mesh = new THREE.Mesh(g, this.fire()); this.mesh.name = 'plume'; this.mesh.renderOrder = 44; this.hazeMesh = new THREE.Mesh(g, this.shimmer()); this.hazeMesh.name = 'shimmer'; this.haze.matrixWorldAutoUpdate = false; this.haze.add(this.hazeMesh); e.extras.push({ scene: this.haze, target: e.distortion, camera: e.camera });
-    for (const m of [this.mesh, this.hazeMesh]) { m.frustumCulled = false; m.layers.set(LAYER.MAIN); m.matrixAutoUpdate = false; } const L = new LightList(); L.add(0, 0, 0, LC.sodium, 0); L.add(0, 0, 0, LC.sodium, 0);
+    this.mesh = new THREE.Mesh(g, this.fire()); this.mesh.name = 'plume'; this.mesh.renderOrder = 44; this.hazeMesh = new THREE.Mesh(g, this.shimmer()); this.hazeMesh.name = 'shimmer'; this.haze.matrixWorldAutoUpdate = false; this.solid = this.cutout(); this.haze.add(this.hazeMesh, this.solid); e.extras.push({ scene: this.haze, target: e.distortion, camera: e.camera });
+    for (const m of [this.mesh, this.hazeMesh, this.solid]) { m.frustumCulled = false; m.layers.set(LAYER.MAIN); m.matrixAutoUpdate = false; } const L = new LightList(); L.add(0, 0, 0, LC.sodium, 0); L.add(0, 0, 0, LC.sodium, 0);
     this.halo = sprites.make(L.done(), 60, true); this.haloBuf = (this.halo.geometry.getAttribute('l0') as unknown as THREE.InterleavedBufferAttribute).data as THREE.InstancedInterleavedBuffer; this.halo.frustumCulled = false;
     this.root.add(this.mesh, this.halo); this.root.name = 'exhaust'; e.scene.add(this.root); this.mesh.visible = this.halo.visible = false;
   }
@@ -72,6 +72,21 @@ export class Plumes {
     })();
     const m = rawMaterial('shimmer', vertex, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, depthTest: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendEquation = THREE.AddEquation; return m;
   }
+  /** Marks where the airframe stands in front of the jet, so that the shimmer does not bend its edges. */
+  private cutout() {
+    return this.ac.outline((clip, local) => {
+      const fragment = Fn(() => {
+        const p = modelWorldMatrix.mul(vec4(local, 1)).xyz.sub(this.cam).toVar(), behind = float(0).toVar();
+        for (let i = 0; i < 2; i++) {
+          const [A, B, C, D, E] = [0, 1, 2, 3, 4].map((k) => this.u.element(int(i * 5 + k))), v = p.sub(A.xyz), eye = E.xyz, inv = vec3(1).div(vec3(dot(v, D.xyz), dot(v, C.xyz), dot(v, B.xyz)).sub(eye).add(vec3(1e-5))).toVar();
+          const a = vec3(-0.75, -0.55, 0).sub(eye).mul(inv), b = vec3(0.75, 0.55, A.w.mul(2.4)).sub(eye).mul(inv), lo = min(a, b).toVar(), hi = max(a, b).toVar();
+          behind.assign(max(behind, step(max(max(lo.x, lo.y), max(lo.z, 0)), min(min(hi.x, hi.y), min(hi.z, 1)))));
+        }
+        return vec4(0, 0, behind.oneMinus(), 0);
+      })();
+      const m = rawMaterial('cutout', clip, fragment, { transparent: true, blending: THREE.CustomBlending, depthWrite: false, depthTest: false }); m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneFactor; m.blendEquation = THREE.AddEquation; return m;
+    });
+  }
 
   update(v: Snapshot, pos: THREE.Vector3, rot: THREE.Quaternion, dt: number) {
     this.t += dt; const { ac, e, d } = this, N0 = ac.man.nozzle, cam = e.camera.position, pre = e.frame.pre.value as number, ab = [v[CH.abL], v[CH.abR]], kick = [v[CH.kickL], v[CH.kickR]], tv = [v[CH.tvL], v[CH.tvR]], nz = [v[CH.nozL], v[CH.nozR]], n2 = [v[CH.n2L], v[CH.n2R]], npr = [v[CH.nprL], v[CH.nprR]];
@@ -90,7 +105,7 @@ export class Plumes {
     const c = glow * f * 22000 * NIT * Math.min(pre, 20); (e.light.glowE.value as THREE.Color).setRGB(c, c * 0.46, c * 0.13); (ac.spill.value as THREE.Color).setRGB(c, c * 0.46, c * 0.13);
   }
   /** Draw the refraction offsets that the final image uses. Runs before the main pass. */
-  distort(r: THREE.WebGPURenderer) { const on = this.hot > 0.02; if (on || this.shown) { this.hazeMesh.visible = on; r.setClearColor(0x000000, 0); draw(r, this.e.distortion, this.haze, this.e.camera); } this.shown = on; }
+  distort(r: THREE.WebGPURenderer) { const on = this.hot > 0.02; if (on || this.shown) { this.hazeMesh.visible = this.solid.visible = on; this.solid.matrixWorld.copy(this.ac.root.matrixWorld); r.setClearColor(0x000000, 0); draw(r, this.e.distortion, this.haze, this.e.camera); } this.shown = on; }
   /** The jet's shimmer is subtle next to its glare. */ get heat() { return this.hot; }
 }
 const _r = new THREE.Vector3(), _y = new THREE.Vector3(), _z = new THREE.Vector3(), _o = new THREE.Vector3();
