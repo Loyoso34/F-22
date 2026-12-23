@@ -31,13 +31,15 @@ export class Effects implements Follower {
   readonly wet = newMoisture();
   private patch = 0.5;
   private run = 0;
-  /** nothing has been drawn of this flight yet */ private fresh = true;
+  /** nothing has been drawn of this flight yet */
+  private fresh = true;
   private seed = 7;
   private acc = [0, 0, 0, 0];
   private readonly q = new THREE.Quaternion();
   private readonly v = new THREE.Vector3();
   private readonly at: V3[] = Array.from({ length: 4 }, () => [0, 0, 0] as V3);
-  /** seconds the wreck keeps burning, and since the impact */ private burn = 0;
+  /** seconds the wreck keeps burning, and since the impact */
+  private burn = 0;
   private blaze = 0;
   private readonly wreck: V3 = [0, 0, 0];
   constructor(s: Session) {

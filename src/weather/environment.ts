@@ -165,10 +165,13 @@ export const SUNSET = 12 + Math.acos(-Math.tan(LAT) * Math.tan(DECL)) / (15 * DE
 
 /** Time of day and weather: owns their state and feeds light, atmosphere, sea, wind and clouds. */
 export class Environment {
-  /** water left on the ground 0..1: rises in rain and dries slowly afterwards */ soaked = 0;
-  /** keep `soaked` as it is */ holdWet = false;
+  /** water left on the ground 0..1: rises in rain and dries slowly afterwards */
+  soaked = 0;
+  /** keep `soaked` as it is */
+  holdWet = false;
   hours = 17.2;
-  /** simulated seconds per real second for the sun */ timeScale = 1;
+  /** simulated seconds per real second for the sun */
+  timeScale = 1;
   readonly now: Weather = { ...WEATHER.fair };
   private target: Weather = { ...WEATHER.fair };
   id: WeatherId = 'fair';

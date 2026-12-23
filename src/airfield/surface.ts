@@ -212,9 +212,10 @@ export class AirfieldSurface {
   private readonly lights = uniform(0);
   /** runway centres relative to the floating origin; created up front because shaders are built lazily */
   private readonly centers: [N, Runway][];
-  /** first stand of the flight line */ private readonly line: N = uniform(new THREE.Vector2());
-  /** north-west corner of the field: joints and stains stay put when the origin moves */ private readonly corner: N =
-    uniform(new THREE.Vector2());
+  /** first stand of the flight line */
+  private readonly line: N = uniform(new THREE.Vector2());
+  /** north-west corner of the field: joints and stains stay put when the origin moves */
+  private readonly corner: N = uniform(new THREE.Vector2());
   constructor(
     readonly d: SurfaceDeps,
     readonly field: Airfield,

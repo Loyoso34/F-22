@@ -15,7 +15,8 @@ export class AircraftLamps {
   private readonly buf: THREE.InstancedInterleavedBuffer;
   private readonly v = new THREE.Vector3();
   private t = 0;
-  /** film light on the parked aircraft: position in its axes and intensity in candela */ flood: {
+  /** film light on the parked aircraft: position in its axes and intensity in candela */
+  flood: {
     at: readonly [number, number, number];
     cd: number;
   } | null = null;

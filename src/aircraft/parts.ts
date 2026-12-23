@@ -28,15 +28,14 @@ export interface DisplayDef {
 export interface Manifest {
   parts: Record<string, PartDef>;
   materials: string[];
-  /** `near`, `far`: indices at the start and at the end of the finest mesh that are only drawn with open or with closed hinge gaps */ groups: Record<
-    string,
-    { verts: number; lods: number[]; near: number; far: number }
-  >;
+  /** `near`, `far`: indices at the start and at the end of the finest mesh that are only drawn with open or with closed hinge gaps */
+  groups: Record<string, { verts: number; lods: number[]; near: number; far: number }>;
   lights: Record<string, [number, number, number]>;
   eye: [number, number, number];
   positionScale: number;
   cockpit: { displays: Record<string, DisplayDef>; controls: ControlDef[]; eye: number[]; srp: number[] };
-  /** gaps along the hinges of the control surfaces: how far their edges move to close them (along the aircraft, and up the right fin below the rudder), and the hinge lines of the right side */ gap: {
+  /** gaps along the hinges of the control surfaces: how far their edges move to close them (along the aircraft, and up the right fin below the rudder), and the hinge lines of the right side */
+  gap: {
     shift: number;
     up: number[];
     hinges: number[][][];
@@ -63,7 +62,8 @@ export class PartRig {
   readonly n: number;
   private readonly defs: { name: string; d: PartDef; parent: number }[];
   private fan = [0, 0];
-  /** largest deflection of a hinged surface */ bent = 0;
+  /** largest deflection of a hinged surface */
+  bent = 0;
   private readonly gap: Manifest['gap'];
   constructor(man: Manifest) {
     this.defs = Object.entries(man.parts)

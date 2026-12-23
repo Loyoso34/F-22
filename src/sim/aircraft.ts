@@ -119,7 +119,8 @@ export class Aircraft {
   nx = 0;
   agl = 0;
   groundH = 0;
-  /** surface class below the aircraft */ below = 1;
+  /** surface class below the aircraft */
+  below = 1;
   vs = 0;
   theta = 0;
   phi = 0;

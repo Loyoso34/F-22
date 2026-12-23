@@ -46,8 +46,10 @@ export interface Puff {
   r1: number;
   a: number;
   kind: PuffKind;
-  /** height of the surface below, fades the puff into it */ floor: number;
-  /** drag 1/s */ drag?: number;
+  /** height of the surface below, fades the puff into it */
+  floor: number;
+  /** drag 1/s */
+  drag?: number;
   rise?: number;
 }
 /** Soft lit billows: tyre smoke, dust, spray, fire. Motion is a closed formula of age, so the CPU only writes births. */

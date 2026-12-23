@@ -21,10 +21,13 @@ export interface FieldBuild {
     x: number;
     z: number;
     m: MeshData;
-    /** drawn within this distance */ r: number;
-    /** and from this distance on */ r0?: number;
+    /** drawn within this distance */
+    r: number;
+    /** and from this distance on */
+    r0?: number;
   }[];
-  /** fence: segments as for makeWires, in clusters */ wires: { x: number; z: number; w: Float32Array }[];
+  /** fence: segments as for makeWires, in clusters */
+  wires: { x: number; z: number; w: Float32Array }[];
   decals: { x: number; z: number; m: MeshData }[];
   lights: Float32Array;
   lx: number;

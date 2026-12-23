@@ -42,7 +42,8 @@ class Out implements Build {
   readonly cars = new Slots();
   readonly solids: number[] = [];
   readonly parked: number[] = [];
-  /** x, z, heading, half width, half depth of what stands on the block at hand */ readonly taken: number[] = [];
+  /** x, z, heading, half width, half depth of what stands on the block at hand */
+  readonly taken: number[] = [];
   constructor(
     readonly lod: number,
     k: number,

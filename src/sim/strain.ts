@@ -5,9 +5,12 @@ import { clamp, damp, smooth } from '../core/math';
  * then vision narrows. A g-suit and straining hold about 9 g for a while, but straining gets harder the longer it lasts.
  */
 export class Strain {
-  /** 0..1: loss of colour, then tunnel vision */ grey = 0;
-  /** 0..1: red-out under negative load */ red = 0;
-  /** 0..1 */ fatigue = 0;
+  /** 0..1: loss of colour, then tunnel vision */
+  grey = 0;
+  /** 0..1: red-out under negative load */
+  red = 0;
+  /** 0..1 */
+  fatigue = 0;
   private head = 1;
   reset() {
     this.grey = this.red = this.fatigue = 0;

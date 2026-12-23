@@ -26,7 +26,8 @@ export interface Site {
   kind: Kind;
   x: number;
   z: number;
-  /** ground height, or null for the water surface */ h: number;
+  /** ground height, or null for the water surface */
+  h: number;
   a: number;
   seed: number;
   n?: number;

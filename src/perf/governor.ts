@@ -2,11 +2,16 @@ import { clamp } from '../core/math';
 
 /** What the renderer may trade for speed. Aircraft, cockpit, physics and nearby terrain are never on this list. */
 export interface Quality {
-  /** internal resolution relative to the screen */ scale: number;
-  /** cloud ray steps, 0..1 */ clouds: number;
-  /** the wide shadow maps and the water mirror are redrawn every n-th frame */ every: number;
-  /** view distances of buildings, traffic and boats */ city: number;
-  /** and of trees */ trees: number;
+  /** internal resolution relative to the screen */
+  scale: number;
+  /** cloud ray steps, 0..1 */
+  clouds: number;
+  /** the wide shadow maps and the water mirror are redrawn every n-th frame */
+  every: number;
+  /** view distances of buildings, traffic and boats */
+  city: number;
+  /** and of trees */
+  trees: number;
 }
 const L = (scale: number, clouds: number, every: number, city: number, trees: number): Quality => ({
   scale,
@@ -51,7 +56,8 @@ export class Governor {
   gpu = NaN;
   /** time per picture that is aimed at, ms */
   target = FAST;
-  /** share of recent frames that took two refreshes, and that took one */ private twice = 0;
+  /** share of recent frames that took two refreshes, and that took one */
+  private twice = 0;
   private once = 0;
   get q() {
     return LEVELS[this.level];

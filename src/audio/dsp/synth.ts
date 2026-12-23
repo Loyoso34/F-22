@@ -10,7 +10,8 @@ import { Delay, Noise, OnePole, Pink, Svf, soft } from './units';
 const BLOCK = 32;
 /** The whole soundscape. Runs in the audio thread; also runs offline in tests because it only needs a sample rate. */
 export class Synth {
-  /** targets and current values of all controls */ readonly want = new Float32Array(PARAMS.length);
+  /** targets and current values of all controls */
+  readonly want = new Float32Array(PARAMS.length);
   private readonly p = new Float32Array(PARAMS.length);
   private readonly step = new Set(STEPPED.map((n) => P[n]));
   private readonly eng: JetVoice[];

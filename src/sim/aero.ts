@@ -18,7 +18,8 @@ export interface AeroState {
   p: number;
   q: number;
   r: number;
-  /** wing height above ground in spans */ hb: number;
+  /** wing height above ground in spans */
+  hb: number;
   gear: number;
 }
 export interface Surfaces {

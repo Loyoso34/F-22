@@ -37,13 +37,19 @@ import { makeCurve } from '../render/space';
 import { hyp3 } from '../core/math';
 
 export interface TrailStyle {
-  /** points kept */ n: number;
-  /** metres between points */ gap: number;
-  /** width in metres at birth, and growth: w = w0 + k * sqrt(age) */ w0: number;
+  /** points kept */
+  n: number;
+  /** metres between points */
+  gap: number;
+  /** width in metres at birth, and growth: w = w0 + k * sqrt(age) */
+  w0: number;
   grow: number;
-  /** optical depth across a fresh trail */ depth: number;
-  /** ropes twist: turns per metre, 0 for diffuse trails */ twist: number;
-  /** seconds to form behind the emitter */ onset: number;
+  /** optical depth across a fresh trail */
+  depth: number;
+  /** ropes twist: turns per metre, 0 for diffuse trails */
+  twist: number;
+  /** seconds to form behind the emitter */
+  onset: number;
 }
 /** Ribbons of condensed water left behind in the air by any number of emitters sharing one style. */
 export class Trails {
@@ -60,7 +66,8 @@ export class Trails {
   private t = 0;
   private alive = 0;
   private readonly ref: V3 = [0, 0, 0];
-  /** share of sunlight reaching the trails */ readonly sun = uniform(1);
+  /** share of sunlight reaching the trails */
+  readonly sun = uniform(1);
   constructor(
     private readonly e: RenderEngine,
     readonly emitters: number,

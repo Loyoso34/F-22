@@ -37,30 +37,19 @@ interface Shot extends StartOptions {
   zoom?: number;
   fov?: number;
   frames?: number;
-  /** stop this many seconds after an impact */ after?: number;
+  /** stop this many seconds after an impact */
+  after?: number;
   scale?: number;
   sw?: Record<string, boolean | number>;
   act?: string;
   wait?: number;
-  /** extra cloud passes before the last frame */ clouds?: number;
+  /** extra cloud passes before the last frame */
+  clouds?: number;
   auto?: number;
-  /** free camera: x, y, z in metres, yaw and pitch in degrees, field of view */ view?: [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number?,
-  ];
-  /** camera fixed to the airframe: eye and target in model axes (x right, y up, z aft), field of view */ body?: [
-    number,
-    number,
-    number,
-    number,
-    number,
-    number,
-    number?,
-  ];
+  /** free camera: x, y, z in metres, yaw and pitch in degrees, field of view */
+  view?: [number, number, number, number, number, number?];
+  /** camera fixed to the airframe: eye and target in model axes (x right, y up, z aft), field of view */
+  body?: [number, number, number, number, number, number, number?];
 }
 async function main() {
   const canvas = document.getElementById('c') as HTMLCanvasElement,
@@ -160,12 +149,14 @@ async function main() {
     for (let i = 0; i < n; i++) {
       s.frame(1 / 60, true);
       await new Promise((r) => requestAnimationFrame(r));
-      /* the first picture sets the sun, only then can the shadows of the mountains be worked out */ if (!i)
+      /* the first picture sets the sun, only then can the shadows of the mountains be worked out */
+      if (!i)
         for (let k = 0; k < 600 && s.w.shade.pending(s.e.camAbs, s.e.light.dir.value); k++) {
           s.w.update(0.016, s.time);
           await new Promise((r) => setTimeout(r, 15));
         }
-      /* clouds need many frames to settle; the rest does not */ if (i === n - 2)
+      /* clouds need many frames to settle; the rest does not */
+      if (i === n - 2)
         for (let k = 0; k < (o.clouds ?? 0); k++) {
           sky.render(s.e.renderer);
           if (k % 4 === 3) await gpu?.queue.onSubmittedWorkDone();

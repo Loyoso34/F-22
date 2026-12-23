@@ -97,7 +97,8 @@ export interface MeshData {
   idx: Uint32Array | Uint16Array;
   count: number;
   tris: number;
-  /** height the positions count from */ y: number;
+  /** height the positions count from */
+  y: number;
 }
 export const POS_K = 64,
   UV_K = 32;

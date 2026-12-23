@@ -690,7 +690,8 @@ export interface Road {
   w: number;
   lanes: number;
   kind: 'freeway' | 'arterial' | 'causeway' | 'rural';
-  /** drawn by the street grid, listed here only for maps */ grid?: boolean;
+  /** drawn by the street grid, listed here only for maps */
+  grid?: boolean;
   bridges?: { a: number; b: number; h: number; type: 'girder' | 'suspension' | 'cable' }[];
 }
 export const ROADS: Road[] = [
@@ -1280,10 +1281,12 @@ export const PALMS: [number, number, number, number][] = [
   ),
 ];
 export const SPOTS = {
-  /** where the aircraft stands behind the menu */ stage: { x: 10.528, z: -11.195, hdg: 90 },
-  /** middle of the doors of the hangar beside it, and the way they face */ hangar: { x: 10.4535, z: -11.197, hdg: 90 },
-  /** low in the pavement in front of the stage where rain water gathers: radius in metres, depth in units of the puddle noise */ basin:
-    { x: 10.5425, z: -11.2005, r: 15, depth: 0.17 },
+  /** where the aircraft stands behind the menu */
+  stage: { x: 10.528, z: -11.195, hdg: 90 },
+  /** middle of the doors of the hangar beside it, and the way they face */
+  hangar: { x: 10.4535, z: -11.197, hdg: 90 },
+  /** low in the pavement in front of the stage where rain water gathers: radius in metres, depth in units of the puddle noise */
+  basin: { x: 10.5425, z: -11.2005, r: 15, depth: 0.17 },
 };
 /** First stand of the flight line on the bay ramp, distance between stands and how many there are; noses point south. Shades cover the stands from `shade` on. */
 export const LINE = { x: 11588, z: -12172, pitch: 24, n: 10, shade: 4 };

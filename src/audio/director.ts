@@ -14,7 +14,8 @@ const MOVING: (keyof typeof CH)[] = ['stabL', 'stabR', 'ailL', 'ailR', 'flapL', 
 const GEAR: (keyof typeof CH)[] = ['legN', 'legL', 'legR', 'doorN', 'doorL', 'doorR'];
 /** Translates the state of the flight into controls and events for the synthesiser. */
 export class Director implements Follower {
-  /** receives messages for the audio thread */ send: (m: AudioMessage) => void = () => {};
+  /** receives messages for the audio thread */
+  send: (m: AudioMessage) => void = () => {};
   readonly volume = { master: 1, engine: 1, systems: 1, ambience: 1 };
   silent = false;
   private readonly c = new Float32Array(PARAMS.length);

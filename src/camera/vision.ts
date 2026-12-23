@@ -13,7 +13,8 @@ const _i = new THREE.Quaternion(),
 /** Effects of motion on the picture: blur of the surroundings in outside views, the pilot's vision under load inside. */
 export class Vision implements Follower {
   readonly strain = new Strain();
-  /** strength of the vision effects */ gain = 1;
+  /** strength of the vision effects */
+  gain = 1;
   private readonly q0 = new THREE.Quaternion();
   private mode = '';
   private readonly w = new THREE.Vector3();

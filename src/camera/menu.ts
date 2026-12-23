@@ -15,7 +15,8 @@ interface Shot {
   tb: P;
   fa: number;
   fb: number;
-  /** exposure relative to the meter */ ev: number;
+  /** exposure relative to the meter */
+  ev: number;
 }
 /**
  * Slow moves around the parked aircraft, in its own axes (x right, y up, z aft, metres), through long lenses.
@@ -70,7 +71,8 @@ export class MenuCamera {
   private i = 0;
   private t = 0;
   onFade?: (f: number) => void;
-  /** exposure wanted by the running shot */ ev = 1;
+  /** exposure wanted by the running shot */
+  ev = 1;
   onCut?: () => void;
   reset() {
     this.i = 0;

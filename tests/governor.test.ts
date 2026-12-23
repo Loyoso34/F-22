@@ -3,11 +3,14 @@ import { describe, expect, it } from 'vitest';
 import { Governor, LEVELS } from '../src/perf/governor';
 
 interface Phone {
-  /** GPU time at full internal scale, ms */ full: number;
+  /** GPU time at full internal scale, ms */
+  full: number;
   base?: number;
   cpu?: number;
-  /** the browser tells when the GPU is done */ tells?: boolean;
-  /** refreshes per picture at least */ least?: number;
+  /** the browser tells when the GPU is done */
+  tells?: boolean;
+  /** refreshes per picture at least */
+  least?: number;
 }
 function run(g: Governor, sec: number, phone: (t: number) => Phone) {
   const log: { t: number; level: number; ms: number }[] = [];

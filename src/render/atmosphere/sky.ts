@@ -60,7 +60,8 @@ export class Atmosphere {
   /** outer-space irradiance of both lights, already multiplied by the frame pre-exposure */
   readonly sunE = uniform(new THREE.Color(1, 1, 1));
   readonly moonE = uniform(new THREE.Color(0, 0, 0));
-  /** luminance of the lunar disc */ readonly moonL = uniform(0);
+  /** luminance of the lunar disc */
+  readonly moonL = uniform(0);
   readonly camH = uniform(0.1);
   private readonly mie = uniform(1);
   private readonly fog = uniform(0);

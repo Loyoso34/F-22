@@ -26,7 +26,8 @@ export class Deck {
   onLookHeld?: (held: boolean) => void;
   onPinch?: (k: number) => void;
   onDoubleTap?: () => void;
-  /** the lever reached a stop or a gate */ onDetent?: () => void;
+  /** the lever reached a stop or a gate */
+  onDetent?: () => void;
   private readonly thumb: HTMLElement;
   private readonly fill: HTMLElement;
   private readonly thrText: HTMLElement;

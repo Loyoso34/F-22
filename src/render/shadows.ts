@@ -108,7 +108,8 @@ export class Shadows {
   readonly cascades: ShadowMap[];
   private readonly radii = [55, 330, 2400];
   private frame = 0;
-  /** the two wider maps are redrawn every n-th and 2n-th frame */ every = 2;
+  /** the two wider maps are redrawn every n-th and 2n-th frame */
+  every = 2;
   readonly strength = uniform(1);
   /** silhouette of the aircraft seen from the light, with mips */
   private readonly mask = makeTarget(MASK, MASK, { mip: 9, type: THREE.UnsignedByteType, name: 'silhouette' });

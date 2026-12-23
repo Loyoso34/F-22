@@ -6,12 +6,15 @@ const N = 1500;
 /** Where the sound heard now was made. */
 export interface Arrival {
   heard: boolean;
-  /** seconds the sound travelled */ delay: number;
-  /** source position and distance when it was made */ x: number;
+  /** seconds the sound travelled */
+  delay: number;
+  /** source position and distance when it was made */
+  x: number;
   y: number;
   z: number;
   r: number;
-  /** the shock front has just swept over the listener */ boom: boolean;
+  /** the shock front has just swept over the listener */
+  boom: boolean;
 }
 
 /**

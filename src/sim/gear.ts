@@ -166,11 +166,8 @@ export class GearSequencer {
   private static LEG_T = [2.9, 3.5, 3.6];
   private static DOOR_T = [0.95, 1.1, 1.1];
   moving = false;
-  /** a collapsed leg folds under the airframe and no longer follows the handle */ readonly broken = [
-    false,
-    false,
-    false,
-  ];
+  /** a collapsed leg folds under the airframe and no longer follows the handle */
+  readonly broken = [false, false, false];
   set(down: boolean) {
     this.down = down;
     this.broken.fill(false);

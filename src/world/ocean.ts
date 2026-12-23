@@ -68,7 +68,8 @@ export class Ocean {
     this.mesh.frustumCulled = false;
     this.mesh.layers.set(LAYER.MAIN);
     this.mesh.renderOrder = 8;
-    /* before the terrain: the sea floor below it is then never shaded */ this.mesh.matrixAutoUpdate = false;
+    /* before the terrain: the sea floor below it is then never shaded */
+    this.mesh.matrixAutoUpdate = false;
     this.mesh.name = 'ocean';
   }
   build() {

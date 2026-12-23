@@ -33,7 +33,8 @@ const N1 = 172,
  * loud pressure waves into the crackle of an afterburning fighter, and the tones of fan and compressor.
  */
 export class JetVoice {
-  /** sound radiated outside, and what reaches the cockpit through the structure */ out = 0;
+  /** sound radiated outside, and what reaches the cockpit through the structure */
+  out = 0;
   body = 0;
   private readonly n: Noise;
   private readonly pink = new Pink();

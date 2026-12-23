@@ -49,7 +49,8 @@ export interface SlotPart {
   x: number;
   z: number;
   cars: Float32Array | null;
-  /** see parking.ts */ parked?: Float32Array | null;
+  /** see parking.ts */
+  parked?: Float32Array | null;
 }
 /** Length, width, height of the simple shape used far away. */
 const SIZE = [
@@ -334,12 +335,10 @@ export class Traffic {
       keep: here,
       pull: m.w,
       lit: select(still, float(0), float(1)),
-      /** the detailed model takes over within this distance */ near: select(
-        still,
-        min(this.near, PARKED_NEAR),
-        this.near,
-      ),
-      /** share of its height */ rise: select(still, smoothstep(this.parkFar, this.parkFar.mul(0.7), dist), float(1)),
+      /** the detailed model takes over within this distance */
+      near: select(still, min(this.near, PARKED_NEAR), this.near),
+      /** share of its height */
+      rise: select(still, smoothstep(this.parkFar, this.parkFar.mul(0.7), dist), float(1)),
       colour: this.colours.element(
         h.shiftRight(uint(16)).bitAnd(uint(15)).toInt(),
       ) /** local x right, y up, -z ahead */,

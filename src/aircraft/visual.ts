@@ -100,8 +100,10 @@ interface Stand {
   turn(v: N): N;
   rel(local: N, turned: N): N;
   alt(rel: N): N;
-  /** set for parked aircraft */ deps?: SurfaceDeps;
-  /** 1 inside a lit hangar */ indoor?: N;
+  /** set for parked aircraft */
+  deps?: SurfaceDeps;
+  /** 1 inside a lit hangar */
+  indoor?: N;
 }
 export interface AircraftContext {
   frame: FrameUniforms;
@@ -138,9 +140,8 @@ export class AircraftVisual {
   showPilotHead = true;
   showCockpit = true;
   readonly glassMaterial: THREE.NodeMaterial;
-  /** rain on the canopy: amount, distance streamed aft (m), streak length 0..1, seconds */ readonly drops = uniform(
-    new THREE.Vector4(0, 0, 0, 0),
-  );
+  /** rain on the canopy: amount, distance streamed aft (m), streak length 0..1, seconds */
+  readonly drops = uniform(new THREE.Vector4(0, 0, 0, 0));
 
   constructor(
     readonly assets: AircraftAssets,

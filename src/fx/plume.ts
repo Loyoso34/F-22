@@ -54,7 +54,8 @@ export class Plumes {
   readonly haze = new THREE.Scene();
   private readonly hazeMesh: THREE.Mesh;
   private readonly solid: THREE.Mesh[];
-  /** 0.9 pixels of the small picture in clip space */ private readonly texel = uniform(new THREE.Vector2());
+  /** 0.9 pixels of the small picture in clip space */
+  private readonly texel = uniform(new THREE.Vector2());
   private readonly mesh: THREE.Mesh;
   private readonly halo: THREE.Mesh;
   private readonly haloBuf: THREE.InstancedInterleavedBuffer;
@@ -457,7 +458,8 @@ export class Plumes {
     }
     this.shown = on;
   }
-  /** The jet's shimmer is subtle next to its glare. */ get heat() {
+  /** The jet's shimmer is subtle next to its glare. */
+  get heat() {
     return this.hot;
   }
 }

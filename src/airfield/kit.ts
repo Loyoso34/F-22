@@ -9,7 +9,8 @@ import type { Solid } from './solid';
 
 export type Ctx = {
   b: MeshBuf;
-  /** simple aircraft shapes for the distant versions, and the index ranges of `b` they replace */ far: MeshBuf;
+  /** simple aircraft shapes for the distant versions, and the index ranges of `b` they replace */
+  far: MeshBuf;
   skip: [number, number][];
   L: LightList;
   S: Solid[];

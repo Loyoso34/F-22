@@ -57,9 +57,11 @@ export class Contact {
   private step = 0;
   private joints = 0;
   private apuF = 0;
-  /** heard outside and inside alike / mostly outside */ out = 0;
+  /** heard outside and inside alike / mostly outside */
+  out = 0;
   apu = 0;
-  /** set when a wheel crosses a slab joint */ joint = 0;
+  /** set when a wheel crosses a slab joint */
+  joint = 0;
   constructor(private readonly sr: number) {
     this.am.set(32, sr);
     this.am2.set(9, sr);

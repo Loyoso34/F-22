@@ -5,13 +5,19 @@ import type { Weather } from '../weather/environment';
 
 /** How strongly each kind of condensation shows, 0..1. */
 export interface Moisture {
-  /** sheet over the wing */ wing: number;
-  /** cores of vortices from the forebody and wing root */ core: number;
-  /** wing tip vortices */ tip: number;
-  /** transonic cloud around the body */ shock: number;
-  /** exhaust trail at altitude and how long it lasts in seconds */ trail: number;
+  /** sheet over the wing */
+  wing: number;
+  /** cores of vortices from the forebody and wing root */
+  core: number;
+  /** wing tip vortices */
+  tip: number;
+  /** transonic cloud around the body */
+  shock: number;
+  /** exhaust trail at altitude and how long it lasts in seconds */
+  trail: number;
   life: number;
-  /** relative humidity of the air 0..1 */ rh: number;
+  /** relative humidity of the air 0..1 */
+  rh: number;
 }
 export const newMoisture = (): Moisture => ({ wing: 0, core: 0, tip: 0, shock: 0, trail: 0, life: 30, rh: 0.6 });
 

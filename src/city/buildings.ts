@@ -13,7 +13,8 @@ export interface Build {
   lod: number;
   lights: LightList;
   solid(x: number, z: number, hw: number, hd: number, y0: number, y1: number): void;
-  /** ground that has to stay clear of parked cars */ keep?(x: number, z: number, hw: number, hd: number): void;
+  /** ground that has to stay clear of parked cars */
+  keep?(x: number, z: number, hw: number, hd: number): void;
   light(x: number, y: number, z: number, kind: 'beacon' | 'flood' | 'lamp', cd?: number): void;
 }
 

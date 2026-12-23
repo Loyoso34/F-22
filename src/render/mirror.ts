@@ -59,10 +59,14 @@ const FLIP = new THREE.Matrix4(),
 export class Mirror {
   readonly depth = new THREE.DepthTexture(4, 4, THREE.FloatType);
   readonly target = makeTarget(4, 4, { depth: this.depth, name: 'mirror' });
-  /** strength, fades out with height */ readonly on = uniform(0);
-  /** draw every n-th frame */ every = 2;
-  /** largest height at which the pass still runs */ ceiling = 2600;
-  /** height of the reflecting surface, set by `follow` */ plane = 0;
+  /** strength, fades out with height */
+  readonly on = uniform(0);
+  /** draw every n-th frame */
+  every = 2;
+  /** largest height at which the pass still runs */
+  ceiling = 2600;
+  /** height of the reflecting surface, set by `follow` */
+  plane = 0;
   private fade = 1;
   readonly cam = new MirrorCamera();
   private n = 0;

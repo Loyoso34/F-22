@@ -42,7 +42,8 @@ const PIECES = 44,
   _m = new THREE.Matrix4(),
   _v = new THREE.Vector3();
 interface Piece {
-  /** centre in airframe axes and size */ c: V3;
+  /** centre in airframe axes and size */
+  c: V3;
   r: number;
   p: V3;
   v: V3;
@@ -52,7 +53,8 @@ interface Piece {
   drag: number;
   rest: boolean;
   wet: boolean;
-  /** seconds it keeps burning */ fire: number;
+  /** seconds it keeps burning */
+  fire: number;
 }
 
 /**

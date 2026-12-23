@@ -10,7 +10,8 @@ export interface Wall {
   az: number;
   bx: number;
   bz: number;
-  /** mitred inland directions at both ends */ na: [number, number];
+  /** mitred inland directions at both ends */
+  na: [number, number];
   nb: [number, number];
   h: number;
   name?: string;

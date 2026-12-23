@@ -43,7 +43,8 @@ export class CameraRig {
   looking = false;
   recentre = true;
   shake = 1;
-  /** sudden shock that dies away, 0..1 */ jolt = 0;
+  /** sudden shock that dies away, 0..1 */
+  jolt = 0;
   private wreck = 0;
   private yv = 0;
   private pv = 0;

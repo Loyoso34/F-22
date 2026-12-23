@@ -14,7 +14,8 @@ export interface WorldData {
   metro: Rdt;
   canyon: Rdt;
   biome: Rdt;
-  /** street-grid block map */ blocks?: Rdt;
+  /** street-grid block map */
+  blocks?: Rdt;
   rivers: Uint8Array;
   meta: Record<'macro' | 'metro' | 'canyon', RasterMeta> & {
     biome: { n: number; cell: number; x0: number; z0: number };

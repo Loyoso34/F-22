@@ -66,13 +66,13 @@ export class UrbanGround {
     'vec4',
   );
   readonly abs = uniform(new THREE.Vector2());
-  /** centre and half extent of the nearest town, and 1 if it lies in the desert */ private readonly box = uniform(
-    new THREE.Vector4(),
-  );
+  /** centre and half extent of the nearest town, and 1 if it lies in the desert */
+  private readonly box = uniform(new THREE.Vector4());
   /** beyond this distance houses exist only as painted roofs, and larger buildings beyond the second value */
   readonly houseFar = uniform(2300);
   readonly bigFar = uniform(7500);
-  /** where the last tree cards fade out */ readonly treeFar = uniform(2600);
+  /** where the last tree cards fade out */
+  readonly treeFar = uniform(2600);
   readonly lamps = uniform(1);
   readonly litShare = uniform(0.5);
   /** parked cars nearer than this are vehicles, of which only the shade is painted */

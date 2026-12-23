@@ -108,7 +108,8 @@ export function airliner(
   k: number,
   livery: number,
   lod = 0,
-  /** overall grey, without cabin windows */ tanker = false,
+  /** overall grey, without cabin windows */
+  tanker = false,
 ) {
   b.frame(x, y, z, hdg);
   const L = 37.6 * k,
