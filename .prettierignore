@@ -1,0 +1,7 @@
+dist
+public
+tools/aircraft/out
+tools/world/out
+src/world/searoutes.ts
+package-lock.json
+*.md

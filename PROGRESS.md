@@ -1,0 +1,119 @@
+# PROJECT RAPTOR - progress log
+
+Living document: what works, what is left, decisions, measurements, known issues, next steps. The checklist per requirement is in docs/REQUIREMENTS.md, the structure of the code in docs/ARCHITECTURE.md.
+
+## Status by phase
+| # | Phase | State |
+|---|---|---|
+| 1-2 | Toolchain, rendering pipeline | done |
+| 3, 10 | F-22A model and animation | done; four airframe levels, stitched mesh, rebuilt intakes and gear doors |
+| 4-6 | Flight physics, control laws, engines, gear, playable from cold start to landing | done, tested |
+| 7-9 | Terrain, ocean, streaming, city, air base, airport | done; see known issues for small visual flaws |
+| 11-12 | Cockpit, displays, HUD, touch controls | done |
+| 13-14 | Atmosphere, clouds, weather, effects | done |
+| 15-16 | Sound, cameras, replay | done; sound has been measured, not judged by ear |
+| 17 | Loading screen, menu, settings, 13 flights, two languages | done |
+| 18 | Optimisation | script time, passes and memory traffic reduced and measured on a desktop CPU; GPU time on the phone unknown |
+| 19 | QA | automated tests and scripted runs pass; phone test open |
+| 20 | Documentation, final production check | done |
+
+## Technical decisions
+- Three.js `WebGPURenderer` + TSL; WebGL2 fallback compiled from the same node graphs. No runtime dependencies beyond three, the meshoptimizer decoder and fonts.
+- World axes: X east, Y up, Z south, metres, double precision on the CPU. Floating origin snapped to 1024 m. Curvature is applied in vertex shaders.
+- Aircraft model axes: X right, Y up, Z aft, origin at the nominal CG. Rigid-skinned: one part-matrix table, one material table, one draw per group.
+- Simulation: fixed 120 Hz; everything outside `src/sim` reads a flat snapshot (`src/sim/snapshot.ts`), which is also the replay format.
+- Flight control laws: original dynamic-inversion design; aerodynamic data are engineering estimates calibrated to public performance.
+- All surfaces are evaluated by shaders from small data maps; there are no colour textures, so nothing repeats visibly and nothing needs transcoding. KTX2 was evaluated and dropped for that reason.
+- All sound is synthesised in one AudioWorklet.
+- Shading runs once per pixel with 4x MSAA on edges, resolved with brightness weights so that sunlit edges stay smooth. No temporal anti-aliasing of the whole picture, which would smear motion at flying speed. Clouds have their own temporal resolve.
+- Terrain patches: level choice and vertex morphing use one common distance, which rules out gaps between levels by construction.
+- Whatever exists both as painted ground and as an object (streets, lots, car parks, parked cars, vacant plots) follows one rule set that the ground shader and the TypeScript generators share, so that both always agree.
+- Buildings, trees and villas are placed after the main roads and give way to them; building meshes in the mountains store heights relative to a base height.
+- The height of clouds counts from the country around, not from the sea; the desert plateau lies as high as the base of ordinary cumulus.
+- Sky light is worked out twice, for the camera and for the country below it. With one value for both, shadows on the ground turned black in a climb, because the sky above an aircraft at 12 km is four to nine times darker than the one above the beach.
+- Light in clouds is a formula fitted to a reference that follows light from droplet to droplet (`tools/dev/cloudlight.ts`), after the first version, tuned by eye, had turned the shaded sides brown in the evening.
+- What the ground throws back depends on the country within some ten kilometres. With one colour for the whole world, canyon walls were grey in the shade and clouds over the desert had blue undersides.
+- Cloud shadows come from two maps, 64 m per point for the whole field and 8 m for the 16 km around the camera, with a half-shadow as wide as the disc of the sun makes it.
+- Every pattern anchored to the world fits into the 4096 m after which shader positions start again, and everything that is not drawn anew in each frame follows the floating origin (see "World" in docs/ARCHITECTURE.md).
+- The planar mirror follows the nearest water level (sea, river, lake, wet airfield).
+- Rivers are part of the terrain mesh; the ocean has its own patches at sea level. The river network is traced from the terrain, so its levels fit together at every junction, lake and mouth. A second step (`tools/world/meander.ts`) lets the rivers wind over level ground.
+- Rain leaves a wet film with shallow puddles in hollows of the paving instead of a uniformly glossy ground.
+- The waterline is where the terrain mesh meets sea level, not where the height function does: the sea follows the mesh, so sand, foam and shallows sit on the same line at every level of detail.
+- Whatever is visible from afar was compared with itself: twelve places photographed from 0.5 to 22 km with a matching telephoto lens, and the city at 40 and at 6 degrees. Airfields, bridge decks, street grids of towns and street lamps that ended somewhere on the way go on to the horizon since then.
+- Swell, breakers and foam depend on how open a shore is to the ocean, and so does the width of its beach: a few metres of sand in a lagoon, over a hundred on the open coast.
+- Skylight is corrected to measured colour temperatures, and streets between towers receive part of their light from the facades.
+- Fabric, metal and paint in the cockpit are single-sided surfaces; their orientation is decided by a visibility vote in the generator and checked by ray tests.
+- Three.js refreshes every object with a custom material on every draw. Own culling, shared parameter buffers and a "still object" mode avoid that; see "Keeping the CPU side cheap" in docs/ARCHITECTURE.md.
+- Streamed pieces of city, roads and forest own all their buffers and are given back through `discard`; a hidden specimen of every kind keeps its shaders loaded. Shared buffers were destroyed with the first piece that went, which WebGPU answers by refusing the whole frame.
+- WebGPU is on probation: when it refuses shaders or commands, draws nothing or does not answer, the page loads itself again with WebGL 2 and goes on where it was (`src/app/gpuwatch.ts`).
+- The title picture is path traced from the simulator's own aircraft, hangar and sky, so that it can dissolve into the live menu at the same viewpoint.
+
+## Verified results (automated, in Node or a headless browser with a software GPU)
+Flight
+- Military power at 12,200 m: Mach 1.80. Afterburner: Mach 2.23 at 15,240 m. Sea level: Mach 1.05 dry, 1.26 with afterburner.
+- Afterburner take-off at full fuel: about 300 m ground roll, lift-off near 150 KCAS. Peak 9.3 g with full command, roll rate 246 degrees per second at Mach 0.85.
+- 24 random flights without NaN; sustained flight beyond 60 degrees angle of attack with recovery.
+- A whole mission is flown by a scripted pilot in the real world data: cold start, taxi, take-off, circuit, landing, stop (`tests/mission.test.ts`).
+- The landing gear survives a sink rate of 3.05 m/s at every fuel load and collapses between 4.2 and 4.7 m/s.
+- One physics step: 0.05 ms in Node on the build machine.
+
+World
+- 190 tests in 25 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles, harbours a boat can leave, golf holes that do not cross, courses and anchorages with enough water under every keel, towns, airfields and road lamps that are complete at every distance, colours that are valid in all 10,816 cells of the city.
+- A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
+- River network: 122 courses, 3,458 km, 22,986 points. No course ends in nothing, no level rises downstream, none crosses itself, no open edge around the three lakes (about 50,000 points each). When the rivers were given their bends, all 70 junctions stayed as they were, and roads cross water in 78 places instead of 77.
+- Dry lake at Mirage Flats: level to 0.1 m at 1,500 random places, no plant on it, both runways and the compass rose on clay; from 128 kt the aircraft brakes to a stop on it without damage, with a longer roll than on concrete (`tests/drylake.test.ts`).
+
+Application
+- Production bundle served below `/F-22/`: the life-cycle test, the showcase flight and the reduced adapter all pass on the bundle itself, not only on the development server.
+- A fresh clone goes through the steps of the workflow (`npm ci`, tests, build, check) and gives the same bundle.
+- A copy with the data maps as text (`tools/text-host.mjs`) runs in the sandboxed viewer of claude.ai: loads, menu, flight. Tilt and the screen lock are not permitted there.
+- A flight starts only when terrain, mountain shadows, city, roads and trees around the start point are there, after 25 s at the latest; the screen shown meanwhile names what it is waiting for.
+- The showcase flight of the brief is flown in one piece by a scripted pilot that moves only the player's controls (`tools/dev/bench.mjs`): airborne after 536 m, shallows at 390 kt, past the suspension bridge at 68 m, islands, downtown, an 8.6 g pull into a vertical climb through cloud, Mach 1.37 at 10,480 m; no errors. It was repeated on the final bundle with the same result.
+- Life cycle and input (`tools/dev/life.mjs`, real touch events): all 29 cockpit controls react to a finger; turning the phone pauses and asks to turn it back; going to the background pauses, releases the stick, silences the sound and saves the flight; the flight comes back after the page was closed by the system and after the GPU was lost, with WebGPU (its process killed) and with WebGL2, a few metres from where it was; a reload by the player opens the menu.
+- The device test runs through its eight scenes and shows its report. On the build machine this was done without drawing, so its numbers there mean nothing.
+- Impact, loss screen, replay, scrubbing, restart, saved state and restored flight run in sequence without errors.
+- On an adapter without 32-bit float filtering, which many phones lack, every shader compiles (`tools/dev/strict.mjs`). Before the fix Three.js left out a sampler there and nothing would have been drawn.
+- WebKit's own shader compiler (`wgslc`, built from the sources of WebKitGTK 2.52.6) takes all 144 WGSL modules of the running game and translates them for Metal. The largest needs 5,440 of the 8,192 bytes of variables that Safari allows and Chrome does not check (`tools/dev/wgsl.mjs`).
+- The game runs in WebKitGTK 2.52.6, which shares its engine with Safari: it loads, real pointer input starts it and moves the stick, the sound engine plays, nothing throws, and menu, cockpit, islands, city and night look as in Chromium. The layout of 17 screens in both languages has the same elements in the same places, apart from a few pixels of text width. This version of WebKit has no WebGPU, so it drew with WebGL2 (`tools/dev/webkit.py`).
+- Endurance: three rounds through all 13 flights and the menu with WebGL2, with changing cameras, picture quality and replays, flying at up to Mach 1.8. From round 2 to round 3 script memory changes by 0.2 of 46 MB, GPU memory by 0.1 of 362 MB; shader programs stay at 121, textures at 84, page elements at 345; no errors (`tools/dev/soak.mjs`). One more round through all 13 flights on the final bundle: no error, script memory between 40 and 69 MB, GPU memory between 357 and 435 MB, depending on the scenery. With WebGPU, two rounds of a night flight and a landing on the final bundle: the second landing holds 0.7 of 53 MB more script memory and 1.0 of 455 MB more GPU memory than the first; no error, no shader built in flight.
+- Simulation, streaming, effects and cameras take 0.7 to 1.3 ms per frame in the script engine of Safari (WebKitGTK) and 0.6 to 0.9 ms in that of Chromium on the build machine.
+- WebGPU broken in six ways, from a refused shader to drawing that throws in flight: each time the game loads itself again with WebGL2, and a flight goes on within 160 m of where it was (`tools/dev/fallback.mjs`), which also puts the phone away for five minutes while the game is loading: WebGPU stays in use.
+- Every shader is built behind the loading screen, whose bar moves on after each of them (94 programs with WebGL2, 107 pipelines with WebGPU). None followed in flight, in any of the 13 flights.
+- WebGPU and WebGL2 draw the same pictures in six compared scenes.
+- Nothing jumps while flying: eighteen views (desert, canyon, street, houses, suburbs from afar, woods, open sea, shallows, wet flight line, street in the rain, city and distant traffic at night, air base at dusk, airport, port, suspension bridge, marina, cumulus) stay the same picture, to 0.04 % of the pixels, when patterns start again after 4096 m, with the origin at another grid point, and in each of the first three frames after it has moved in mid-flight (`tools/dev/wrap.mjs`). The map of cloud shadows, renewed bit by bit in flight, does not differ in a single point from one drawn at once, as far out as it is used. Before this was looked for, the shadows of a suburb flickered on 15 % of the picture for a frame about once a kilometre.
+
+Drawing cost on the build machine (desktop CPU, software GPU, 480 x 220, quality level 4; not a phone)
+| | before | now |
+|---|---|---|
+| Script time per frame, downtown | 41 ms | 12-13 ms (median) |
+| Queue submissions per frame | 54 | 3.2 |
+| Render passes per frame | 110 | 84, of these 44 mipmap steps |
+| Memory allocated per frame, downtown | 593 KB | 367 KB |
+| Ground pass, suburb from 260 m (WebGPU, all 4 cores) | 2.8 s | 1.8 s |
+| Ground pass, hills from 3,000 m | 2.0 s | 1.4 s |
+| Sea pass, islands from 300 m | 1.00 s | 0.64 s |
+
+The seconds in the last three rows only compare versions of the same shader with each other: a software renderer needs about a thousand times longer than a phone GPU.
+
+GPU memory at the resolution of the phone (2868 x 1320), downtown, every texture and buffer the game asks WebGPU for (`tools/dev/memory.mjs`)
+| Quality level | internal picture | textures | buffers | total | multisampled picture and depth |
+|---|---|---|---|---|---|
+| 0, lowest | 0.40 | 261 MB | 150 MB | 411 MB | 29 MB |
+| 3, start | 0.58 | 285 MB | 150 MB | 435 MB | 61 MB |
+| 6, finest | 0.77 (2208 x 1016) | 319 MB | 153 MB | 472 MB | 108 MB |
+
+The multisampled picture and its depth are never stored: a browser that supports attachments in tile memory alone needs nothing for them, any other the amount in the last column on top.
+
+No physical device has been used. Frame rates, heat and memory on the phone are unknown until the device test (Settings, Graphics) is run there.
+
+## Remaining
+- Phone: device test, 20-minute session, listening test, tilt control, legibility of the displays at arm's length.
+
+## Known issues
+- Pictures from the software renderer show a faint dotted line where terrain patches meet below airport concrete; it snaps vertices to 1/16 pixel, phone GPUs use 1/256.
+- Painted desert bushes are flat when seen from standing height.
+- Building the road network takes about 0.3 s per thread while loading.
+
+## How to continue
+- `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time; `bench.mjs`, `life.mjs`, `strict.mjs`, `wgsl.mjs`, `fallback.mjs` and `soak.mjs` in the same folder are ready-made scripts for `app.mjs`, `wrap.mjs` compares pictures before and after the floating origin moves. All of them work on a machine without a GPU.
+- `npm test` covers simulation, world data, terrain joints, visibility and audio; `node tools/dev/run.mjs tools/dev/holes.ts` looks for holes and flipped triangles in generated buildings.
