@@ -17,6 +17,7 @@ import {
   normalize,
   saturate,
   select,
+  smoothstep,
   step,
   texture,
   uniform,
@@ -42,6 +43,8 @@ const CW = 36,
 /** Height of a capital letter relative to the em square. */
 export const CAP = 0.735;
 export const CHAR_W = ADV / EM / CAP;
+/** Opacity of the dark rim around collimated strokes and letters. */
+const RIM = 0.34;
 /** Share of a full character cell: points and commas sit close to their digits. */
 const wide = (c: number) => (c === 46 || c === 44 ? 0.68 : c === 58 ? 0.75 : 1);
 
@@ -178,6 +181,14 @@ export class VectorBatch {
     this.put(x, y, x - d[0] * s, y - d[1] * s, s * 0.6, 3, 0);
     return this;
   }
+  /** soft dark ground behind writing, drawn before it: centre, half extents and opacity in the middle; for `HudMaterial` only */
+  shade(x: number, y: number, hx: number, hy: number, dark: number) {
+    const a = this.c[3];
+    this.c[3] = dark / RIM;
+    this.put(x - hx, y, x + hx, y, hy, 4, 0);
+    this.c[3] = a;
+    return this;
+  }
   /** `h` is the height of capitals; align -1 left, 0 centre, 1 right; y is the vertical middle of the capitals */
   text(s: string, x: number, y: number, h: number, align = 0) {
     const em = h / CAP,
@@ -222,7 +233,8 @@ function coverage(vL: N, vK: N, bold: N) {
     sp = fwidth(vL.x).div(vL.z).mul(CW).max(1e-4);
   const rim = min(sp.mul(2.2), float(RANGE * 0.92).sub(bold)).toVar(),
     glyph = saturate(sd.add(bold).div(sp).add(0.5)),
-    tri = saturate(vL.w.mul(vL.x.div(vL.z)).sub(abs(vL.y)).div(px).add(0.5));
+    tri = saturate(vL.w.mul(vL.x.div(vL.z)).sub(abs(vL.y)).div(px).add(0.5)),
+    soft = smoothstep(1, 0.3, abs(vL.x.div(vL.z).mul(2).sub(1))).mul(smoothstep(1, 0.1, abs(vL.y).div(vL.w)));
   return {
     a: select(
       vK.x.lessThan(0.5),
@@ -230,7 +242,11 @@ function coverage(vL: N, vK: N, bold: N) {
       select(
         vK.x.lessThan(1.5),
         glyph,
-        select(vK.x.lessThan(2.5), saturate(vL.w.sub(abs(vL.y)).div(px).add(0.5)), tri),
+        select(
+          vK.x.lessThan(2.5),
+          saturate(vL.w.sub(abs(vL.y)).div(px).add(0.5)),
+          select(vK.x.lessThan(3.5), tri, float(0)),
+        ),
       ),
     ),
     halo: select(
@@ -244,7 +260,7 @@ function coverage(vL: N, vK: N, bold: N) {
             .add(rim)
             .div(rim.add(sp.mul(0.4))),
         ),
-        float(0),
+        select(vK.x.lessThan(3.5), float(0), soft),
       ),
     ),
   };
@@ -357,7 +373,7 @@ export class HudMaterial {
         seen = mix(dull, dull.mul(vec3(1.5, 0.35, 0.3)), this.veil.y).mul(
           saturate(this.veil.x.sub(0.5).mul(2)).oneMinus(),
         );
-      return vec4(seen.mul(a).mul(this.gain), max(a.mul(0.78), hl.mul(0.34)));
+      return vec4(seen.mul(a).mul(this.gain), max(a.mul(0.78), hl.mul(RIM)));
     })();
     const m = rawMaterial('hud', vertex, fragment, {
       transparent: true,

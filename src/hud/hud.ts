@@ -65,7 +65,7 @@ export class Hud {
       M.pixel.value = 2 / outH;
       M.gain.value = 1;
       M.bold.value = 0.55;
-      this.flat(b, f, v, cam.aspect);
+      this.flat(b, f, v, cam.aspect, night);
     }
     b.end();
     this.mesh.visible = b.n > 0;
@@ -313,13 +313,19 @@ export class Hud {
   }
 
   /** Screen overlay for outside views; units are half screen heights. */
-  private flat(b: VectorBatch, f: FlightData, v: Snapshot, aspect: number) {
+  private flat(b: VectorBatch, f: FlightData, v: Snapshot, aspect: number, night: number) {
     const w = 0.0045,
       T = () => b.color(0.93, 0.97, 1, 0.94),
       X = Math.min(0.66, aspect * 0.34);
     T();
     b.reset();
     if (this.declutter === 2) return;
+    // street lamps are as large and as bright as the letters: a soft shade parts the writing from a city at night
+    const dark = 0.12 + 0.4 * night;
+    b.shade(0, 0.83, 0.52, 0.17, dark)
+      .shade(-X - 0.1, -0.05, 0.3, 0.2, dark)
+      .shade(X + 0.16, -0.05, 0.3, 0.2, dark);
+    if (this.declutter < 1) b.shade(0, -0.78, 0.66, 0.1, dark);
     // heading
     {
       const y = 0.86,

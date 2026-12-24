@@ -141,7 +141,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 - [x] Quality governor that never reduces the aircraft, cockpit, physics or nearby ground
 - [x] Optional overlay with frame rate, frame time, 1 % low, draws, triangles, physics time
 - [x] Endurance on the build machine: memory held after every flight, with WebGPU and WebGL 2 (`tools/dev/soak.mjs`)
-- [x] GPU memory counted at the resolution of the phone: 401 to 564 MB, depending on the quality level (`tools/dev/memory.mjs`)
+- [x] GPU memory counted at the resolution of the phone: 411 to 472 MB, depending on the quality level, and up to 108 MB more in a browser that stores multisampled pictures (`tools/dev/memory.mjs`)
 - [~] 20-minute session on the phone
 
 ## 25 Quality

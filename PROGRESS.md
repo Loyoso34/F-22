@@ -73,7 +73,7 @@ Application
 - The device test runs through its eight scenes and shows its report. On the build machine this was done without drawing, so its numbers there mean nothing.
 - Impact, loss screen, replay, scrubbing, restart, saved state and restored flight run in sequence without errors.
 - On an adapter without 32-bit float filtering, which many phones lack, every shader compiles (`tools/dev/strict.mjs`). Before the fix Three.js left out a sampler there and nothing would have been drawn.
-- WebKit's own shader compiler (`wgslc`, built from the sources of WebKitGTK 2.52.6) takes all 142 WGSL modules of the running game and translates them for Metal. The largest needs 5,000 of the 8,192 bytes of variables that Safari allows and Chrome does not check (`tools/dev/wgsl.mjs`).
+- WebKit's own shader compiler (`wgslc`, built from the sources of WebKitGTK 2.52.6) takes all 144 WGSL modules of the running game and translates them for Metal. The largest needs 5,440 of the 8,192 bytes of variables that Safari allows and Chrome does not check (`tools/dev/wgsl.mjs`).
 - The game runs in WebKitGTK 2.52.6, which shares its engine with Safari: it loads, real pointer input starts it and moves the stick, the sound engine plays, nothing throws, and menu, cockpit, islands, city and night look as in Chromium. The layout of 17 screens in both languages has the same elements in the same places, apart from a few pixels of text width. This version of WebKit has no WebGPU, so it drew with WebGL2 (`tools/dev/webkit.py`).
 - Endurance: three rounds through all 13 flights and the menu with WebGL2, with changing cameras, picture quality and replays, flying at up to Mach 1.8. From round 2 to round 3 script memory changes by 0.2 of 46 MB, GPU memory by 0.1 of 362 MB; shader programs stay at 121, textures at 84, page elements at 345; no errors (`tools/dev/soak.mjs`).
 - Simulation, streaming, effects and cameras take 0.7 to 1.3 ms per frame in the script engine of Safari (WebKitGTK) and 0.6 to 0.9 ms in that of Chromium on the build machine.
@@ -96,13 +96,13 @@ Drawing cost on the build machine (desktop CPU, software GPU, 480 x 220, quality
 The seconds in the last three rows only compare versions of the same shader with each other: a software renderer needs about a thousand times longer than a phone GPU.
 
 GPU memory at the resolution of the phone (2868 x 1320), downtown, every texture and buffer the game asks WebGPU for (`tools/dev/memory.mjs`)
-| Quality level | internal picture | textures | buffers | total |
-|---|---|---|---|---|
-| 0, lowest | 0.40 | 286 MB | 115 MB | 401 MB |
-| 3, start | 0.58 | 343 MB | 139 MB | 482 MB |
-| 6, finest | 0.77 (2208 x 1016) | 423 MB | 141 MB | 564 MB |
+| Quality level | internal picture | textures | buffers | total | multisampled picture and depth |
+|---|---|---|---|---|---|
+| 0, lowest | 0.40 | 261 MB | 150 MB | 411 MB | 29 MB |
+| 3, start | 0.58 | 285 MB | 150 MB | 435 MB | 61 MB |
+| 6, finest | 0.77 (2208 x 1016) | 319 MB | 153 MB | 472 MB | 108 MB |
 
-The largest single items at the finest level are the multisampled picture (72 MB) and its depth (36 MB), which are never stored.
+The multisampled picture and its depth are never stored: a browser that supports attachments in tile memory alone needs nothing for them, any other the amount in the last column on top.
 
 No physical device has been used. Frame rates, heat and memory on the phone are unknown until the device test (Settings, Graphics) is run there.
 
