@@ -77,10 +77,6 @@ export class AssetLoader {
   }
 }
 
-export interface GlbMesh {
-  name: string;
-  geometry: THREE.BufferGeometry;
-}
 /** Minimal reader for the project's own Meshopt-compressed GLB files. */
 export async function readGlb(b: Uint8Array): Promise<Map<string, THREE.BufferGeometry>> {
   await MeshoptDecoder.ready;

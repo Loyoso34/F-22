@@ -8,7 +8,6 @@ import type { TileStore } from './store';
 /** Smallest tile with its own data; levels double in size from here. */
 export const LEAF = 512;
 const LEVELS = 11,
-  ROOT = LEAF * 2 ** (LEVELS - 1),
   R_EARTH = 6.371e6;
 interface Node {
   key: number;
@@ -370,4 +369,3 @@ export class TileTree {
     return this.inFlight + this.ready.length;
   }
 }
-export const WORLD_ROOT = ROOT;

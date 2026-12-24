@@ -1751,4 +1751,3 @@ export const FLEET: { x: number; z: number; hdg: number; indoor?: boolean }[] = 
   { x: SPOTS.hangar.x * 1000 - 17.5, z: SPOTS.hangar.z * 1000, hdg: 90, indoor: true },
   ...[13104, 13128, 13152, 13764, 14090, 14114, 14138].map((x) => ({ x, z: -13898, hdg: 0 })),
 ];
-export const CITY_BOUNDS = { x0: -23.2, z0: -26, x1: 9.2, z1: 23 };

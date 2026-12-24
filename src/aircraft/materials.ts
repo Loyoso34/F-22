@@ -78,4 +78,3 @@ export const SURFACES: Record<string, Surf> = {
   hud_glass: s(0.02, 0.05, 0, KIND.GLOSS),
   hud_rim: s(0.02, 0.5),
 };
-export const DISPLAY_ORDER = ['scr_pmfd', 'scr_smfd_l', 'scr_smfd_r', 'scr_smfd_c', 'scr_ufd_l', 'scr_ufd_r'] as const;

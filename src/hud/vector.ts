@@ -2,7 +2,6 @@ import * as THREE from 'three/webgpu';
 import {
   Discard,
   Fn,
-  If,
   abs,
   attribute,
   dot,
@@ -14,7 +13,6 @@ import {
   min,
   mix,
   mod,
-  normalize,
   saturate,
   select,
   smoothstep,
@@ -388,4 +386,3 @@ export class HudMaterial {
     this.material = m;
   }
 }
-void [If, normalize];

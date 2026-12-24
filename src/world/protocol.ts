@@ -55,15 +55,6 @@ export interface TileResult {
   land: boolean;
   ms: number;
 }
-export interface WorldFiles {
-  'terrain.json': Uint8Array;
-  'macro.rdt': Uint8Array;
-  'metro.rdt': Uint8Array;
-  'canyon.rdt': Uint8Array;
-  'biome.rdt': Uint8Array;
-  'blocks.rdt': Uint8Array;
-  'rivers.bin': Uint8Array;
-}
 export const WORLD_FILES = [
   'terrain.json',
   'macro.rdt',

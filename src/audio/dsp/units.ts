@@ -126,7 +126,6 @@ export class Osc {
     return this.t[i] + (this.t[i + 1] - this.t[i]) * (x - i);
   }
 }
-export const clamp01 = (x: number) => (x < 0 ? 0 : x > 1 ? 1 : x);
 /** Soft limit: transparent below about 0.6, never beyond 1. */
 export const soft = (x: number) => {
   const a = Math.abs(x);

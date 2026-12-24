@@ -16,8 +16,6 @@ export interface RoadOut {
   solids: Float32Array;
   cars: Float32Array;
 }
-/** Wire segments: two end points, radius, brightness. */
-export const WIRE = 8;
 /** Positions of the towers as fractions of the bridge length. */
 export const TOWERS = { suspension: [0.27, 0.73], cable: [0.3, 0.7] } as const;
 

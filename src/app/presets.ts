@@ -1,4 +1,4 @@
-import { DEG, KT } from '../core/math';
+import { DEG } from '../core/math';
 import type { CamMode } from '../camera/rig';
 import type { Waypoint } from '../hud/data';
 import type { WeatherId } from '../weather/environment';
@@ -278,4 +278,3 @@ export const PRESETS: Preset[] = [
   p.z = -14.6;
   p.alt = 3.4 + 1.8 + (d * 1000 + 300) * Math.tan(3 * DEG);
 }
-export const speedOf = (p: { speed: number }) => (p.speed < 5 ? { mach: p.speed } : { cas: p.speed * KT });

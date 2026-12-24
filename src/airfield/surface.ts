@@ -1,6 +1,6 @@
 import * as THREE from 'three/webgpu';
 import { DEG, hyp } from '../core/math';
-import { AIRFIELDS, LINE, SPOTS, SUPPORT } from '../world/design';
+import { LINE, SPOTS, SUPPORT } from '../world/design';
 import type { Airfield, Runway } from '../world/design';
 import type { SurfaceDeps } from '../world/terrain';
 import { groundLight } from '../world/terrain';
@@ -691,4 +691,3 @@ export class AirfieldSurface {
     return rawMaterial('airfield', vertex, fragment, { alphaToCoverage: true, still: true });
   }
 }
-export const AIRFIELD_BY_ID = Object.fromEntries(AIRFIELDS.map((a) => [a.id, a]));

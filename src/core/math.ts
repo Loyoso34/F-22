@@ -17,7 +17,6 @@ export const smooth = (a: number, b: number, x: number) => {
   const t = sat((x - a) / (b - a));
   return t * t * (3 - 2 * t);
 };
-export const remap = (x: number, a: number, b: number, c: number, d: number) => c + (d - c) * sat((x - a) / (b - a));
 export const sign = (x: number) => (x < 0 ? -1 : 1);
 /** Length of a vector. `Math.hypot` guards against overflow, which costs several times as much and is not needed here. */
 export const hyp = (x: number, y: number) => Math.sqrt(x * x + y * y);
@@ -57,12 +56,6 @@ export function cross(out: V3, a: V3, b: V3): V3 {
   out[0] = x;
   out[1] = y;
   out[2] = z;
-  return out;
-}
-export function addScaled(out: V3, a: V3, b: V3, s: number): V3 {
-  out[0] = a[0] + b[0] * s;
-  out[1] = a[1] + b[1] * s;
-  out[2] = a[2] + b[2] * s;
   return out;
 }
 export function normalize(a: V3): V3 {
