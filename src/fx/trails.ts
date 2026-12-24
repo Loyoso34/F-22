@@ -5,13 +5,18 @@ import {
   cameraProjectionMatrix,
   cameraViewMatrix,
   cross,
+  dFdx,
+  dFdy,
   dot,
   exp,
+  exp2,
   float,
+  floor,
   instanceIndex,
   int,
   ivec2,
   length,
+  log2,
   max,
   min,
   mix,
@@ -157,7 +162,6 @@ export class Trails {
       return cameraProjectionMatrix.mul(cameraViewMatrix.mul(vec4(curve(P), 1)));
     })();
     const fragment = Fn(() => {
-      // looking along a diffuse trail one sees through so many billows that none of them stands out
       const d = vP.sub(F.camPos).toVar(),
         dist = length(d).toVar(),
         V = d.div(dist),
@@ -170,18 +174,39 @@ export class Trails {
                 .sin()
                 .mul(0.22)
             : float(0),
-        whole = s.twist > 0 ? float(1) : smoothstep(0.07, 0.34, vL.w),
+        // looking along a thin veil one sees through so many billows that none of them stands out; a dense trail hides
+        // all but the nearest
+        whole = s.twist > 0 ? float(1) : max(smoothstep(0.07, 0.34, vL.w), saturate(vL.z.mul(s.depth * 0.8))),
         m = v.mul(vQ.w).div(s.w0).toVar(),
-        l = u.div(s.w0).toVar(),
-        nz = texture(noise, vec2(l.div(74), m.div(41).add(l.div(911))))
-          .r.sub(0.5)
+        l = u.div(s.w0).toVar();
+      // Billows are about as long as wide, foreshortened ones too, because the nearer hide part of the farther. So the
+      // pattern grows along the trail with the angle of view, in octaves that stay fixed to the air and run into each other.
+      const k = max(log2(max(vL.w, 0.01)).negate(), 0).toVar(),
+        k0 = floor(k).toVar(),
+        f = smoothstep(0.15, 0.85, k.sub(k0)).toVar(),
+        even = float(1)
+          .div(f.mul(f).add(f.oneMinus().mul(f.oneMinus())).sqrt())
           .mul(whole)
           .toVar(),
-        nf = texture(noise, vec2(l.div(17), m.div(13).add(0.4)))
-          .g.sub(0.5)
-          .mul(whole)
-          .toVar();
-      const r = v.add(rope).add(nz.mul(0.55)).add(nf.mul(0.3)),
+        gx = vec2(dFdx(l), dFdx(m)).toVar(),
+        gy = vec2(dFdy(l), dFdy(m)).toVar();
+      const billows = (along: number, across: number, off: N): N => {
+        const at = (o: N): N => {
+          const per = vec2(exp2(o.negate()).div(along), 1 / across).toVar();
+          return texture(noise, vec2(l, m).mul(per).add(vec2(0, off)))
+            .grad(gx.mul(per), gy.mul(per))
+            .sub(0.5);
+        };
+        return mix(at(k0), at(k0.add(1)), f).mul(even);
+      };
+      const nz = billows(74, 41, l.div(911)).r.toVar(),
+        nf = billows(17, 13, float(0.4)).g.toVar(),
+        // from ahead or behind the trail is opaque, and only light and shadow tell its billows apart
+        front = s.twist > 0 ? float(0) : smoothstep(0.42, 0.12, vL.w).toVar();
+      const r = v
+          .add(rope)
+          .add(nz.mul(front.mul(0.5).add(0.55)))
+          .add(nf.mul(front.mul(0.35).add(0.3))),
         prof = exp(r.mul(r).mul(-3.4)).mul(smoothstep(1, 0.72, v.abs())),
         tau = prof
           .mul(vQ.z)
@@ -201,9 +226,16 @@ export class Trails {
       const nl = v
           .mul(vL.x)
           .add(saturate(v.mul(v).oneMinus()).sqrt().mul(vL.y))
-          .add(nf.mul(0.9))
-          .add(nz.mul(0.6)),
-        lit = mix(float(1), smoothstep(-1.1, 0.8, nl).mul(0.62).add(0.38), saturate(vL.z.mul(s.depth * 0.5)));
+          .add(nf.mul(front.mul(1.2).add(0.9)))
+          .add(nz.mul(front.mul(1.4).add(0.6))),
+        dense = saturate(vL.z.mul(s.depth * 0.5)).toVar(),
+        lit = mix(float(1), smoothstep(-1.1, 0.8, nl).mul(0.62).add(0.38), dense),
+        // the light of all the other billows fills the gaps with a bluish grey
+        gaps = mix(
+          vec3(0.62, 0.67, 0.75),
+          vec3(1),
+          smoothstep(-0.32, 0.18, nz.add(nf.mul(0.7))).max(dense.mul(front).oneMinus()),
+        );
       const col = L.mul(lit)
         .mul(hg(0.6).mul(0.75).add(0.085).add(0.05))
         .add(
@@ -211,7 +243,8 @@ export class Trails {
             .skyDiffuse(vec3(0, 1, 0))
             .add(light.skyDiffuse(vec3(0, -1, 0)))
             .mul(0.5),
-        );
+        )
+        .mul(gaps);
       const o = atm.aerial(col, dist, screenUV);
       return vec4(o.mul(a), a);
     })();

@@ -2,7 +2,7 @@
   {"name": "cold", "args": {"preset": "cold", "sw": {"canopy": true}, "run": 1, "frames": 4, "body": [-8.6, 1.1, -15.4, 0, 0.45, -2.4, 40]}},
   {"name": "takeoff", "args": {"preset": "takeoff", "run": 6.5, "script": [{"t": 0, "thrL": 1, "thrR": 1}], "sw": {"pbrake": false}, "body": [-6.4, 0.35, 15.0, 0.6, 0.55, 3.6, 42]}},
   {"name": "free", "args": {"preset": "free", "time": 9.5, "run": 1.5, "body": [-5.5, 2.0, 11.5, 0, 0.4, 3.0, 45]}},
-  {"name": "high", "args": {"preset": "high", "run": 2, "body": [-6.0, 3.4, -16.0, 0, 0.2, 0, 50]}},
+  {"name": "high", "args": {"preset": "high", "run": 10, "body": [-6.0, 3.4, -16.0, 0, 0.2, 0, 50]}},
   {"name": "supersonic", "args": {"preset": "supersonic", "run": 4, "script": [{"t": 0, "thrL": 1, "thrR": 1}], "body": [-14.5, 2.4, 11.0, 0, 0.1, 3.4, 46]}},
   {"name": "canyon", "args": {"preset": "canyon", "run": 5.0, "script": [{"t": 0, "thrL": 0.8, "thrR": 0.8}, {"t": 4.66, "roll": -1}], "body": [3.0, 3.6, 17.5, 0, 0.4, -6.0, 52]}},
   {"name": "landing", "args": {"preset": "landing", "run": 3, "body": [-7.0, -0.2, -15.5, 0, 0.0, -1.0, 38]}},
