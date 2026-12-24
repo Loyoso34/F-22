@@ -1,10 +1,12 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { buildChunk } from '../src/city/chunk';
 import { corridor, useRoads } from '../src/city/corridor';
 import { courses, foot } from '../src/city/golf';
 import type { Course } from '../src/city/golf';
 import { BlockMap, FLAG, GRIDS, K, gridAt, inStreet, toGrid, toWorld } from '../src/city/lattice';
+import { MeshBuf, PALETTE } from '../src/city/mesh';
 import { AIRFIELDS, GATE, PIERS, PITS } from '../src/world/design';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import type { WorldData } from '../src/world/shape';
@@ -178,5 +180,26 @@ describe('harbours, gate and river mouths', () => {
       if (!sails(x, z, 700)) shut++;
     }
     expect(shut).toBeLessThanOrEqual(1);
+  });
+});
+
+describe('buildings', () => {
+  it('get materials and colours that exist, in the whole city and at the golf clubs', () => {
+    const use = MeshBuf.prototype.use,
+      bad: string[] = [];
+    let where = '';
+    const spy = vi.spyOn(MeshBuf.prototype, 'use').mockImplementation(function (this: MeshBuf, mat, col, seed, ext) {
+      if (!Number.isInteger(mat) || !(col >= 0 && col < PALETTE.length) || Number.isNaN(seed ?? 0))
+        bad.push(`${where}: ${mat} ${col} ${seed}`);
+      return use.call(this, mat, col, seed, ext);
+    });
+    const at: number[][] = golf.map((c) => [c.route.club!.x, c.route.club!.z]);
+    for (let n = 0; n < 220; n++) at.push([((n * 7919) % 50000) - 25500, ((n * 5701) % 49000) - 27500]);
+    for (const [x, z] of at) {
+      where = `${x.toFixed()},${z.toFixed()}`;
+      buildChunk(S, map, 0, (Math.floor(x / 512) + 0.5) * 512, (Math.floor(z / 512) + 0.5) * 512);
+    }
+    spy.mockRestore();
+    expect(bad).toEqual([]);
   });
 });
