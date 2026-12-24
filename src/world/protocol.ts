@@ -1,3 +1,4 @@
+import { decodeRdt } from '../core/rdt';
 import type { WorldData } from './shape';
 
 /** Messages between the main thread and the world workers. */
@@ -73,7 +74,6 @@ export const WORLD_FILES = [
   'rivers.bin',
 ] as const;
 export async function decodeWorld(f: Record<string, Uint8Array>): Promise<WorldData> {
-  const { decodeRdt } = await import('../core/rdt');
   const [macro, metro, canyon, biome] = await Promise.all([
       decodeRdt(f['macro.rdt']),
       decodeRdt(f['metro.rdt']),
