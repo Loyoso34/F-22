@@ -40,6 +40,29 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
   const P = (i: number, o: number, dy: number) => [p.x[i] + p.rx[i] * o - cx, p.y[i] + dy, p.z[i] + p.rz[i] * o - cz],
     rib = (i: number, j: number, A: number[], B: number[]) =>
       b.quad(P(i, A[0], A[1]), P(i, B[0], B[1]), P(j, B[0], B[1]), P(j, A[0], A[1]));
+  /** The shares of a stretch along which the barrier on one side stands: all of it, unless something joins the road there. */
+  const stands = (i: number, j: number, side: number) => {
+      let o: number[][] = [[0, 1]];
+      const a = p.s[i],
+        l = p.s[j] - a;
+      for (const [s0, s1, q] of p.gaps)
+        if (q === side && s1 > a && s0 < a + l)
+          o = o
+            .flatMap(([u, v]) => [
+              [u, Math.min(v, (s0 - a) / l)],
+              [Math.max(u, (s1 - a) / l), v],
+            ])
+            .filter(([u, v]) => v - u > 1e-3);
+      return o;
+    },
+    at = (i: number, j: number, t: number, q: number[]) => {
+      const a = P(i, q[0], q[1]),
+        c = P(j, q[0], q[1]);
+      return [a[0] + (c[0] - a[0]) * t, a[1] + (c[1] - a[1]) * t, a[2] + (c[2] - a[2]) * t];
+    },
+    /** like `rib`, along a part of the stretch */
+    part = (i: number, j: number, [u, v]: number[], A: number[], B: number[]) =>
+      b.quad(at(i, j, u, A), at(i, j, u, B), at(i, j, v, B), at(i, j, v, A));
   const road = (i: number, j: number, a: number, w: number, ext: number, up: boolean) => {
     b.use(MAT.ROAD, p.kind === 'rural' ? 40 : 3, id * 7, ext | (up ? 0 : 64));
     strip(b, P(i, a, 0), P(i, a + w, 0), P(j, a + w, 0), P(j, a, 0), w, p.s[i], p.s[j]);
@@ -78,11 +101,7 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
     if (up) {
       const T = hung(p, i) ? 3.2 : p.w > 20 ? 1.9 : 1.6,
         k = hung(p, i) ? 0.72 : 0.55,
-        R: [number[], number[]][] = [
-          [
-            [h, 0.95],
-            [h, -0.5],
-          ],
+        under: [number[], number[]][] = [
           [
             [h, -0.5],
             [h * k, -T],
@@ -94,10 +113,6 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
           [
             [-h * k, -T],
             [-h, -0.5],
-          ],
-          [
-            [-h, -0.5],
-            [-h, 0.95],
           ],
         ];
       if (lod === 2) {
@@ -105,21 +120,44 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
         rib(i, j, [h, -T], [-h, -T]);
         rib(i, j, [-h, -T], [-h, 0.95]);
       } else {
-        for (const [A, B] of R) rib(i, j, A, B);
-        rib(i, j, [h - e, 0.95], [h, 0.95]);
-        rib(i, j, [-h, 0.95], [-h + e, 0.95]);
-        rib(i, j, [h - e, 0], [h - e, 0.95]);
-        rib(i, j, [-h + e, 0.95], [-h + e, 0]);
+        for (const [A, B] of under) rib(i, j, A, B);
+        for (const s of [1, -1]) {
+          const runs = stands(i, j, s),
+            whole = runs.length === 1 && runs[0][1] - runs[0][0] === 1,
+            face = (t: number[], a: number, ya: number, c: number, yc: number) =>
+              s > 0 ? part(i, j, t, [a, ya], [c, yc]) : part(i, j, t, [-c, yc], [-a, ya]);
+          face([0, 1], h, whole ? 0.95 : 0, h, -0.5);
+          for (const t of runs) {
+            face(t, h - e, 0, h - e, 0.95);
+            face(t, h - e, 0.95, h, 0.95);
+            if (whole) continue;
+            face(t, h, 0.95, h, 0);
+            // the ends beside the opening
+            for (const c of [0, 1]) {
+              if (t[c] === c) continue;
+              const x = s > 0 ? h - e : -h,
+                q = [
+                  [x, 0],
+                  [x + e, 0],
+                  [x + e, 0.95],
+                  [x, 0.95],
+                ].map((v) => at(i, j, t[c], v));
+              if (c) b.quad(q[1], q[0], q[3], q[2]);
+              else b.quad(q[0], q[1], q[2], q[3]);
+            }
+          }
+        }
       }
     } else if (p.kind !== 'rural') {
       rib(i, j, [h, 0], [h, -2.4]);
       rib(i, j, [-h, -2.4], [-h, 0]);
       if (lod === 0) {
         b.use(MAT.STEEL, 1, id);
-        for (const s of [-1, 1]) {
-          rib(i, j, [s * h, 0.45], [s * h, 0.78]);
-          rib(i, j, [s * h, 0.78], [s * h, 0.45]);
-        }
+        for (const s of [-1, 1])
+          for (const t of stands(i, j, s)) {
+            part(i, j, t, [s * h, 0.45], [s * h, 0.78]);
+            part(i, j, t, [s * h, 0.78], [s * h, 0.45]);
+          }
       }
     }
     if (dual && lod < 2) {
@@ -170,7 +208,9 @@ export function laneSlots(o: Slots, p: Path, s0: number, s1: number, cx: number,
   };
   const mid = p.n >> 1,
     core = Math.exp(-((hyp(p.x[mid], p.z[mid]) / 14000) ** 2)),
-    dens = (p.kind === 'freeway' ? 0.34 : p.kind === 'causeway' ? 0.32 : p.kind === 'ramp' ? 0.32 : 0.36) + 0.38 * core;
+    dens =
+      ((p.kind === 'freeway' ? 0.34 : p.kind === 'causeway' ? 0.32 : p.kind === 'ramp' ? 0.32 : 0.36) + 0.38 * core) *
+      p.flow;
   if (p.kind === 'ramp') {
     lane(0, 1, CLS.RAMP, dens, 0);
     return;

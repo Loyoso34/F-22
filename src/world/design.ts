@@ -3,7 +3,7 @@
  * Natural relief comes from the rasters; everything built by people starts here.
  */
 import { DESOLATION, MIRAGE, SIERRA } from './routes';
-import { hyp } from '../core/math';
+import { hyp, smooth } from '../core/math';
 
 export type Pt = [number, number];
 export interface Shape {
@@ -147,57 +147,172 @@ export function nautilusCurve(n = 72): Pt[] {
 const F = (pts: Pt[], h = 2.2, edge = 3, name?: string): Shape => ({ kind: 'fill', pts, h, edge, name });
 const C = (pts: Pt[], d = 3.2, edge = 3, name?: string): Shape => ({ kind: 'cut', pts, h: -d, edge, name });
 
-/** Finger canals: a trunk with side branches. Returns the cuts and the centre lines (for docks and houses). */
+/** An estate of side canals that open into a channel, through which the boats reach the bay. Lanes with houses run between them. */
 export interface CanalSet {
-  trunk: Pt[];
-  w: number;
-  fingers: { a: Pt; b: Pt }[];
+  name: string;
+  /** main channel: line, width, depth and half the width of its sloping sides. Walls stand along steep ones only */
+  channel: { p: Pt[]; w: number; d: number; edge: number }[];
+  /** width of the side canals */
   fw: number;
+  sides: {
+    /** neighbouring side canals, each from the middle of the channel to its closed end */
+    fingers: [Pt, Pt][];
+    /** from the middle of the channel to the place where a lane may begin, km */
+    start: number;
+    /** line of the street grid at which the lanes end */
+    street: { col?: number; row?: number };
+  }[];
 }
+const canals = (n: number, f: (i: number) => [Pt, Pt]) => Array.from({ length: n }, (_, i) => f(i));
 export const CANALS: CanalSet[] = [
   {
-    trunk: [
-      [2.95, -7.72],
-      [1.4, -7.72],
-      [0.2, -7.72],
-      [-1.3, -7.72],
+    // between two streets of the northern city, whose cross streets run on as its lanes
+    name: 'Canal Haven',
+    channel: [
+      {
+        p: [
+          [2.45, -7.72],
+          [-1.27, -7.72],
+        ],
+        w: 0.052,
+        d: 3.2,
+        edge: 3,
+      },
+      {
+        p: [
+          [2.38, -7.72],
+          [2.62, -7.725],
+          [2.95, -7.76],
+        ],
+        w: 0.05,
+        d: 2.9,
+        edge: 13,
+      },
     ],
-    w: 0.052,
     fw: 0.036,
-    fingers: Array.from({ length: 17 }, (_, i) => ({
-      a: [2.0 - i * 0.19, -7.72] as Pt,
-      b: [2.0 - i * 0.19, -8.36 + (i % 3) * 0.07] as Pt,
-    })),
+    sides: [
+      {
+        fingers: canals(16, (i) => [
+          [1.837 - i * 0.19, -7.72],
+          [1.837 - i * 0.19, -8.49 + (i % 3) * 0.035],
+        ]),
+        start: 0.05,
+        street: { row: -90 },
+      },
+      {
+        fingers: canals(16, (i) => [
+          [1.776 - i * 0.19, -7.72],
+          [1.776 - i * 0.19, -7.472],
+        ]),
+        start: 0.05,
+        street: { row: -78 },
+      },
+    ],
   },
   {
-    trunk: [
-      [-1.55, 7.0],
-      [-1.72, 7.6],
-      [-1.86, 8.3],
-      [-1.95, 9.15],
+    // the canals open to the bay itself; their channel runs along the beach
+    name: 'Coral Fingers',
+    channel: [
+      {
+        p: [
+          [-0.75, 6.98],
+          [-0.82, 7.125],
+          [-0.885, 7.315],
+          [-0.95, 7.505],
+          [-0.997, 7.695],
+          [-1.038, 7.885],
+          [-1.082, 8.075],
+          [-1.13, 8.265],
+          [-1.175, 8.455],
+          [-1.198, 8.645],
+          [-1.204, 8.835],
+          [-1.22, 9.025],
+          [-1.238, 9.215],
+          [-1.243, 9.33],
+        ],
+        w: 0.044,
+        d: 2.9,
+        edge: 14,
+      },
+      {
+        p: [
+          [-1.04, 7.885],
+          [-0.86, 7.95],
+          [-0.55, 7.93],
+          [-0.2, 7.99],
+          [0.12, 8.13],
+          [0.62, 8.3],
+        ],
+        w: 0.05,
+        d: 2.8,
+        edge: 14,
+      },
     ],
-    w: 0.05,
     fw: 0.034,
-    fingers: Array.from({ length: 12 }, (_, i) => ({
-      a: [-1.62 - i * 0.03, 7.05 + i * 0.185] as Pt,
-      b: [-0.55 - i * 0.055, 7.05 + i * 0.185] as Pt,
-    })),
+    sides: [
+      {
+        fingers: canals(12, (i) => {
+          const m = [820, 885, 950, 997, 1038, 1082, 1130, 1175, 1198, 1204, 1220, 1238][i] / 1000,
+            z = 7.125 + i * 0.19;
+          return [
+            [-m, z],
+            [-2.283 - 0.034 * smooth(0, 11, i) - (i % 2) * 0.02, z],
+          ];
+        }),
+        start: 0.2,
+        street: { col: -12 },
+      },
+    ],
   },
   {
-    trunk: [
-      [-2.6, 13.1],
-      [-3.6, 13.1],
-      [-4.6, 13.1],
+    // from the shore to the freeway
+    name: 'South Canals',
+    channel: [
+      {
+        p: [
+          [-1.29, 13.0625],
+          [-3.33, 13.0625],
+        ],
+        w: 0.05,
+        d: 3.2,
+        edge: 3,
+      },
+      {
+        p: [
+          [-1.36, 13.0625],
+          [-1.24, 13.075],
+          [-1.1, 13.17],
+          [-0.98, 13.38],
+        ],
+        w: 0.05,
+        d: 2.9,
+        edge: 13,
+      },
     ],
-    w: 0.05,
     fw: 0.036,
-    fingers: Array.from({ length: 11 }, (_, i) => ({
-      a: [-2.75 - i * 0.19, 13.1] as Pt,
-      b: [-2.75 - i * 0.19, 13.75 - (i % 2) * 0.08] as Pt,
-    })),
+    sides: [
+      {
+        fingers: canals(8, (i) => [
+          [-1.841 - i * 0.19, 13.0625],
+          [-1.841 - i * 0.19, 13.99 - (i % 2) * 0.03],
+        ]),
+        start: 0.05,
+        street: { row: 148 },
+      },
+      {
+        fingers: canals(10, (i) => [
+          [-1.512 - i * 0.19, 13.0625],
+          [-1.512 - i * 0.19, 12.702],
+        ]),
+        start: 0.05,
+        street: { row: 133 },
+      },
+    ],
   },
 ];
 
+/** Distance of the ring road from the middle line of a lantern island, km. */
+export const LANTERN_RING = 0.072;
 export const LANTERNS: Pt[] = [2.12, 2.87, 3.62, 4.37, 5.12, 5.87].map((x, i) => [x, -2.42 - 0.02 * i]);
 export const STARS: [Pt, Pt][] = [
   [
@@ -205,8 +320,8 @@ export const STARS: [Pt, Pt][] = [
     [3.95, -0.9],
   ],
   [
-    [4.3, -1.16],
-    [4.95, -1.08],
+    [4.86, -1.19],
+    [4.92, -0.62],
   ],
   [
     [5.45, -1.0],
@@ -286,6 +401,23 @@ export const SHAPES: Shape[] = [
   ),
   F(capsule([4.25, -7.42], [4.75, -7.3], 0.2), 2.1, 2.5, 'north-bay'),
   F(capsule([5.35, -7.22], [5.85, -7.12], 0.19), 2.1, 2.5, 'north-bay'),
+  // the bank beside the next island tapers off into the bay instead of ending along straight lines
+  C(
+    [
+      [6.72, 5.78],
+      [6.46, 5.77],
+      [6.4, 5.82],
+      [6.27, 5.86],
+      [6.22, 5.97],
+      [6.08, 6.02],
+      [6.04, 6.12],
+      [6.12, 6.2],
+      [6.45, 6.18],
+      [6.72, 6.02],
+    ],
+    2.1,
+    55,
+  ),
   F(
     [
       [5.35, 5.72],
@@ -404,7 +536,10 @@ export const SHAPES: Shape[] = [
     2.5,
     'ramp',
   ),
-  ...CANALS.flatMap((c) => [C(ribbon(c.trunk, c.w)), ...c.fingers.map((f) => C(capsule(f.a, f.b, c.fw / 2, 5)))]),
+  ...CANALS.flatMap((c) => [
+    ...c.channel.map((q) => C(ribbon(q.p, q.w), q.d, q.edge)),
+    ...c.sides.flatMap((q) => q.fingers.map(([a, b]) => C(capsule(a, b, c.fw / 2, 5)))),
+  ]),
 ];
 
 // ------------------------------------------------------------------ airfields
@@ -693,6 +828,12 @@ export interface Road {
   /** drawn by the street grid, listed here only for maps */
   grid?: boolean;
   bridges?: { a: number; b: number; h: number; type: 'girder' | 'suspension' | 'cable' }[];
+  /** name of the road, earlier in this list, from whose edge it starts; it ends on a lane */
+  from?: string;
+  /** crossings with lanes, km: no barriers there */
+  open?: Pt[];
+  /** share of the usual traffic */
+  flow?: number;
 }
 export const ROADS: Road[] = [
   {
@@ -799,7 +940,8 @@ export const ROADS: Road[] = [
       [5.87, -2.52],
       [7.05, -2.56],
     ],
-    bridges: [{ a: 0, b: 1, h: 5, type: 'girder' }],
+    // comes down to the ground on every island, where it crosses both sides of the ring road
+    open: LANTERNS.flatMap(([x, z]) => [-1, 1].map((e): Pt => [x + e * LANTERN_RING, z])),
   },
   {
     name: 'Meridian Causeway',
@@ -949,6 +1091,54 @@ export const ROADS: Road[] = [
     ],
   },
   { name: 'Desolation Road', kind: 'rural', w: 11, lanes: 2, pts: DESOLATION },
+  // the residents' bridges: from a causeway, at the height of its deck, down to the lane of an island
+  {
+    name: 'Star Bridge West',
+    kind: 'causeway',
+    w: 12,
+    lanes: 2,
+    flow: 0.35,
+    from: 'Harbor Causeway',
+    pts: [
+      [3.43, -0.487],
+      [3.4994, -0.9554],
+    ],
+  },
+  {
+    name: 'Star Bridge Middle',
+    kind: 'causeway',
+    w: 12,
+    lanes: 2,
+    flow: 0.35,
+    from: 'Harbor Causeway',
+    pts: [
+      [4.826, -0.203],
+      [4.939, -0.44],
+      [4.9263, -0.5603],
+    ],
+  },
+  {
+    name: 'Star Bridge East',
+    kind: 'causeway',
+    w: 12,
+    lanes: 2,
+    flow: 0.35,
+    from: 'Harbor Causeway',
+    pts: [
+      [5.555, 0.109],
+      [5.682, -0.2],
+      [5.6369, -0.3624],
+    ],
+  },
+  {
+    name: 'Nautilus Bridge',
+    kind: 'causeway',
+    w: 12,
+    lanes: 2,
+    flow: 0.35,
+    from: 'North Bay Causeway',
+    pts: [[4.42, -7.352], [4.3, -6.83], ...nautilusCurve(180).slice(-2).reverse()],
+  },
 ];
 
 // ------------------------------------------------------------------ districts
@@ -1090,7 +1280,7 @@ export const DISTRICTS: District[] = [
       [-2.4, 9.4],
     ],
   },
-  { name: 'South Canals', kind: 'villa', pts: rect(-5.0, 12.6, -2.3, 14.1) },
+  { name: 'South Canals', kind: 'villa', pts: rect(-3.45, 12.63, -1.0, 14.06) },
   // Key Solano: a golf course winds from the northern links to the park, shops at the end of the causeway, towers and villas on the ocean, small houses on the bay
   {
     name: 'Solano Links',

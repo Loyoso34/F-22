@@ -273,7 +273,10 @@ export class Ocean {
               .g.sub(0.5),
           ).toVar(),
           hb = own.mul(0.7).add(0.75),
-          zone = smoothstep(hb, hb.mul(0.72), bed).mul(smoothstep(-0.02, 0.1, bed)),
+          // on banks far from any shore the way to the waterline is not known, and nothing breaks there
+          zone = smoothstep(hb, hb.mul(0.72), bed)
+            .mul(smoothstep(-0.02, 0.1, bed))
+            .mul(smoothstep(0.985, 0.88, cc.a)),
           wf = bed.mul(1.1).add(1);
         const front = smoothstep(0, 0.5, back)
             .mul(smoothstep(wf.add(2.8), wf.mul(0.6), back))

@@ -6,7 +6,8 @@ import { construction, midrise, shops, storage, tankFarm, tower, warehouse } fro
 import type { Build } from './buildings';
 import { corridor } from './corridor';
 import { Dice, dock, dwelling, villa } from './houses';
-import { hoods, walk } from './hoods';
+import { hoods } from './hoods';
+import { lanes } from './lanes';
 import { LANDMARKS, landmark, onPlaza } from './landmarks';
 import { SITES, harbour } from './harbour';
 import { GRIDS, K, isArt, toGrid, toWorld } from './lattice';
@@ -447,63 +448,6 @@ function villaLot(
     );
   }
 }
-/** Private roads of the villa districts and the promenade along their sea walls. */
-function lanes(q: Out, S: WorldShape, x0: number, z0: number, size: number, cx: number, cz: number) {
-  const { b } = q;
-  b.frame(0, 0, 0);
-  for (const h of hoods(S))
-    for (const l of h.lanes) {
-      const p = walk(l.p, 16),
-        y = 0.14;
-      for (let i = 1; i < p.length; i++) {
-        const a = p[i - 1],
-          c = p[i],
-          mx = (a[0] + c[0]) / 2,
-          mz = (a[1] + c[1]) / 2;
-        if (mx < x0 || mx >= x0 + size || mz < z0 || mz >= z0 + size) continue;
-        const n0 = p[Math.max(0, i - 2)],
-          n1 = p[Math.min(p.length - 1, i + 1)],
-          na = nor(n0, c),
-          nc = nor(a, n1),
-          w = l.w / 2,
-          ha = S.at(a[0], a[1]) + y,
-          hc = S.at(c[0], c[1]) + y;
-        const Q = (o: number[], n: number[], s: number, yy: number) => [o[0] - cx + n[0] * s, yy, o[1] - cz + n[1] * s];
-        b.use(MAT.ROAD, 40, 7, 32);
-        strip(b, Q(a, na, -w, ha), Q(a, na, w, ha), Q(c, nc, w, hc), Q(c, nc, -w, hc), l.w, a[4], c[4]);
-        b.use(MAT.SLAB, 39, 3);
-        for (const s of [-1, 1]) {
-          const e0 = Q(a, na, s * (w + 0.1), ha + 0.12),
-            e1 = Q(a, na, s * (w + 1.7), ha + 0.12),
-            f1 = Q(c, nc, s * (w + 1.7), hc + 0.12),
-            f0 = Q(c, nc, s * (w + 0.1), hc + 0.12);
-          if (s > 0) strip(b, e0, e1, f1, f0, 1.6, a[4], c[4]);
-          else strip(b, e1, e0, f0, f1, 1.6, a[4], c[4]);
-        }
-        if (i % 2 === 0) {
-          const s = w + 1.2;
-          lampPost(
-            q,
-            a[0] + na[0] * s,
-            a[1] + na[1] * s,
-            S.at(a[0], a[1]),
-            Math.atan2(-na[1], -na[0]),
-            5.5,
-            650,
-            cx,
-            cz,
-          );
-          b.frame(0, 0, 0);
-        }
-      }
-    }
-}
-const nor = (a: number[], c: number[]) => {
-  const dx = c[0] - a[0],
-    dz = c[1] - a[1],
-    l = hyp(dx, dz) || 1;
-  return [-dz / l, dx / l];
-};
 /** Upward-facing ribbon quad: left/right at the start, right/left at the end; u across, v along. */
 export function strip(
   b: MeshBuf,

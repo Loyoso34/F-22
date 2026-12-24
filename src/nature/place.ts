@@ -3,7 +3,7 @@ import { smooth, hyp } from '../core/math';
 import { Rng } from '../core/rng';
 import { corridor, roadside } from '../city/corridor';
 import { footprints } from '../city/chunk';
-import { hoods } from '../city/hoods';
+import { TURN, hoods } from '../city/hoods';
 import type { VLot } from '../city/hoods';
 import { LANDMARKS, onPlaza } from '../city/landmarks';
 import { BAY, MARGIN, ROWS } from '../city/parking';
@@ -62,7 +62,13 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
           Math.min(l.p[i][1], l.p[i - 1][1]) < cz + 300 &&
           Math.max(l.p[i][1], l.p[i - 1][1]) > cz - 300
         )
-          lanes.push([...l.p[i - 1], ...l.p[i]]);
+          lanes.push([l.p[i - 1][0], l.p[i - 1][1], l.p[i][0], l.p[i][1], 8]);
+    // round turning places at dead ends
+    for (const l of h.lanes)
+      l.ends.forEach((k, i) => {
+        const [x, z] = l.p[i ? l.p.length - 1 : 0];
+        if (k === 'turn' && Math.abs(x - cx) < 300 && Math.abs(z - cz) < 300) lanes.push([x, z, x + 0.1, z, TURN + 3]);
+      });
   }
   const taken = (x: number, z: number) => {
     for (const l of lots) {
@@ -76,7 +82,7 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
       const ex = l[2] - l[0],
         ez = l[3] - l[1],
         t = Math.min(1, Math.max(0, ((x - l[0]) * ex + (z - l[1]) * ez) / (ex * ex + ez * ez)));
-      if (hyp(x - l[0] - ex * t, z - l[1] - ez * t) < 8) return true;
+      if (hyp(x - l[0] - ex * t, z - l[1] - ez * t) < l[4]) return true;
     }
     return false;
   };

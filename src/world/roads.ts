@@ -37,6 +37,10 @@ export interface Path {
   deep: Uint8Array;
   /** width of the slopes of a cutting relative to the usual one; they close in towards the mouth of a tunnel */
   slope: Float32Array;
+  /** openings in the barriers where another road or a lane joins: from and to in metres along the road, side (1 right, -1 left) */
+  gaps: [number, number, number][];
+  /** share of the usual traffic */
+  flow: number;
 }
 export const STEP = 20;
 /** How far a cutting reaches into the mouth of a tunnel, in metres. The portal covers what lies open. */
@@ -94,6 +98,49 @@ function align(pts: readonly (readonly number[])[], R0: number): [number, number
   return out;
 }
 
+/** The place on a road that is nearest to a point: distance from the middle line, metres along the road, sample, height. */
+function foot(p: Path, x: number, z: number) {
+  const o = { d: 1e9, s: 0, i: 0, y: 0 };
+  for (let i = 0; i < p.n - 1; i++) {
+    const ex = p.x[i + 1] - p.x[i],
+      ez = p.z[i + 1] - p.z[i],
+      t = sat(((x - p.x[i]) * ex + (z - p.z[i]) * ez) / (ex * ex + ez * ez)),
+      d = hyp(x - p.x[i] - ex * t, z - p.z[i] - ez * t);
+    if (d < o.d) {
+      o.d = d;
+      o.i = i;
+      o.s = lerp(p.s[i], p.s[i + 1], t);
+      o.y = lerp(p.y[i], p.y[i + 1], t);
+    }
+  }
+  return o;
+}
+/** Leads one end of a profile to a given height, over a stretch long enough to stay easy to drive. */
+function settle(p: Path, end: 0 | 1, y: number) {
+  const e = end ? p.n - 1 : 0,
+    d = y - p.y[e],
+    k = Math.min(p.n - 1, Math.max(5, Math.ceil(Math.abs(d) / 0.45)));
+  for (let i = 0; i < k; i++) p.y[end ? e - i : i] += d * smooth(k, 0, i);
+}
+
+/** Brings a causeway down to the level of the streets it crosses; between two crossings on one island it stays there. */
+function land(p: Path, at: { s: number; i: number }[]) {
+  const q = [...at].sort((a, b) => a.s - b.s);
+  for (let i = 0; i < p.n; i++) {
+    let d = 1e9,
+      g = 0;
+    q.forEach((c, k) => {
+      const a = q[k - 1],
+        e = a && c.s - a.s < 250 && p.s[i] > a.s && p.s[i] < c.s ? 0 : Math.abs(p.s[i] - c.s);
+      if (e < d) {
+        d = e;
+        g = p.g[c.i];
+      }
+    });
+    p.y[i] = lerp(p.y[i], g + 0.4, smooth(115, 15, d));
+  }
+}
+
 /** Is the deck carried by cables here? */
 export const hung = (p: Path, i: number) =>
   p.bridges.some((b) => {
@@ -113,15 +160,16 @@ export class RoadNet {
   t = 0;
   y = 0;
   constructor(ground: Ground) {
+    const joins: { p: Path; main: Path }[] = [],
+      crossings: { p: Path; at: readonly (readonly number[])[] }[] = [];
     for (const r of ROADS) {
       if (r.grid) continue;
-      const p = this.add(
-        r.name,
-        r.kind as PathKind,
-        r.w,
-        r.lanes,
-        align(r.pts, r.kind === 'freeway' ? 1400 : r.kind === 'rural' ? 420 : 520),
-      );
+      const main = r.from ? this.paths.find((q) => q.name === r.from) : undefined,
+        line = align(r.pts, r.kind === 'freeway' ? 1400 : r.kind === 'rural' ? 420 : 520),
+        p = this.add(r.name, r.kind as PathKind, r.w, r.lanes, main ? this.outside(main, line) : line);
+      p.flow = r.flow ?? 1;
+      if (main) joins.push({ p, main });
+      if (r.open) crossings.push({ p, at: r.open });
       for (const b of r.bridges ?? [])
         p.bridges.push({
           i0: Math.round(b.a * (p.n - 1)),
@@ -134,6 +182,19 @@ export class RoadNet {
     for (const p of this.paths) this.survey(p, ground);
     this.profiles(ends);
     this.junctions(ends, ground);
+    for (const { p, main } of joins) {
+      // starts at the height of the deck it leaves and ends level with a lane
+      const f = foot(main, p.x[0], p.z[0]),
+        side = Math.sign((p.x[1] - p.x[0]) * main.rx[f.i] + (p.z[1] - p.z[0]) * main.rz[f.i]);
+      settle(p, 0, f.y);
+      settle(p, 1, p.g[p.n - 1] + 0.14);
+      main.gaps.push([f.s - p.w / 2, f.s + p.w / 2, side]);
+    }
+    for (const { p, at } of crossings) {
+      const f = at.map((q) => foot(p, q[0] * 1000, q[1] * 1000));
+      land(p, f);
+      for (const { s } of f) p.gaps.push([s - 6.2, s + 6.2, 1], [s - 6.2, s + 6.2, -1]);
+    }
     for (const p of this.paths) this.finish(p);
     this.paths.forEach((p) => {
       for (let i = 0; i < p.n - 1; i++) {
@@ -151,6 +212,20 @@ export class RoadNet {
           }
       }
     });
+  }
+  /** The part of a line that lies beyond the edge of the road it starts on. */
+  private outside(main: Path, line: [number, number][]): [number, number][] {
+    const h = main.w / 2;
+    let k = 0,
+      a = foot(main, line[0][0], line[0][1]).d,
+      b = a;
+    while (k < line.length - 2 && b < h) {
+      a = b;
+      b = foot(main, line[++k][0], line[k][1]).d;
+    }
+    if (!k) return line;
+    const t = (h - a) / (b - a);
+    return [[lerp(line[k - 1][0], line[k][0], t), lerp(line[k - 1][1], line[k][1], t)], ...line.slice(k)];
   }
   private add(
     name: string,
@@ -188,6 +263,8 @@ export class RoadNet {
         bridges: [],
         deep: new Uint8Array(n),
         slope: new Float32Array(n),
+        gaps: [],
+        flow: 1,
       };
     for (let i = 0, k = 1; i < n; i++) {
       const s = (L * i) / (n - 1);

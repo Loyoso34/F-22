@@ -5,7 +5,7 @@ import { fbm2, hash01, noise2 } from '../world/noise';
 import { Poly } from '../world/shape';
 import type { WorldShape } from '../world/shape';
 import type { Painter } from '../world/tilegen';
-import { hoods } from './hoods';
+import { TURN, hoods } from './hoods';
 import type { Hood } from './hoods';
 import { corridor } from './corridor';
 import { FLAG, K, gridAt, toGrid } from './lattice';
@@ -364,7 +364,12 @@ export class CityPainter implements Painter {
         set(t, WATER, R(-5, 5, pool, pool + 4.5) * 0.9, 0.97);
       });
     }
-    for (const l of d.lanes)
+    for (const l of d.lanes) {
+      l.ends.forEach((k, i) => {
+        if (k !== 'turn' || cell > 30) return;
+        const [ax, az] = l.p[i ? l.p.length - 1 : 0];
+        box(ax, az, TURN + cell, (x, z, t) => set(t, ROAD, 1 - smooth(TURN - e, TURN + e, hyp(x - ax, z - az)), 0.97));
+      });
       for (let i = 1; i < l.p.length; i++) {
         const [ax, az] = l.p[i - 1],
           [bx, bz] = l.p[i],
@@ -378,5 +383,6 @@ export class CityPainter implements Painter {
             set(t, ROAD, 1 - smooth(l.w / 2 - e, l.w / 2 + e, dd), 0.97);
           });
       }
+    }
   }
 }
