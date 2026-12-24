@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAT, MeshBuf, POS_K } from '../src/city/mesh';
+import { MAT, MeshBuf, POS_K, coarse, gather, join } from '../src/city/mesh';
 import type { MeshData } from '../src/city/mesh';
 import { airliner, disc, fuselage, loft, powerCart, vehicle, wheel } from '../src/city/parts';
 import type { Vehicle } from '../src/city/parts';
@@ -242,5 +242,51 @@ describe('nobody can look into a model from outside', () => {
         }
       }
     }
+  });
+});
+
+describe('meshes gathered into one', () => {
+  it('stay where they were, within the coarser steps', () => {
+    const box = (x: number, y: number) => {
+      const b = new MeshBuf(1);
+      b.use(MAT.GLOSS, 0, 1);
+      b.box(x, 0, 20, 30, 0, y, true, true);
+      return b.done();
+    };
+    const parts = [
+        { x: 1000, z: -500, m: box(3, 12) },
+        { x: -2600, z: 3100, m: box(0, 24) },
+      ],
+      m = gather(parts, 200, 100, 8)!,
+      k = 8 / POS_K;
+    expect(m.tris).toBe(parts[0].m.tris + parts[1].m.tris);
+    let i = 0;
+    for (const p of parts)
+      for (let v = 0; v < p.m.count; v++, i++) {
+        const at = [0, 1, 2].map((c) => m.pos[i * 4 + c] * k),
+          was = [0, 1, 2].map((c) => p.m.pos[v * 4 + c] / POS_K);
+        expect(Math.abs(at[0] + 200 - was[0] - p.x)).toBeLessThan(0.07);
+        expect(Math.abs(at[1] - was[1])).toBeLessThan(0.07);
+        expect(Math.abs(at[2] + 100 - was[2] - p.z)).toBeLessThan(0.07);
+      }
+    expect(Math.max(...m.idx)).toBe(m.count - 1);
+  });
+  it('know how far they reach, whatever is taken away or put together', () => {
+    const b = new MeshBuf(2);
+    b.use(MAT.GLOSS, 0, 1);
+    b.box(100, -40, 2, 2, 0, 30, true, true);
+    b.box(0, 0, 40, 40, 0, 200, true, true);
+    const m = b.done(),
+      far = (q: MeshData, scale: number) => {
+        let r = 0;
+        for (let i = 0; i < q.count; i++) r = Math.max(r, Math.hypot(...q.pos.subarray(i * 4, i * 4 + 3)));
+        return (r * scale) / POS_K;
+      };
+    expect(m.rad).toBeCloseTo(far(m, 2), 6);
+    expect(m.rad).toBeGreaterThan(199);
+    for (const q of [coarse(m, 500, 2), join(m, m)]) expect(q.rad).toBeGreaterThanOrEqual(far(q, 2));
+    const g = gather([{ x: 3000, z: 0, m: { ...m, pos: m.pos.map((v) => v * 2) } }], 0, 0, 8)!;
+    expect(g.rad).toBeCloseTo(far(g, 8), 6);
+    expect(g.rad).toBeGreaterThan(3000);
   });
 });

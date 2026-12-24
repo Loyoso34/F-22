@@ -319,6 +319,8 @@ function lot(
   frame: (p: number, r: number, turn?: number) => void,
 ) {
   const { lod } = q,
+    // seen from afar the city consists of its towers, but a small town would be gone without its hotels and shops
+    sparse = lod === 3 && k.g.id < 2,
     r = new Dice(s, 12),
     kd = k.k,
     sg = row ? -1 : 1;
@@ -341,7 +343,7 @@ function lot(
       construction(q, s, W2, d - 3, H * 0.8);
       return;
     }
-    if (lod === 3 && H < 25) return;
+    if (sparse && H < 25) return;
     tower(q, s, W2, d - 3, H, r.chance(kd === K.CORE ? 0.62 : kd === K.FINANCE ? 0.4 : 0.28));
     return;
   }
@@ -360,13 +362,13 @@ function lot(
   if (kd === K.BAYSIDE) {
     const e = hash01(k.i, k.j * 3 + i, 304);
     if (e < 0.35) {
-      if (lod < 3) midrise(q, s, w * 0.72, d * 0.4, 4 + r.int(5));
+      if (!sparse) midrise(q, s, w * 0.72, d * 0.4, 4 + r.int(5));
       return;
     }
     tower(q, s, w - 6, Math.min(d, 74) - 6, 34 + 86 * e * e, false, { podium: r.int(4) });
     return;
   }
-  if (lod === 3) return;
+  if (sparse) return;
   if (kd === K.DECO) {
     if (r.chance(0.06)) return;
     frame(0, -sg * (d * 0.5 - 3 - d * 0.33));

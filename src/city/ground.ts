@@ -40,8 +40,8 @@ import { TOWNS } from '../world/design';
 import { dataTexture } from '../render/gpu';
 import type { FrameUniforms } from '../render/lighting';
 import { WRAP, repeats } from '../render/space';
-import { GRIDS, K, MAP_H, MAP_W, METRO } from './lattice';
-import type { BlockMap, Grid } from './lattice';
+import { GRIDS, K, MAP_H, MAP_W, METRO, extent, nearestTowns } from './lattice';
+import type { BlockMap } from './lattice';
 import { NIT, bandAA, carHashNode, hash21, stripe } from './material';
 import { PALETTE } from './mesh';
 import { portGround } from './portground';
@@ -49,26 +49,33 @@ import { ROOFS, ROOFS_DESERT, ROOFS_WHITE, WALLS } from './lots';
 import { BAY, BAY_MAX, KERB_MAX, MARGIN, PARK_FAR, ROWS, SPACE, YARD_MAX } from './parking';
 import { COLOURS } from './slots';
 
+/** Grids the shader knows at a time: city, barrier island and four towns. */
+const USED = [0, 1, 2, 3, 4, 5];
+const ARID = new Set(GRIDS.filter((g) => TOWNS.some((t) => t.name === g.name && t.kind === 'desert-town')));
+
 /** Streets, pavements, lots, pools and distant roofs, evaluated per pixel from the block map. Mirrors lots.ts. */
 export class UrbanGround {
   readonly map: THREE.DataTexture;
-  /** origin of the floating frame relative to each grid in use: city, barrier island, nearest town */
+  /** origin of the floating frame relative to each grid in use: city, barrier island, the nearest towns */
   private readonly off = uniformArray(
-    [0, 1, 2].map(() => new THREE.Vector4()),
+    USED.map(() => new THREE.Vector4()),
     'vec4',
   );
+  /** place in the block map, block pitch along u, and 1 in the desert */
   private readonly tn = uniformArray(
-    [0, 1, 2].map(() => new THREE.Vector4()),
+    USED.map(() => new THREE.Vector4()),
     'vec4',
   );
   /** first and end cell of each of these grids along both axes */
   private readonly ex = uniformArray(
-    [0, 1, 2].map(() => new THREE.Vector4()),
+    USED.map(() => new THREE.Vector4()),
     'vec4',
   );
   readonly abs = uniform(new THREE.Vector2());
-  /** centre and half extent of the nearest town, and 1 if it lies in the desert */
-  private readonly box = uniform(new THREE.Vector4());
+  /** centres and half extents of the towns in use, one per component */
+  private readonly townX = uniform(new THREE.Vector4());
+  private readonly townZ = uniform(new THREE.Vector4());
+  private readonly townR = uniform(new THREE.Vector4());
   /** beyond this distance houses exist only as painted roofs, and larger buildings beyond the second value */
   readonly houseFar = uniform(2300);
   readonly bigFar = uniform(7500);
@@ -98,42 +105,29 @@ export class UrbanGround {
     this.map = dataTexture(m.d, MAP_W, MAP_H, THREE.RGBAFormat, THREE.UnsignedByteType, {});
     this.map.minFilter = this.map.magFilter = THREE.NearestFilter;
   }
-  /** Call every frame: the nearest town becomes the third grid. */
+  /** Call every frame: beside the two grids of the city the nearest towns are in use. */
   update(o: V3, cam: V3) {
-    let t = GRIDS[2],
-      b = 1e18;
-    for (let i = 2; i < GRIDS.length; i++) {
-      const g = GRIDS[i],
-        d = (g.ox - cam[0]) ** 2 + (g.oz - cam[2]) ** 2;
-      if (d < b) {
-        b = d;
-        t = g;
-      }
-    }
-    [GRIDS[0], GRIDS[1], t].forEach((g: Grid, i) => {
+    nearestTowns(cam[0], cam[2], this.used);
+    this.used.forEach((g, i) => {
       (this.off.array[i] as THREE.Vector4).set(o[0] - g.ox, o[2] - g.oz, g.c, g.s);
-      (this.tn.array[i] as THREE.Vector4).set(g.tx - g.i0, g.ty - g.j0, g.ni, g.nj);
+      (this.tn.array[i] as THREE.Vector4).set(g.tx - g.i0, g.ty - g.j0, g.cu, ARID.has(g) ? 1 : 0);
       (this.ex.array[i] as THREE.Vector4).set(g.i0, g.j0, g.i0 + g.ni, g.j0 + g.nj);
+      if (i < 2) return;
+      this.townX.value.setComponent(i - 2, g.ox - o[0]);
+      this.townZ.value.setComponent(i - 2, g.oz - o[2]);
+      this.townR.value.setComponent(i - 2, extent(g));
     });
     this.abs.value.set(o[0], o[2]);
-    this.town = t;
-    this.tp.value.set(t.cu, t.cv, t.au, t.av);
-    this.box.value.set(
-      t.ox - o[0],
-      t.oz - o[2],
-      Math.max(t.ni * t.cu, t.nj * t.cv) * 0.72,
-      TOWNS.find((q) => q.name === t.name)?.kind === 'desert-town' ? 1 : 0,
-    );
   }
-  town: Grid = GRIDS[2];
-  private readonly tp = uniform(new THREE.Vector4(150, 90, 4, 5));
+  private readonly used = USED.map((i) => GRIDS[i]);
 
   private readonly inMetro = (X: N, Z: N) =>
     X.greaterThan(METRO.x0).and(X.lessThan(METRO.x1)).and(Z.greaterThan(METRO.z0)).and(Z.lessThan(METRO.z1));
+  /** Which of the towns in use holds a point: 1 in its component. */
+  private readonly inTown = (p: N): N => step(max(abs(this.townX.sub(p.x)), abs(this.townZ.sub(p.z))), this.townR) as N;
   /** Is a point where streets may be? Everything else needs no look at the block map. The same areas as `gridAt`. */
   near(p: N): N {
-    const d = abs(p.xz.sub(this.box.xy));
-    return this.inMetro(p.x.add(this.abs.x), p.z.add(this.abs.y)).or(max(d.x, d.y).lessThan(this.box.z));
+    return this.inMetro(p.x.add(this.abs.x), p.z.add(this.abs.y)).or(dot(this.inTown(p), vec4(1)).greaterThan(0.5));
   }
   /**
    * Surface at a point: `p` relative position, `dx`/`dy` its screen derivatives, `painted` the tile colour to fall back
@@ -167,14 +161,19 @@ export class UrbanGround {
       Z = p.z.add(this.abs.y).toVar();
     const metro = this.inMetro(X, Z).toVar(),
       mer = X.greaterThan(6180).and(X.lessThan(11700)).and(Z.greaterThan(-8300)).and(Z.lessThan(5450)).toVar(),
-      gi = select(mer, int(1), select(metro, int(0), int(2))).toVar();
+      gi = select(mer, int(1), select(metro, int(0), int(max(dot(this.inTown(p), vec4(2, 3, 4, 5)), 2)))).toVar();
     const o = this.off.element(gi).toVar(),
       d = vec2(p.x.add(o.x), p.z.add(o.y)).toVar(),
       a = d.x.mul(o.z).add(d.y.mul(o.w)).toVar(),
       b = d.y.mul(o.z).sub(d.x.mul(o.w)).toVar(),
       u = a.toVar(),
       v = b.toVar(),
-      gp = select(mer, vec4(105, 165, 3, 6), select(metro, vec4(190, 95, 8, 8), this.tp)).toVar();
+      t = this.tn.element(gi).toVar(),
+      gp = select(
+        mer,
+        vec4(105, 165, 3, 6),
+        select(metro, vec4(190, 95, 8, 8), vec4(t.z, GRIDS[2].cv, GRIDS[2].au, GRIDS[2].av)),
+      ).toVar();
     If(gi.equal(0), () => {
       u.addAssign(
         smoothstep(3000, 9000, abs(b)).mul(
@@ -223,7 +222,6 @@ export class UrbanGround {
       crowd = saturate(float(0.13).div(rise)).toVar();
     const ij = floor(vec2(u, v).div(gp.xy)).toVar(),
       q = vec2(u, v).sub(ij.mul(gp.xy)).toVar(),
-      t = this.tn.element(gi),
       at = ij.add(t.xy).toVar();
     const ex = this.ex.element(gi).toVar(),
       inside = step(ex.x, ij.x.add(0.5))
@@ -329,7 +327,7 @@ export class UrbanGround {
         .mul(lawnV.mul(0.5).add(1))
         .toVar();
       const gravel = mix(vec3(0.36, 0.265, 0.175), vec3(0.22, 0.17, 0.1), smoothstep(0, 0.5, lawnV)).toVar(),
-        arid = select(gi.equal(2), this.box.w, float(0)).toVar();
+        arid = t.w.toVar();
       green.assign(mix(green, gravel, arid.mul(0.85))); // verges and yards in desert towns are gravel
       const canopy = float(0).toVar();
       If(dist.greaterThan(700), () => {

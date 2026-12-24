@@ -172,11 +172,11 @@ export class StructureKit {
     return g;
   }
   /** Wrap mesh data in scene objects: one visible mesh and one shadow caster. `scale` must match the MeshBuf. */
-  make(m: MeshData, scale: number, name: string, radius: number, cast = true): THREE.Group {
+  make(m: MeshData, scale: number, name: string, cast = true): THREE.Group {
     const g = StructureKit.geometry(m),
       o = new THREE.Group(),
       k = (32767 / 64) * scale;
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius / k);
+    g.boundingSphere!.radius = m.rad / k;
     o.name = name;
     const a = new THREE.Mesh(g, this.material);
     a.layers.set(LAYER.MAIN);
@@ -206,15 +206,16 @@ export class StructureKit {
       count: 3,
       tris: 1,
       y: 0,
+      rad: 1,
     };
-    return this.make(m, 1, 'specimen', 1);
+    return this.make(m, 1, 'specimen');
   }
   /** Painted lines laid over pavement. */
-  makePaint(m: MeshData, scale: number, name: string, radius: number): THREE.Mesh {
+  makePaint(m: MeshData, scale: number, name: string): THREE.Mesh {
     const g = StructureKit.geometry(m),
       k = (32767 / 64) * scale,
       o = new THREE.Mesh(g, this.paint);
-    g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius / k);
+    g.boundingSphere!.radius = m.rad / k;
     o.scale.setScalar(k);
     o.renderOrder = 12;
     o.layers.set(LAYER.MAIN);

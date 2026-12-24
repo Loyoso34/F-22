@@ -32,6 +32,8 @@ interface Item {
   z: number;
   r: number;
   up: boolean;
+  /** drawn within this distance; ground roads are painted on the terrain beyond it */
+  far: number;
   lods: Part[];
 }
 const part = (): Part => ({ state: 0, o: null, lamps: null, solids: null, used: 0, x: 0, y: 0, z: 0, cars: null });
@@ -56,8 +58,14 @@ export class Highways {
         const a = s * SEC,
           b = Math.min(p.n - 1, a + SEC),
           c = Math.min(p.n - 1, a + SEC / 2);
-        let up = false;
-        for (let i = a; i < b; i++) up ||= p.mode[i] === 1;
+        let up = false,
+          wet = false;
+        for (let i = a; i < b; i++) {
+          up ||= p.mode[i] === 1;
+          wet ||= p.wet[i] === 1;
+        }
+        // nothing paints a causeway on the sea, and the deck of a great bridge has to last as long as its towers
+        const deck = p.bridges.some((q) => q.type !== 'girder' && q.i0 < b && q.i1 > a);
         this.items.push({
           path: p,
           sec: s,
@@ -67,6 +75,7 @@ export class Highways {
           z: p.z[c],
           r: 345,
           up,
+          far: deck ? 60000 : up && wet ? 28000 : up ? 16000 : 5200,
           lods: [part(), part(), part()],
         });
       }
@@ -82,6 +91,7 @@ export class Highways {
           z: p.z[c],
           r: (b.i1 - b.i0) * 10,
           up: true,
+          far: 60000,
           lods: [part(), part()],
         });
       });
@@ -123,7 +133,7 @@ export class Highways {
         p.y = r.m?.y ?? 0;
         p.z = i.z;
         const g = new THREE.Group();
-        if (r.m) g.add(this.kit.make(r.m, big ? 8 : 1, 'road' + lod, i.r + 40, big || lod < 2));
+        if (r.m) g.add(this.kit.make(r.m, big ? 8 : 1, 'road' + lod, big || lod < 2));
         if (r.wires.length) g.add(makeWires(r.wires, this.wire, i.r + 300));
         if (g.children.length) {
           p.o = g;
@@ -157,9 +167,8 @@ export class Highways {
       night = (this.w.e.frame.night.value as number) > 0.02;
     for (const i of this.items) {
       const d = Math.max(0, hyp3(i.x - c[0], i.y - c[1], i.z - c[2]) - i.r),
-        big = i.bridge >= 0,
-        far = big ? 60000 : i.up ? 16000 * k : 5200 * k;
-      if (d > far) continue;
+        big = i.bridge >= 0;
+      if (d > i.far * (i.far < 50000 ? k : 1)) continue;
       const lod = big ? (d < 4500 * k ? 0 : 1) : d < 700 * k ? 0 : d < 4200 * k || !i.up ? 1 : 2;
       let p: Part | null = this.want(i, lod, d) ? i.lods[lod] : null;
       if (!p) p = i.lods.find((q) => q.state === 2) ?? null;

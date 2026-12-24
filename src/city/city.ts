@@ -103,7 +103,7 @@ export class City {
         n.cars = r.cars;
         n.parked = r.parked;
         if (r.m) {
-          n.o = this.kit.make(r.m, MESH_K[n.lv], 'city' + n.lv, CELL[n.lv] * 0.78 + 60, n.lv < 3);
+          n.o = this.kit.make(r.m, MESH_K[n.lv], 'city' + n.lv, n.lv < 3);
           n.tris = r.m.tris;
           n.o.visible = false;
           this.root.add(n.o);

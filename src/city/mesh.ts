@@ -99,7 +99,15 @@ export interface MeshData {
   tris: number;
   /** height the positions count from */
   y: number;
+  /** no vertex lies further from the origin of the mesh, in metres */
+  rad: number;
 }
+const reach = (pos: Int16Array, n: number, scale: number) => {
+  let r = 0;
+  for (let i = 0; i < n * 4; i += 4)
+    r = Math.max(r, pos[i] * pos[i] + pos[i + 1] * pos[i + 1] + pos[i + 2] * pos[i + 2]);
+  return (Math.sqrt(r) * scale) / POS_K;
+};
 export const POS_K = 64,
   UV_K = 32;
 
@@ -420,6 +428,7 @@ export class MeshBuf {
       count: this.nv,
       tris: this.ni / 3,
       y: this.base,
+      rad: reach(this.p, this.nv, this.scale),
     };
   }
 }
@@ -497,6 +506,7 @@ export function coarse(m: MeshData, area: number, scale = 1, skip: [number, numb
     count: n,
     tris: keep.length / 3,
     y: m.y,
+    rad: m.rad,
   };
 }
 /** Two meshes of the same base height in one. */
@@ -520,7 +530,31 @@ export function join(a: MeshData, b: MeshData): MeshData {
     count: n,
     tris: a.tris + b.tris,
     y: a.y,
+    rad: Math.max(a.rad, b.rad),
   };
+}
+/** Meshes from several places in a single one around (cx, cz), to be drawn with `scale`: far away one draw call has to do for all of them. */
+export function gather(
+  list: readonly { x: number; z: number; m: MeshData }[],
+  cx: number,
+  cz: number,
+  scale: number,
+): MeshData | null {
+  let all: MeshData | null = null;
+  for (const { x, z, m } of list) {
+    const pos = new Int16Array(m.pos),
+      dx = (x - cx) * POS_K,
+      dz = (z - cz) * POS_K;
+    for (let i = 0; i < pos.length; i += 4) {
+      pos[i] = Math.round((m.pos[i] + dx) / scale);
+      pos[i + 1] = Math.round(m.pos[i + 1] / scale);
+      pos[i + 2] = Math.round((m.pos[i + 2] + dz) / scale);
+    }
+    const q = { ...m, pos, rad: reach(pos, m.count, scale) };
+    // the result shares no memory with its parts: a worker hands both over, and a buffer can only be handed over once
+    all = all ? join(all, q) : { ...q, nrm: m.nrm.slice(), uv: m.uv.slice(), ids: m.ids.slice(), idx: m.idx.slice() };
+  }
+  return all;
 }
 export const transfer = (m: MeshData): Transferable[] => [
   m.pos.buffer,

@@ -123,7 +123,7 @@ export class Windsocks {
       s = new THREE.Mesh(StructureKit.geometry(this.sock), this.mat);
     s.geometry.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, 6, 0), 5);
     s.layers.set(LAYER.MAIN);
-    g.add(this.kit.make(this.mast, 1, 'sock mast', 10), s);
+    g.add(this.kit.make(this.mast, 1, 'sock mast'), s);
     return g;
   }
 }

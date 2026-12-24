@@ -2,13 +2,27 @@
 import { readFileSync } from 'node:fs';
 import * as THREE from 'three/webgpu';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { buildField } from '../src/airfield/build';
 import { showItems } from '../src/airfield/fields';
 import { buildChunk } from '../src/city/chunk';
 import { corridor, useRoads } from '../src/city/corridor';
 import { courses, foot } from '../src/city/golf';
 import type { Course } from '../src/city/golf';
-import { BlockMap, FLAG, GRIDS, K, gridAt, inStreet, toGrid, toWorld } from '../src/city/lattice';
-import { MeshBuf, PALETTE } from '../src/city/mesh';
+import {
+  BlockMap,
+  FLAG,
+  GRIDS,
+  K,
+  METRO,
+  extent,
+  gridAt,
+  inStreet,
+  mayBeBuilt,
+  nearestTowns,
+  toGrid,
+  toWorld,
+} from '../src/city/lattice';
+import { MeshBuf, PALETTE, transfer } from '../src/city/mesh';
 import { LAYER } from '../src/render/shadows';
 import { AIRFIELDS, GATE, PIERS, PITS } from '../src/world/design';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
@@ -207,6 +221,41 @@ describe('buildings', () => {
     expect(seen(2500)).toEqual([true, true]);
     expect(seen(6000)).toEqual([false, false]);
   });
+  it('of a town are all there from afar', () => {
+    for (const g of GRIDS.slice(2)) {
+      const count = [0, 0];
+      const step = (level: number, size: number) => {
+        for (let x = Math.floor((g.ox - 3000) / 4096) * 4096 + size / 2; x < g.ox + 3000 + 4096; x += size)
+          for (let z = Math.floor((g.oz - 3000) / 4096) * 4096 + size / 2; z < g.oz + 3000 + 4096; z += size)
+            if (mayBeBuilt(x, z, size)) count[level - 2] += buildChunk(S, map, level, x, z).solids.length;
+      };
+      step(2, 1024);
+      step(3, 4096);
+      expect(count[1], g.name).toBe(count[0]);
+      expect(count[1], g.name).toBeGreaterThan(0);
+    }
+  });
+  it('of an airfield have a version for every distance up to 45 km', () => {
+    for (const a of AIRFIELDS) {
+      const { parts, lx, lz } = buildField(a, S),
+        near = parts.filter((p) => !p.r0 && parts.some((q) => q.x === p.x && q.z === p.z && q.r === 14000)),
+        whole = parts.find((p) => p.scale)!;
+      expect(near.length).toBeGreaterThan(0);
+      expect([whole.x, whole.z]).toEqual([lx, lz]);
+      const memory = parts.flatMap((p) => transfer(p.m));
+      expect(new Set(memory).size, 'buffers handed over twice').toBe(memory.length);
+      for (const p of near)
+        for (let bearing = 0; bearing < 6.28; bearing += 0.7)
+          for (let d = 100; d < 40000; d *= 1.07) {
+            const eye = [p.x + Math.sin(bearing) * d, p.z - Math.cos(bearing) * d],
+              shown = parts.filter((q) => {
+                const e = Math.hypot(eye[0] - q.x, eye[1] - q.z);
+                return e < q.r && e >= (q.r0 ?? 0) && (q.scale || (q.x === p.x && q.z === p.z));
+              });
+            expect(shown.length, `${a.id} ${p.x},${p.z} from ${d.toFixed()} m`).toBeGreaterThan(0);
+          }
+    }
+  });
   it('get materials and colours that exist, in the whole city and at the golf clubs', () => {
     const use = MeshBuf.prototype.use,
       bad: string[] = [];
@@ -224,5 +273,38 @@ describe('buildings', () => {
     }
     spy.mockRestore();
     expect(bad).toEqual([]);
+  });
+});
+
+describe('street plans', () => {
+  it('of the four nearest towns are in use, whichever were before', () => {
+    const out = GRIDS.slice(0, 6);
+    for (const [x, z] of [
+      [25000, 5000],
+      [-48000, -17000],
+      [38000, 90000],
+      [-165000, 45000],
+      [0, 0],
+      [26000, 6000],
+    ]) {
+      nearestTowns(x, z, out);
+      const d = (g: (typeof GRIDS)[number]) => Math.hypot(g.ox - x, g.oz - z),
+        want = GRIDS.slice(2).sort((a, b) => d(a) - d(b));
+      expect(out.map((g) => g.name)).toEqual([...GRIDS.slice(0, 2), ...want.slice(0, 4)].map((g) => g.name));
+    }
+  });
+  it('of towns lie apart, and are alike in what the ground shader takes for granted', () => {
+    const towns = GRIDS.slice(2),
+      [t] = towns;
+    for (const g of towns) {
+      expect([g.cv, g.au, g.av, g.warp]).toEqual([t.cv, t.au, t.av, 0]);
+      const r = extent(g);
+      for (const h of towns)
+        if (h !== g) expect(Math.max(Math.abs(g.ox - h.ox), Math.abs(g.oz - h.oz))).toBeGreaterThan(r + extent(h));
+      expect(
+        g.ox - r > METRO.x1 || g.ox + r < METRO.x0 || g.oz - r > METRO.z1 || g.oz + r < METRO.z0,
+        `${g.name} beside the city`,
+      ).toBe(true);
+    }
   });
 });

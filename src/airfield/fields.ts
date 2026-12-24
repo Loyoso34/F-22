@@ -85,12 +85,12 @@ export class Airfields {
         cz: a.runways[0].z * 1000,
       };
     for (const p of b.parts) {
-      const o = this.kit.make(p.m, 1, 'field ' + a.id, 520);
+      const o = this.kit.make(p.m, p.scale ?? 1, 'field ' + a.id, !p.scale);
       l.items.push({ o, x: p.x, z: p.z, y: a.elev, r: p.r, r0: p.r0, detail: true });
       g.add(o);
     }
     for (const p of b.decals) {
-      const o = this.kit.makePaint(p.m, 8, 'lines ' + a.id, 4000);
+      const o = this.kit.makePaint(p.m, 8, 'lines ' + a.id);
       l.items.push({ o, x: p.x, z: p.z, y: a.elev, r: 9000, detail: true });
       g.add(o);
     }

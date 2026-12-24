@@ -1,5 +1,5 @@
 /** Builds everything that stands on an airfield. Paved ground needs no mesh, see surface.ts. */
-import { MeshBuf, coarse, join } from '../city/mesh';
+import { MeshBuf, coarse, gather, join } from '../city/mesh';
 import { LightList } from '../render/lights';
 import { Clutter, bulkhead, perimeter, signs } from './detail';
 import { SDF_CELL, SDF_RANGE, fieldFrame, fieldSdf } from './surface';
@@ -8,6 +8,7 @@ import { lines } from './markings';
 import { base } from './airbase';
 import { airport } from './airport';
 import { lake } from './drylake';
+import { hyp } from '../core/math';
 import type { MeshData } from '../city/mesh';
 import type { Airfield } from '../world/design';
 import type { WorldShape } from '../world/shape';
@@ -25,6 +26,8 @@ export interface FieldBuild {
     r: number;
     /** and from this distance on */
     r0?: number;
+    /** see `MeshBuf.scale`, 1 if missing */
+    scale?: number;
   }[];
   /** fence: segments as for makeWires, in clusters */
   wires: { x: number; z: number; w: Float32Array }[];
@@ -49,6 +52,7 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
     parts: FieldBuild['parts'] = [],
     decals: FieldBuild['decals'] = [],
     y = a.elev;
+  const distant: FieldBuild['parts'] = [];
   const D = (x: number, z: number) => {
     const i = Math.round((x - fr.x0) / SDF_CELL - 0.5),
       j = Math.round((z - fr.z0) / SDF_CELL - 0.5);
@@ -71,7 +75,7 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
       far = thin(150);
     parts.push({ x, z, m, r: 2200 });
     if (mid.tris) parts.push({ x, z, m: mid, r0: 2200, r: 5500 });
-    if (far.tris) parts.push({ x, z, m: far, r0: 5500, r: 14000 });
+    if (far.tris) distant.push({ x, z, m: far, r0: 5500, r: 14000 });
   };
   const cl = new Clutter();
   lighting(a, L, D, cl);
@@ -88,7 +92,13 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
     ld[i] -= lx;
     ld[i + 2] -= lz;
   }
-  parts.push(...cl.done());
+  parts.push(...cl.done(), ...distant);
+  // beyond that all buildings are one mesh. It begins early enough for the nearest of them to have been drawn on its own until then.
+  const all = gather(distant, lx, lz, 16);
+  if (all) {
+    const reach = Math.max(...distant.map((p) => hyp(p.x - lx, p.z - lz)));
+    parts.push({ x: lx, z: lz, m: all, r0: 14000 - reach, r: 45000, scale: 16 });
+  }
   return { sdf, parts, decals, wires: clusters(cl.wires, a.elev), lights: ld, lx, lz, solids: S, glow: glowMap(fr, M) };
 }
 

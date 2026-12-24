@@ -135,6 +135,22 @@ const grids: Grid[] = [
   });
 }
 export const GRIDS: readonly Grid[] = grids;
+/** Half the side of the square in which a town's streets lie. */
+export const extent = (g: Grid) => Math.max(g.ni * g.cu, g.nj * g.cv) * 0.72;
+/** Fill `out` from its third place on with the towns nearest to a point; the first two are the grids of the city. */
+export function nearestTowns(x: number, z: number, out: Grid[]) {
+  const far = (g: Grid) => (g.ox - x) ** 2 + (g.oz - z) ** 2;
+  for (let n = 2; n < out.length; n++) {
+    let best: Grid | null = null;
+    for (let i = 2; i < grids.length; i++) {
+      const g = grids[i];
+      let taken = false;
+      for (let k = 2; k < n; k++) taken ||= out[k] === g;
+      if (!taken && (!best || far(g) < far(best))) best = g;
+    }
+    out[n] = best!;
+  }
+}
 
 /** Half width of the street reservation and of the carriageway along grid line n. */
 export const isArt = (n: number, period: number) => ((n % period) + period) % period === 0;
@@ -193,7 +209,7 @@ export function gridAt(x: number, z: number): Grid | null {
     return x > 6180 && z > -8300 && z < 5450 ? grids[1] : grids[0];
   for (let i = 2; i < grids.length; i++) {
     const g = grids[i],
-      r = Math.max(g.ni * g.cu, g.nj * g.cv) * 0.72;
+      r = extent(g);
     if (Math.abs(x - g.ox) < r && Math.abs(z - g.oz) < r) return g;
   }
   return null;

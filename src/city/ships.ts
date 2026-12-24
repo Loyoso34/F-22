@@ -57,8 +57,23 @@ export function stack(
     x0 = x - (m * W) / 2,
     z0 = z - (n * L) / 2;
   if (lod > 1) {
-    b.use(MAT.CONTAINER, BOX_COL[seed % 6], seed);
-    b.box(x, z, m * W, n * L, y, y + t * H * 0.85);
+    // from afar groups of three rows and two bays, in the same mixture of colours: a block in a single one would stand out
+    const I = Math.ceil(n / 2),
+      J = Math.ceil(m / 3),
+      T = y + t * H * 0.85;
+    for (let j = 0; j < J; j++)
+      for (let i = 0; i < I; i++) {
+        const X = x0 + j * 3 * W,
+          X1 = Math.min(x0 + m * W, X + 3 * W),
+          Z = z0 + i * 2 * L,
+          Z1 = Math.min(z0 + n * L, Z + 2 * L);
+        b.use(MAT.CONTAINER, BOX_COL[r.int(BOX_COL.length)], i * 5 + j * 11);
+        b.flat(X, Z, X1, Z1, T);
+        if (!j) b.quad([X, y, Z], [X, y, Z1], [X, T, Z1], [X, T, Z]);
+        if (j === J - 1) b.quad([X1, y, Z1], [X1, y, Z], [X1, T, Z], [X1, T, Z1]);
+        if (!i) b.quad([X1, y, Z], [X, y, Z], [X, T, Z], [X1, T, Z]);
+        if (i === I - 1) b.quad([X, y, Z1], [X1, y, Z1], [X1, T, Z1], [X, T, Z1]);
+      }
     return;
   }
   const col = (i: number, j: number, k: number) =>
