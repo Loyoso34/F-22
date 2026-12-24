@@ -118,7 +118,8 @@ export class HeightRaster {
 const WX = new Float64Array(4),
   WZ = new Float64Array(4);
 const clampi = (i: number, n: number) => (i < 0 ? 0 : i >= n ? n - 1 : i);
-function weights(f: number, w: Float64Array, o: number) {
+/** The four weights of a cubic B-spline at `f` between its two middle points. */
+export function weights(f: number, w: Float64Array, o: number) {
   const g = 1 - f;
   w[o] = (g * g * g) / 6;
   w[o + 1] = (4 + f * f * (3 * f - 6)) / 6;

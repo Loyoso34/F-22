@@ -250,10 +250,8 @@ export class Session {
   }
   /** Put the aircraft at the start of a preset. Streaming continues in `frame`; `ready` tells when the surroundings are in. */
   async start(p: Preset, o: StartOptions = {}) {
-    const { sim, w, env } = this;
+    const { sim, w, env, e } = this;
     this.preset = p;
-    env.hours = o.time ?? p.time;
-    env.set(o.weather ?? p.weather, 0);
     const x = p.x * 1000,
       z = p.z * 1000,
       S = w.shape,
@@ -262,6 +260,12 @@ export class Session {
       y = p.agl ? gh + (flying ? p.alt : 1.81) : p.alt,
       air = isa(y),
       v = !flying ? 0 : p.speed < 5 ? p.speed * air.a : machFromCas(p.speed * 0.514444, air.p) * air.a;
+    // the camera goes there with the next frame, and the weather is that of the place at once
+    e.camAbs[0] = x;
+    e.camAbs[1] = y;
+    e.camAbs[2] = z;
+    env.hours = o.time ?? p.time;
+    env.set(o.weather ?? p.weather, 0);
     sim.ac.tempOffset = env.now.dT;
     sim.ap.off(sim.ac);
     sim.ac.init({

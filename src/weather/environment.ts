@@ -1,11 +1,12 @@
 import { DEG, clamp, lerp, sat, smooth } from '../core/math';
 import type { RenderEngine } from '../render/engine';
+import { Country } from '../world/country';
 import type { World } from '../world/world';
 import type { Wind } from '../sim/wind';
 
 export type WeatherId = 'clear' | 'fair' | 'broken' | 'overcast' | 'rain' | 'haze';
 export interface Weather {
-  /** cloud cover 0..1, base and top in metres above sea level, optical density multiplier */
+  /** cloud cover 0..1, base and top in metres above the country, optical density multiplier */
   cover: number;
   base: number;
   top: number;
@@ -27,6 +28,10 @@ export interface Weather {
   dT: number;
   /** relative humidity near the surface 0..1, drives condensation effects */
   humid: number;
+}
+/** The weather of one hour at one place. Here `base` and `top` count from the sea; `land` is the height of the country. */
+export interface Sky extends Weather {
+  land: number;
 }
 export const WEATHER: Record<WeatherId, Weather> = {
   clear: {
@@ -186,11 +191,14 @@ export class Environment {
   dynamic = false;
   private drift = 0;
   private seed = 1;
+  private readonly country: Country;
   constructor(
     private readonly e: RenderEngine,
     private readonly w: World,
     private readonly wind: Wind,
-  ) {}
+  ) {
+    this.country = new Country((x, z) => w.shape.base(x, z));
+  }
 
   set(id: WeatherId, seconds = 0) {
     if (seconds <= 0) {
@@ -213,14 +221,23 @@ export class Environment {
     Object.assign(this.now, o);
     this.apply(true);
   }
-  private readonly hour: Weather = { ...WEATHER.fair };
-  /** The weather with the clouds of this hour: fair-weather cumulus live on the warmth of the ground, so towards evening they shrink. */
-  get sky(): Weather {
-    const o = Object.assign(this.hour, this.now),
+  /** The weather of this hour where the camera is. */
+  readonly sky: Sky = { ...WEATHER.fair, land: 0 };
+  private local() {
+    const o = Object.assign(this.sky, this.now),
+      c = this.e.camAbs,
       k = smooth(0.8, 0.4, o.cover),
       heat = smooth(0.05, 0.45, this.e.sun.y);
+    // fair-weather cumulus live on the warmth of the ground, so towards evening they shrink
     o.cover *= lerp(1, lerp(0.45, 1, heat), k);
     o.top = o.base + (o.top - o.base) * lerp(1, lerp(0.8, 1, heat), k);
+    // clouds keep their distance from the country: over a high plateau they float higher above the sea
+    o.land = this.country.at(c[0], c[2]);
+    o.base += o.land;
+    o.top += o.land;
+    // the desert has dry air near the ground until it rains
+    const arid = smooth(0.45, 0.1, this.w.shape.biome.sample(c[0], c[2])[0]);
+    o.humid *= 1 - 0.62 * arid * (1 - sat(Math.max(o.rain, o.wet) * 2));
     return o;
   }
   /** 0..1 how dark clouds make the ground */
@@ -258,7 +275,7 @@ export class Environment {
     sunDirection(this.hours + 13.4, e.moon, 12 * DEG);
     e.moon.normalize();
     e.moonLight = 0.85;
-    const q = this.sky,
+    const q = this.local(),
       above = smooth(q.base + (q.top - q.base) * 0.25, q.top, e.camAbs[1]);
     e.overcast = this.overcast * (1 - above);
     e.deck.cover = q.cover;

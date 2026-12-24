@@ -176,7 +176,7 @@ export class Director implements Follower {
     this.set('skid', wow ? sat((Math.max(g('slipL'), g('slipR'), g('slipN')) - 1.2) / 10) * near : 0);
     this.set('brake', wow ? g('brake') * near : 0);
     this.set('apu', g('apu') * (menu ? 0 : 1));
-    const w = s.env.now,
+    const w = s.env.sky,
       wet = w.rain * smooth(w.base + 250, w.base - 350, L[1]);
     this.set('rain', wet * (inside ? 1 : 0.35));
     // --- surroundings matter for a listener who stands still or in a silent aircraft

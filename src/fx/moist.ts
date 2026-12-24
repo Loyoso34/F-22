@@ -1,7 +1,7 @@
 import { clamp, lerp, sat, smooth } from '../core/math';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
-import type { Weather } from '../weather/environment';
+import type { Sky } from '../weather/environment';
 
 /** How strongly each kind of condensation shows, 0..1. */
 export interface Moisture {
@@ -22,9 +22,9 @@ export interface Moisture {
 export const newMoisture = (): Moisture => ({ wing: 0, core: 0, tip: 0, shock: 0, trail: 0, life: 30, rh: 0.6 });
 
 /** Relative humidity at a height: moist up to the cloud base, near saturation in the cloud layer, dry above. */
-export function humidity(w: Weather, alt: number, cloud: number): number {
+export function humidity(w: Sky, alt: number, cloud: number): number {
   const top = Math.max(w.top, w.base + 400),
-    below = lerp(w.humid, Math.max(w.humid, 0.86), sat(alt / w.base)),
+    below = lerp(w.humid, Math.max(w.humid, 0.86), sat((alt - w.land) / (w.base - w.land))),
     layer = lerp(0.7, 0.99, sat(w.cover * 1.1)),
     above = 0.34 + 0.32 * w.cirrus * smooth(6500, 9500, alt);
   const h =
@@ -56,7 +56,7 @@ export function vapourDensity(rh: number, T: number) {
   return (rh * 611 * Math.exp(5423 * (1 / 273.15 - 1 / T)) * 1000) / (461.5 * T);
 }
 /** `patch` is a slow random number 0..1 along the flight path: real air is not evenly moist. */
-export function moisture(v: Snapshot, w: Weather, cloud: number, patch: number, o: Moisture) {
+export function moisture(v: Snapshot, w: Sky, cloud: number, patch: number, o: Moisture) {
   const m = v[CH.mach],
     T = v[CH.temp],
     CL = Math.abs(v[CH.CL]),
