@@ -33,7 +33,7 @@ const day = { preset: 'free', weather: 'clear', time: 15 },
     base: { ...day, time: 21, view: [9300, 60, -10700, 30, -8, 55] },
     airport: { ...day, view: [-10900, 60, -3200, 230, -9, 50] },
     port: { ...day, view: [1900, 120, 3600, 60, -12, 50] },
-    bridge: { ...day, view: [7300, 90, -8300, 40, 0, 50] },
+    bridge: { ...day, view: [7550, 90, -8300, 30, 0, 50] },
     marina: { ...day, view: [600, 45, -7450, 90, -10, 55] },
     cumulus: { ...day, weather: 'fair', view: [-166400, 1560, 51000, 0, -30, 50] },
   };

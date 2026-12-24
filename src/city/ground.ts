@@ -52,7 +52,7 @@ import { COLOURS } from './slots';
 const USED = [0, 1, 2, 3, 4, 5];
 /** What stands on the ground hides it at a flat angle: colour of walls, roofs and crowns, as the block's own mean colour times one number plus another. */
 const DENSE_K = 0.6,
-  DENSE = [0.13, 0.13, 0.145] as const;
+  DENSE = [0.148, 0.134, 0.128] as const;
 const ARID = new Set(GRIDS.filter((g) => TOWNS.some((t) => t.name === g.name && t.kind === 'desert-town')));
 
 /** Streets, pavements, lots, pools and distant roofs, evaluated per pixel from the block map. Mirrors lots.ts. */
@@ -273,9 +273,17 @@ export class UrbanGround {
           broad = max(vec2(9.5).sub(hid), 0).toVar(),
           share = cover(toNext, quiet, gp.xy)
             .sub(quiet.mul(2).div(gp.xy))
-            .mul(0.7)
+            .mul(1.3)
             .add(cover(toMain, broad, P).sub(broad.mul(2).div(P)))
             .toVar();
+        // Roofs, crowns and yards too small to be told apart leave a grain that averages out with distance as they would:
+        // white noise, one value for every 8 m. Its smooth channel lets neighbourhoods differ a little in colour.
+        const per = 2 / WRAP,
+          grain = texture(this.noise, vec2(mod(X, WRAP), mod(Z, WRAP)).mul(per))
+            .grad(dx.mul(per), dy.mul(per))
+            .sub(0.5)
+            .toVar();
+        plain.mulAssign(vec3(0.25, 0, -0.35).mul(grain.g).add(grain.a.mul(2.5).add(1)));
         plain.assign(mix(plain, vec3(0.12, 0.12, 0.125), clamp(share.x.add(share.y), -0.3, 0.95)));
       });
       // Street lighting in lux: as much as `lampRow` below puts on the ground, so that one runs into the other.
@@ -285,6 +293,8 @@ export class UrbanGround {
         glow.assign(vec3(1, 0.62, 0.29).mul(mix(float(26), float(22), built)));
       }).ElseIf(this.F.night.greaterThan(0.01), () => {
         const wide = fw.mul(fw).mul(0.25).add(300).toVar(),
+          // shops, offices and works, whose blocks have a neutral mean colour, light their yards and car parks as well
+          busy = smoothstep(0.7, 0.85, painted.z.div(painted.x.max(0.02))),
           line = exp(toMain.mul(toMain).div(wide).negate()).div(wide.sqrt()).toVar(),
           row = cover(toNext, vec2(9), gp.xy).toVar();
         // both families give the same light per metre of street: relative to the mean of all of them
@@ -293,6 +303,7 @@ export class UrbanGround {
         glow.assign(
           vec3(1, 0.62, 0.29)
             .mul(along.mul(15))
+            .add(vec3(1, 0.86, 0.66).mul(busy.mul(18)))
             .add(vec3(1, 0.82, 0.58).mul(main)),
         );
       });

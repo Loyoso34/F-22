@@ -38,6 +38,9 @@ Living document: what works, what is left, decisions, measurements, known issues
 - The planar mirror follows the nearest water level (sea, river, lake, wet airfield).
 - Rivers are part of the terrain mesh; the ocean has its own patches at sea level. The river network is traced from the terrain, so its levels fit together at every junction, lake and mouth. A second step (`tools/world/meander.ts`) lets the rivers wind over level ground.
 - Rain leaves a wet film with shallow puddles in hollows of the paving instead of a uniformly glossy ground.
+- The waterline is where the terrain mesh meets sea level, not where the height function does: the sea follows the mesh, so sand, foam and shallows sit on the same line at every level of detail.
+- Whatever is visible from afar was compared with itself: twelve places photographed from 0.5 to 22 km with a matching telephoto lens, and the city at 40 and at 6 degrees. Airfields, bridge decks, street grids of towns and street lamps that ended somewhere on the way go on to the horizon since then.
+- Swell, breakers and foam depend on how open a shore is to the ocean, and so does the width of its beach: a few metres of sand in a lagoon, over a hundred on the open coast.
 - Skylight is corrected to measured colour temperatures, and streets between towers receive part of their light from the facades.
 - Fabric, metal and paint in the cockpit are single-sided surfaces; their orientation is decided by a visibility vote in the generator and checked by ray tests.
 - Three.js refreshes every object with a custom material on every draw. Own culling, shared parameter buffers and a "still object" mode avoid that; see "Keeping the CPU side cheap" in docs/ARCHITECTURE.md.
@@ -55,9 +58,9 @@ Flight
 - One physics step: 0.05 ms in Node on the build machine.
 
 World
-- 158 tests in 23 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
+- 190 tests in 25 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles, harbours a boat can leave, golf holes that do not cross, courses and anchorages with enough water under every keel, towns, airfields and road lamps that are complete at every distance, colours that are valid in all 10,816 cells of the city.
 - A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
-- River network: 122 courses, 3,448 km, 22,831 points. No course ends in nothing, no level rises downstream, none crosses itself, no open edge around the three lakes (about 50,000 points each). When the rivers were given their bends, all 70 junctions stayed as they were, and roads cross water in 78 places instead of 77.
+- River network: 122 courses, 3,458 km, 22,986 points. No course ends in nothing, no level rises downstream, none crosses itself, no open edge around the three lakes (about 50,000 points each). When the rivers were given their bends, all 70 junctions stayed as they were, and roads cross water in 78 places instead of 77.
 - Dry lake at Mirage Flats: level to 0.1 m at 1,500 random places, no plant on it, both runways and the compass rose on clay; from 128 kt the aircraft brakes to a stop on it without damage, with a longer roll than on concrete (`tests/drylake.test.ts`).
 
 Application
