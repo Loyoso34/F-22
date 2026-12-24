@@ -354,7 +354,7 @@ export class Ocean {
       const under = alb
         .div(Math.PI)
         .mul(Lc.mul(sh).mul(sunUp.mul(0.94)))
-        .add(alb.mul(light.skyDiffuse(N0)).mul(0.94))
+        .add(alb.mul(light.skyOn(N0, float(0))).mul(0.94))
         .add(vec3(0.02, 0.11, 0.1).mul(Lc).mul(sh).mul(thru));
       // --- mirror image of sky and clouds, blurred by unresolved waves
       const R = reflect(V.negate(), n).toVar();
@@ -363,7 +363,7 @@ export class Ocean {
       const rough = sqrt(saturate(sig.mul(1.9)))
           .mul(0.75)
           .toVar(),
-        sky = light.env(R, rough).toVar();
+        sky = light.envOn(R, rough).toVar();
       if (this.d.mirror) sky.assign(this.d.mirror.reflect(P, R, sig, sky, screenUV, dist));
       // --- glitter: probability that a facet mirrors the sun towards the eye
       const H = normalize(V.add(light.dir)),
@@ -381,7 +381,7 @@ export class Ocean {
           Lc.mul(sh)
             .mul(saturate(dot(n, light.dir)).mul(0.6).add(sunUp.mul(0.4)))
             .div(Math.PI)
-            .add(light.skyDiffuse(N0)),
+            .add(light.skyOn(N0, float(0))),
         );
       out.assign(mix(out, lit, foam));
       // the last centimetres fade to wet sand as the terrain draws it, so the water's edge needs no blending and the sea can be drawn first

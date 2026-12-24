@@ -533,7 +533,7 @@ export class Boats {
       const up = vec3(0, 1, 0),
         sh = groundLight(this.w.deps, vP, up),
         lit = vec3(0.8, 0.83, 0.83).mul(
-          light.lightAt(vP.y).mul(sh).mul(saturate(light.dir.y)).div(Math.PI).add(light.skyDiffuse(up)),
+          light.lightAt(vP.y).mul(sh).mul(saturate(light.dir.y)).div(Math.PI).add(light.skyOn(up, vP.y)),
         );
       return vec4(atm.aerial(lit, dist, screenUV), A);
     })();

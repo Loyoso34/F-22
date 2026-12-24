@@ -280,7 +280,9 @@ export class Environment {
     e.overcast = this.overcast * (1 - above);
     e.deck.cover = q.cover;
     e.deck.above = above;
-    e.deck.cirrus = q.cirrus * smooth(12800, 12000, e.camAbs[1]);
+    e.deck.cirrus = q.cirrus;
+    e.deck.gloom = this.overcast;
+    e.land = q.land;
     e.deck.closed = smooth(0.5, 0.9, q.cover);
     (e.atm.deck.value as { set(a: number, b: number, c: number, d: number): void }).set(
       q.base / 1000,

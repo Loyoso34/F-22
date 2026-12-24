@@ -648,7 +648,7 @@ export class AirfieldSurface {
       // standing water shows aircraft, hangars and lamps upside down
       const q = normalize(mix(n, N0, pud)).toVar(),
         R2 = reflect(V.negate(), q).toVar(),
-        env = light.env(R2, rough).toVar();
+        env = light.envOn(R2, rough).toVar();
       if (this.d.mirror)
         If(F.wet.greaterThan(0.02), () => {
           env.assign(
@@ -667,7 +667,16 @@ export class AirfieldSurface {
           );
         });
       const out = light
-        .shade({ albedo: alb, N: q, V, rough, shadow: groundLight(this.d, P, N0), light: light.lightAt(P.y), env })
+        .shade({
+          albedo: alb,
+          N: q,
+          V,
+          rough,
+          shadow: groundLight(this.d, P, N0),
+          light: light.lightAt(P.y),
+          alt: P.y,
+          env,
+        })
         .toVar();
       out.addAssign(alb.mul(light.local(P, N0)));
       const flood = texture(glowMap, vU).r,

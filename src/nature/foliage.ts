@@ -3,8 +3,8 @@ import { dot, float, max, mix, normalize, pow, saturate, vec3 } from '../render/
 import type { N } from '../render/tsl';
 import type { SurfaceDeps } from '../world/terrain';
 
-/** `leaf` is 1 on leaves and 0 on wood; `sh` is the visibility of the sun. */
-export function foliage(d: SurfaceDeps, o: { alb: N; n: N; V: N; ao: N; leaf: N; sh: N; light: N }): N {
+/** `leaf` is 1 on leaves and 0 on wood; `sh` is the visibility of the sun, `alt` the height above the sea in metres. */
+export function foliage(d: SurfaceDeps, o: { alb: N; n: N; V: N; ao: N; leaf: N; sh: N; alt: N }): N {
   // light that has been scattered from leaf to leaf adds about half to what single leaves send back
   const { light } = d,
     L = light.dir,
@@ -32,12 +32,12 @@ export function foliage(d: SurfaceDeps, o: { alb: N; n: N; V: N; ao: N; leaf: N;
       .mul(0.85)
       .mul(o.leaf)
       .add(1),
-    E = o.light.mul(o.sh).mul(o.ao.mul(0.62).add(0.38)),
+    E = light.lightAt(o.alt).mul(o.sh).mul(o.ao.mul(0.62).add(0.38)),
     amb = light
-      .skyDiffuse(normalize(o.n.add(vec3(0, 0.25, 0))))
+      .skyOn(normalize(o.n.add(vec3(0, 0.25, 0))), o.alt)
       .mul(o.ao)
       .add(
-        light.ground
+        light.floor
           .mul(max(o.n.y.mul(-0.5).add(0.5), 0))
           .mul(0.5)
           .mul(o.ao),

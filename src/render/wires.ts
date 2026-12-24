@@ -64,7 +64,7 @@ export function wireMaterial(d: SurfaceDeps): THREE.NodeMaterial {
         .mul(light.occlusion(vP))
         .mul(saturate(dot(n, light.dir)))
         .div(Math.PI)
-        .add(light.skyDiffuse(n)),
+        .add(light.skyOn(n, vP.y)),
     );
     return vec4(atm.aerial(out, dist, screenUV), saturate(vK.x));
   })();

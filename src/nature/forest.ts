@@ -343,7 +343,7 @@ export class Forest {
             smoothstep(this.rFull.mul(1.35), this.rFull.mul(1.8), dist),
           )
           .mul(light.occlusion(P)),
-        light: light.lightAt(P.y),
+        alt: P.y,
       }).add(alb.mul(vec3(...TOWN_COLOR)).mul(vD.w.mul(n.y.mul(-0.45).add(0.75))));
       return vec4(atm.aerial(out, dist, screenUV).mul(cov), cov);
     })();
@@ -440,7 +440,7 @@ export class Forest {
         ao: vC.a,
         leaf: wood.oneMinus(),
         sh: this.sun(P, mix(float(1.0), float(0.25), wood)),
-        light: light.lightAt(P.y),
+        alt: P.y,
       }).toVar();
       out.addAssign(alb.mul(light.local(P, n).add(vec3(...TOWN_COLOR).mul(vU.w.mul(n.y.mul(-0.45).add(0.75))))));
       return vec4(atm.aerial(out, dist, screenUV).mul(cov), cov);

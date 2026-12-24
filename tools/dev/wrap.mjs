@@ -2,8 +2,9 @@
  * Looks for things that jump while flying. Shaders know the world only from the origin near the camera, and their pattern
  * coordinates start again every 4096 m. Draws every view as it is, with pattern coordinates one full period further
  * ("period"), with the origin moved to the next grid point ("origin"), and then the first three frames after the origin has
- * moved in mid-flight ("move"), when not everything is drawn anew. All have to be the same picture.
- * Usage: node tools/dev/wrap.mjs <outDir> [--gl] [--size WxH] [--base url] [--only name,name] [--kinds period,origin,move]
+ * moved in mid-flight ("move"), when not everything is drawn anew. "flight" does the same for the map of cloud
+ * shadows, which is renewed bit by bit on the way. All have to be the same picture.
+ * Usage: node tools/dev/wrap.mjs <outDir> [--gl] [--size WxH] [--base url] [--only name,name] [--kinds period,origin,move,flight]
  */
 import { createRequire } from 'node:module';
 import { mkdirSync, writeFileSync } from 'node:fs';
@@ -28,6 +29,7 @@ const day = { preset: 'free', weather: 'clear', time: 15 },
     wet: { ...day, weather: 'rain', view: [11640, 7, -12118, 325, -13, 55] },
     rainStreet: { ...day, weather: 'rain', view: [8480, 5.5, -6150, 165, -16, 50] },
     night: { ...day, time: 22, view: [8480, 60, -6150, 165, -20, 50] },
+    cumulus: { ...day, weather: 'fair', view: [-166400, 1560, 51000, 0, -30, 50] },
   };
 mkdirSync(out, { recursive: true });
 const b = await pw.chromium.launch({
@@ -81,6 +83,43 @@ const again = (far, step, frames = 0) =>
     },
     [far, step, frames],
   );
+/**
+ * Fly 64 frames up to the place where the camera is, as far as cloud shadows are concerned, and compare the fine map that has been
+ * renewed bit by bit on the way with one drawn at once: share of points that differ, inside the radius that counts as up to date and
+ * between it and the edge of the map, where some have to.
+ */
+const flight = () =>
+  p.evaluate(async () => {
+    const { s } = window.lab,
+      { e, clouds: q } = s,
+      x = e.camAbs[0],
+      N = q.shade.width,
+      M = 16384,
+      read = () => e.renderer.readRenderTargetPixelsAsync(q.shade, 0, 0, N, N);
+    for (let i = 63; i >= 0; i--) {
+      e.camAbs[0] = x - 10 * i;
+      q.shadows(e.renderer);
+    }
+    const A = await read(),
+      R = q.nearR.value,
+      c = q.nearC.value;
+    q.full = 1;
+    q.shadows(e.renderer);
+    const B = await read(),
+      n = [0, 0],
+      bad = [0, 0],
+      off = (i, m) => {
+        const d = ((i + 0.5) / N) * M - m;
+        return Math.abs(d - M * Math.round(d / M));
+      };
+    for (let j = 0; j < N; j++)
+      for (let i = 0; i < N; i++) {
+        const k = Math.max(off(i, c.x), off(j, c.y)) < R ? 0 : 1;
+        n[k]++;
+        if (Math.abs(A[(j * N + i) * 2 + 1] - B[(j * N + i) * 2 + 1]) > 6) bad[k]++;
+      }
+    return { R, inside: (100 * bad[0]) / n[0], outside: (100 * bad[1]) / Math.max(1, n[1]) };
+  });
 const shot = async (name) => {
   const png = await p.screenshot({ timeout: 180000 });
   writeFileSync(`${out}/${name}.png`, png);
@@ -141,6 +180,15 @@ for (const [name, args] of Object.entries(VIEWS)) {
       bad += +fail;
       res.push(`${what} ${r.share.toFixed(2)} %${fail ? ' CHANGED' : ''}`);
     }
+  }
+  if (name === 'cumulus' && (!kinds.length || kinds.includes('flight'))) {
+    await again(0, 0);
+    const f = await flight(),
+      fail = f.inside > 0.002 || !(f.outside > 0.1);
+    bad += +fail;
+    res.push(
+      `flight: up to ${f.R.toFixed(0)} m ${f.inside.toFixed(3)} % differ, beyond ${f.outside.toFixed(2)} %${fail ? ' CHANGED' : ''}`,
+    );
   }
   console.log(name.padEnd(12), `same again ${noise.toFixed(2)} %,`, res.join(', '), `${Date.now() - t} ms`);
 }

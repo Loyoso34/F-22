@@ -33,9 +33,10 @@ import {
 import type { N } from './tsl';
 import { Pass, makeTarget } from './gpu';
 import type { Atmosphere } from './atmosphere/sky';
-import { TOWN_COLOR } from './atmosphere/towns';
 import type { RGB } from './atmosphere/model';
-import { smooth } from '../core/math';
+import { Skylight } from './skylight';
+import type { SkyState } from './skylight';
+import { clamp as clampJs } from '../core/math';
 
 /** Per-frame values shared by every material. Positions are relative to the floating origin, in metres. */
 export class FrameUniforms {
@@ -54,16 +55,11 @@ export class FrameUniforms {
 
 const ENV_W = 256,
   ENV_H = 128;
-/** Clouds as a light source: share of the sky they cover, 0..1 how far the camera has climbed above them, and the veil of cirrus. */
-/** `closed` 0..1: how far the deck shuts out direct light from places below it, however far away the sun would have to slip through. */
-export interface CloudDeck {
-  cover: number;
-  above: number;
-  cirrus: number;
-  closed: number;
-}
-const NO_DECK: CloudDeck = { cover: 0, above: 0, cirrus: 0, closed: 0 };
-
+const harmonics = () =>
+  uniformArray(
+    Array.from({ length: 9 }, () => new THREE.Vector3()),
+    'vec3',
+  );
 /** What a rough matt surface sends back towards the light beyond the cosine law (Oren-Nayar, slope spread 0.35 rad). `lv` is the cosine between light and view. */
 export const retro = (lv: N, nl: N, nv: N): N =>
   max(lv.sub(nl.mul(nv)), 0)
@@ -85,12 +81,19 @@ export class Lighting {
   readonly dir = uniform(new THREE.Vector3(0, 1, 0));
   readonly E = uniform(new THREE.Color()); // outer-space irradiance of the active light, pre-exposed
   readonly sea = uniform(new THREE.Color()); // the same light at sea level, for materials short of texture slots
-  readonly sh = uniformArray(
-    Array.from({ length: 9 }, () => new THREE.Vector3()),
-    'vec3',
-  );
-  readonly ground = uniform(new THREE.Color()); // average radiance of the surface below, for reflections
+  /** sky light around the camera, for the aircraft and what surrounds it, and around the country below */
+  readonly sh = harmonics();
+  readonly shLand = harmonics();
+  readonly ground = uniform(new THREE.Color()); // average radiance of what lies below the camera, for reflections
+  readonly floor = uniform(new THREE.Color()); // of the ground, for whatever stands on it
   readonly wall = uniform(new THREE.Color()); // and of the buildings around a street
+  private readonly landKm = uniform(0);
+  private readonly height1 = uniform(new THREE.Vector3());
+  private readonly height2 = uniform(new THREE.Vector3());
+  /** how much more light the country gets from the sky than the camera */
+  private readonly high = uniform(new THREE.Vector3(1, 1, 1));
+  /** and how much more a cloud below the camera gets */
+  readonly cloudK = uniform(new THREE.Vector3(1, 1, 1));
   readonly envRT = makeTarget(ENV_W, ENV_H, { mip: true, wrapS: THREE.RepeatWrapping, name: 'env' });
   private envPass?: Pass;
   /** Aircraft lamps and afterburner glow lighting the world around them; colours are pre-exposed. */
@@ -119,12 +122,13 @@ export class Lighting {
   envClouds?: (dir: N, c: N) => N;
   /** light colour at the camera, for the CPU side */
   readonly sunAtCam: RGB = [1, 1, 1];
-  readonly ambient: RGB = [0.1, 0.1, 0.1];
 
   constructor(
     readonly atm: Atmosphere,
     readonly frame: FrameUniforms,
-  ) {}
+  ) {
+    this.skylight = new Skylight(atm.model);
+  }
 
   build() {
     this.envPass = new Pass(
@@ -149,9 +153,17 @@ export class Lighting {
   }
 
   // ---------------------------------------------------------------- shader functions
-  /** Diffuse sky light arriving on a surface, divided by pi. */
-  readonly skyDiffuse = fn(([n]) => {
-    const c = (i: number) => this.sh.element(i);
+  /** Diffuse sky light arriving on a surface near the camera, divided by pi. */
+  readonly skyDiffuse = fn(([n]) => this.fromAll(this.sh, n));
+  /** The same for the country: `alt` is the height of the surface above the sea in metres. High up in the mountains the sky is darker. */
+  readonly skyOn = fn(([n, alt]) => {
+    const a = clamp(alt.div(1000), 0, 4.5).toVar();
+    return this.fromAll(this.shLand, n).mul(
+      exp(a.sub(this.landKm).mul(this.height1.add(this.height2.mul(a.add(this.landKm))))),
+    );
+  });
+  private fromAll(sh: N, n: N): N {
+    const c = (i: number) => sh.element(i);
     return max(
       c(0)
         .add(c(1).mul(n.y))
@@ -164,7 +176,7 @@ export class Lighting {
         .add(c(8).mul(n.x.mul(n.x).sub(n.y.mul(n.y)))),
       vec3(0),
     );
-  });
+  }
   readonly env = fn(([d, rough]) => {
     const u = atan(d.x, d.z.negate())
         .div(Math.PI * 2)
@@ -173,6 +185,8 @@ export class Lighting {
     const lod = pow(rough, 0.6).mul(5.6);
     return texture(this.envRT.texture, vec2(u, clamp(v, 0.5 / ENV_H, 1 - 0.5 / ENV_H))).level(lod).rgb;
   });
+  /** The panorama is taken where the camera is. The country sees the same sky from further down, and brighter. */
+  readonly envOn = fn(([d, rough]) => this.env(d, rough).mul(mix(vec3(1), this.high, smoothstep(-0.1, 0.15, d.y))));
   /** Light colour at a height above sea level in metres. */
   readonly lightAt = fn(([alt]) => this.E.mul(this.atm.lightT(max(alt, 0).div(1000).add(0.001), this.dir.y)));
   occlusion(p: N): N {
@@ -183,7 +197,7 @@ export class Lighting {
 
   /**
    * Physically based shading: GGX sun/moon, Lambert diffuse, sky irradiance and prefiltered reflections.
-   * `shadow` is the direct-light visibility and `ao` the ambient visibility.
+   * `shadow` is the direct-light visibility and `ao` the ambient visibility. Things on the ground give their height `alt` in metres.
    */
   shade(s: {
     albedo: N;
@@ -194,6 +208,7 @@ export class Lighting {
     ao?: N;
     shadow: N;
     light: N;
+    alt?: N;
     f0?: N;
     env?: N;
     envScale?: N;
@@ -224,11 +239,11 @@ export class Lighting {
       lit = nl.mul(matt.mul(-0.13).add(1)).add(retro(dot(this.dir, V), nl, nv).mul(matt));
     let out = s.light.mul(s.shadow).mul(diff.div(Math.PI)).mul(lit).mul(F.oneMinus()).add(E.mul(spec));
     // ambient diffuse
-    const amb = this.skyDiffuse(n);
+    const amb = s.alt ? this.skyOn(n, s.alt) : this.skyDiffuse(n);
     out = out.add(diff.mul(s.bounce ? amb.add(s.bounce) : amb).mul(ao));
     // ambient specular with the analytic environment BRDF
     const R = reflect(V.negate(), n),
-      envL = s.env ?? this.env(R, rough);
+      envL = s.env ?? (s.alt ? this.envOn(R, rough) : this.env(R, rough));
     const r4 = rough.mul(vec4(-1, -0.0275, -0.572, 0.022)).add(vec4(1, 0.0425, 1.04, -0.04));
     const a004 = min(r4.x.mul(r4.x), pow(float(2), nv.mul(-9.28)))
       .mul(r4.x)
@@ -266,131 +281,23 @@ export class Lighting {
   });
 
   // ---------------------------------------------------------------- CPU side
-  private readonly dirs = fibonacci(48);
-  /**
-   * Recompute sky irradiance from the atmosphere model. Amortised by the caller. Broken cloud is a light source of its own:
-   * its white flanks make shade brighter and far less blue than a clear sky would, and from above it lights an aircraft from below.
-   */
-  updateAmbient(
-    hKm: number,
-    sun: THREE.Vector3,
-    sunE: THREE.Color,
-    moon: THREE.Vector3,
-    moonE: THREE.Color,
-    floor: number,
-    groundAlbedo: RGB,
-    overcast: number,
-    town = 0,
-    deck: CloudDeck = NO_DECK,
-  ) {
-    const m = this.atm.model,
-      c = Array.from({ length: 9 }, () => [0, 0, 0]),
-      o: RGB = [0, 0, 0],
-      T: RGB = [0, 0, 0];
-    const n = this.dirs.length,
-      w = (4 * Math.PI) / n;
-    // light falling on the ground, for bounce
-    m.sunColor(Math.max(0, hKm * 0.2), sun.y, T);
-    const S = [sunE.r, sunE.g, sunE.b],
-      Tc: RGB = [0, 0, 0],
-      sy = Math.max(0, sun.y),
-      cu = deck.cover * (1 - deck.above) * (1 - overcast);
-    m.sunColor(2, sun.y, Tc);
-    const up = [0, 0, 0],
-      L: number[][] = [],
-      open = 1 - deck.closed * (1 - deck.above),
-      flank = (0.3 * Math.sqrt(1 - sy * sy) + 0.7 * sy) * open;
-    for (const d of this.dirs) {
-      const l = [0, 0, 0];
-      if (d.y > -0.02) {
-        const y = Math.max(d.y, 0.012);
-        m.sky(hKm, y, d.dot(sun), sun.y, 14, o);
-        l[0] = o[0] * sunE.r;
-        l[1] = o[1] * sunE.g;
-        l[2] = o[2] * sunE.b;
-        if (moonE.g > 0) {
-          m.sky(hKm, y, d.dot(moon), moon.y, 8, o);
-          l[0] += o[0] * moonE.r;
-          l[1] += o[1] * moonE.g;
-          l[2] += o[2] * moonE.b;
-        }
-        l[0] += floor * 0.35;
-        l[1] += floor * 0.5;
-        l[2] += floor;
-        if (overcast > 0) {
-          const g = ((l[0] + l[1] + l[2]) / 3) * (1 - 0.25 * overcast);
-          for (let k = 0; k < 3; k++) l[k] += (g * 1.15 - l[k]) * overcast * (0.8 + 0.28 * deck.closed);
-        }
-        // three wavelengths stand in for the spectrum, which makes scattered light too blue: measured light of a whole clear sky lies near 12 000 K
-        const grey = l[0] * 0.2126 + l[1] * 0.7152 + l[2] * 0.0722;
-        for (let k = 0; k < 3; k++) {
-          l[k] += (grey - l[k]) * 0.4;
-          up[k] += l[k] * Math.max(0, d.y) * w;
-        }
-      }
-      L.push(l);
-    }
-    if (cu > 0 || deck.cirrus > 0) {
-      const clear = [...up];
-      up.fill(0);
-      this.dirs.forEach((d, i) => {
-        if (d.y <= -0.02) return;
-        const l = L[i],
-          y = Math.max(0, d.y),
-          toSun = d.dot(sun),
-          hide = 1 - (1 - cu) ** (1 + (0.5 * (1 - y)) / (y + 0.2)),
-          veil = deck.cirrus * open * 0.1 * (0.6 + 1.2 * Math.max(0, toSun) ** 4);
-        for (let k = 0; k < 3; k++) {
-          l[k] += (Tc[k] * S[k] * veil) / Math.PI;
-          l[k] += ((0.5 / Math.PI) * (1 - 0.25 * toSun) * (Tc[k] * S[k] * flank + clear[k]) - l[k]) * hide;
-          up[k] += l[k] * y * w;
-        }
-      });
-    }
-    const sunK = sy * (1 - 0.85 * overcast) * (1 - 0.6 * cu) * (0.1 + 0.9 * open),
-      below = deck.above * deck.cover * 0.9;
-    const gr = [0, 1, 2].map((k) => {
-      const g = (groundAlbedo[k] / Math.PI) * (up[k] + T[k] * S[k] * sunK) + town * TOWN_COLOR[k];
-      return g + ((0.6 / Math.PI) * (up[k] + Tc[k] * S[k] * sy) - g) * below;
-    });
-    this.ground.value.setRGB(gr[0], gr[1], gr[2]);
-    // what the facades around a street send back: part of them stands in the sun, all of them see half the sky and the ground
-    const side =
-        Math.sqrt(1 - sy * sy) *
-        0.2 *
-        smooth(-0.02, 0.05, sun.y) *
-        (1 - 0.85 * overcast) *
-        (1 - 0.6 * cu) *
-        (0.1 + 0.9 * open),
-      wl = [0, 1, 2].map((k) => (0.42 / Math.PI) * (0.5 * up[k] + T[k] * S[k] * side + 0.5 * Math.PI * gr[k]));
-    this.wall.value.setRGB(wl[0], wl[1], wl[2]);
-    this.dirs.forEach((d, i) => {
-      const l = d.y > -0.02 ? L[i] : gr;
-      const b = [
-        0.282095,
-        0.488603 * d.y,
-        0.488603 * d.z,
-        0.488603 * d.x,
-        1.092548 * d.x * d.y,
-        1.092548 * d.y * d.z,
-        0.315392 * (3 * d.z * d.z - 1),
-        1.092548 * d.x * d.z,
-        0.546274 * (d.x * d.x - d.y * d.y),
-      ];
-      for (let j = 0; j < 9; j++) for (let k = 0; k < 3; k++) c[j][k] += l[k] * b[j] * w;
-    });
-    const basis = [0.282095, 0.488603, 0.488603, 0.488603, 1.092548, 1.092548, 0.315392, 1.092548, 0.546274];
-    const conv = [1, 2 / 3, 2 / 3, 2 / 3, 0.25, 0.25, 0.25, 0.25, 0.25];
-    const arr = (this.sh as N).array as THREE.Vector3[];
-    for (let j = 0; j < 9; j++) arr[j].set(c[j][0], c[j][1], c[j][2]).multiplyScalar(basis[j] * conv[j]);
-    for (let k = 0; k < 3; k++) this.ambient[k] = up[k];
+  private readonly skylight: Skylight;
+  /** Work out sky light and ground light anew, for the camera at height `h` km and for the country below it. */
+  updateAmbient(h: number, state: SkyState) {
+    const q = this.skylight,
+      { camera, country } = q,
+      put = (u: N, v: THREE.Vector3[]) => (u.array as THREE.Vector3[]).forEach((o, i) => o.copy(v[i]));
+    q.update(h, state);
+    put(this.sh, camera.sh);
+    put(this.shLand, country.sh);
+    this.ground.value.setRGB(...camera.ground);
+    this.floor.value.setRGB(...country.ground);
+    this.wall.value.setRGB(...country.wall);
+    this.landKm.value = state.land;
+    this.height1.value.copy(q.height[0]);
+    this.height2.value.copy(q.height[1]);
+    const more = (k: 0 | 1 | 2) => clampJs(country.up[k] / Math.max(camera.up[k], 1e-12), 0.05, 20);
+    this.high.value.set(more(0), more(1), more(2));
+    this.cloudK.value.set(...q.cloud);
   }
-}
-function fibonacci(n: number) {
-  return Array.from({ length: n }, (_, i) => {
-    const y = 1 - (2 * (i + 0.5)) / n,
-      r = Math.sqrt(1 - y * y),
-      a = i * 2.399963;
-    return new THREE.Vector3(r * Math.cos(a), y, r * Math.sin(a));
-  });
 }

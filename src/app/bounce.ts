@@ -20,11 +20,15 @@ const ALBEDO: Record<number, V3> = {
 };
 const SHALLOW: V3 = [0.14, 0.29, 0.27],
   DEEP: V3 = [0.03, 0.055, 0.075];
+/** how far around the ground is looked at, in metres */
+const REACH = 2500;
 /** places looked at in turn, in units of the sampling radius */
 const RING = Array.from({ length: 9 }, (_, i) =>
   i ? [Math.cos(i * 2.4) * Math.sqrt(i / 9), Math.sin(i * 2.4) * Math.sqrt(i / 9)] : [0, 0],
 );
 
+/** Share of the light from below that comes from the places looked at: from high up they are a small part of the view, and haze lies in between. */
+export const nearShare = (agl: number) => Math.min(1, (REACH / (0.9 * agl)) ** 2) * Math.exp(-agl / 16000);
 /** Colours the light under the aircraft by what it stands on or flies over: concrete, turquoise shallows, desert. */
 export class GroundBounce implements Follower {
   private readonly avg: V3 = [0.07, 0.09, 0.1];
@@ -38,7 +42,7 @@ export class GroundBounce implements Follower {
     const n = this.fresh ? RING.length : 1,
       sum: V3 = [0, 0, 0],
       agl = Math.max(1.8, v[CH.agl]),
-      r = Math.min(2500, 5 + agl * 0.9);
+      r = Math.min(REACH, 5 + agl * 0.9);
     for (let k = 0; k < n; k++) {
       const q = RING[(this.i = (this.i + 1) % RING.length)],
         x = v[CH.x] + q[0] * r,
@@ -50,11 +54,12 @@ export class GroundBounce implements Follower {
     }
     for (let c = 0; c < 3; c++) this.avg[c] = this.fresh ? sum[c] : damp(this.avg[c], sum[c], 1.1, Math.max(dt, 0.004));
     this.fresh = false;
-    const G = s.e.groundAlbedo;
+    const G = s.e.groundAlbedo,
+      k = nearShare(agl);
     s.ac.under.value.set(
-      this.avg[0] / G[0] - 1,
-      this.avg[1] / G[1] - 1,
-      this.avg[2] / G[2] - 1,
+      (this.avg[0] / G[0] - 1) * k,
+      (this.avg[1] / G[1] - 1) * k,
+      (this.avg[2] / G[2] - 1) * k,
       Math.max(0, 1 - (agl - 1.8) / 14),
     );
   }

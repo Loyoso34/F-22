@@ -402,7 +402,7 @@ export class Traffic {
       V.divAssign(dist);
       const sh = groundLight(this.w.deps, vP, n).toVar(),
         Lc = light.lightAt(vP.y).mul(sh),
-        sky = light.skyDiffuse(n),
+        sky = light.skyOn(n, vP.y),
         fr = float(0.05).add(vC.w.mul(0.06));
       const out = alb
         .mul(

@@ -30,6 +30,7 @@ import {
   mix,
   normalize,
   pow,
+  round,
   saturate,
   screenCoordinate,
   select,
@@ -61,8 +62,10 @@ import {
   levelFor,
   reachMap,
 } from './cloudnoise';
-import type { Weather } from './environment';
+import type { Sky } from './environment';
 
+/** Metres covered by the fine shadow map, a whole fraction of the coarse one, which holds the whole cloud map. */
+const NEAR_M = MAP_M / 8;
 const EARTH = 6.371e6,
   SHADOW = 2048,
   TILES = 8,
@@ -157,14 +160,25 @@ export class Clouds {
   /** left half: light and transmittance, right half: distances in km. One texture, so surfaces need a single binding. */
   private readonly out = makeTarget(8, 4, { name: 'cloud' });
   private readonly outW = uniform(4);
+  /**
+   * Light below the clouds in two maps that share one texture. Both start again at their edges: red covers the whole cloud map,
+   * green is eight times finer and holds, for each of its points, the copy that is nearest to the camera.
+   */
   private readonly shade = makeTarget(SHADOW, SHADOW, {
     type: THREE.UnsignedByteType,
-    format: THREE.RedFormat,
+    format: THREE.RGFormat,
     wrapS: THREE.RepeatWrapping,
     wrapT: THREE.RepeatWrapping,
     name: 'cloudShade',
   });
   private readonly tile = uniform(new THREE.Vector2());
+  /** middle of the fine map, how far out it is up to date, and the width of the half-shadow in metres */
+  private readonly nearC = uniform(new THREE.Vector2());
+  private readonly nearR = uniform(1);
+  private readonly rim = uniform(15);
+  /** the middle in metres of the cloud field that never start again, now and when each tile was drawn */
+  private readonly mid: [number, number] = [0, 0];
+  private readonly drawnAt = new Float64Array(TILES * TILES * 2);
   private tileNo = 0;
   private full = 1;
   private readonly tracePass: Pass;
@@ -174,7 +188,7 @@ export class Clouds {
   private frame = 0;
   private reset = 3;
   private quality = 1;
-  private readonly now = { cover: 0.3, level: 0.5, base: 1200, top: 2700, density: 1 };
+  private readonly now = { cover: 0.3, level: 0.5, base: 1200, top: 2700, density: 1, land: 0 };
   /** 0 switches cloud shadows off */
   readonly shadowK = uniform(1);
 
@@ -382,7 +396,10 @@ export class Clouds {
         float((1 - g * g) / (4 * Math.PI)).div(pow(max(float(1 + g * g).sub(c.mul(2 * g)), 1e-3), 1.5));
     const P0 = hg(0.82, cs).mul(0.5).add(hg(0.4, cs).mul(0.28)).add(hg(-0.25, cs).mul(0.22)).toVar(),
       P1 = hg(0.42, cs).mul(0.7).add(hg(-0.1, cs).mul(0.3)).toVar();
-    const skyT = light.skyDiffuse(vec3(0, 1, 0)).toVar(),
+    const skyT = light
+        .skyDiffuse(vec3(0, 1, 0))
+        .mul(light.cloudK)
+        .toVar(),
       skyB = light.skyDiffuse(vec3(0, -1, 0)).toVar(),
       size = (t: N) => max(min(this.stepMin, t.mul(0.12).add(9)), t.mul(this.stepK)),
       town = vec3(...TOWN_COLOR)
@@ -739,29 +756,71 @@ export class Clouds {
       .add(mix(m.L, c.mul(m.T.oneMinus()), smoothstep(8000, 90000, m.dm)));
   }
 
-  /** Light left at each point of the plane at cloud base, for one tile of the periodic shadow map. */
+  /**
+   * Light left at a point of the plane at cloud base. The ray walks up to the sun, in strides through clear air and in short steps
+   * at a cloud. How deep it dives into the cloud gives the edge of the shadow its half-shadow; `texel` is the least width of it.
+   */
+  private sunlight(m0: N, texel: number): N {
+    const L = this.e.light.dir,
+      up = max(L.y, 0.05),
+      H = this.top.sub(this.base).toVar(),
+      edge = max(this.rim, texel).toVar(),
+      short = 40 + 0.4 * texel,
+      z = float(0).toVar(),
+      tau = float(0).toVar(),
+      deep = float(-1e4).toVar();
+    Loop({ start: int(0), end: int(44), type: 'int', condition: '<' }, () => {
+      If(z.greaterThan(H).or(tau.greaterThan(400)), () => {
+        Break();
+      });
+      const m = m0.add(L.xz.div(up).mul(z)).toVar(),
+        alt = this.base.add(z).toVar(),
+        c = this.column(m).toVar(),
+        d = c.x.toVar(),
+        ds = float(short).toVar();
+      If(c.x.greaterThan(c.y.mul(-0.8 * GROW).sub(edge)), () => {
+        d.assign(this.depth(m, alt, c, false).d);
+        tau.addAssign(this.dense(d.add(min(edge, 24).mul(0.25)), alt, EDGE * 2).mul(short));
+      });
+      deep.assign(max(deep, d));
+      If(d.lessThan(edge.negate()), () => {
+        ds.assign(max(max(this.clearAir(m), min(d.mul(-STRIDE), NEAR)), short));
+      });
+      z.addAssign(ds.mul(up));
+    });
+    const cover = saturate(deep.div(edge).add(0.5));
+    return cover.mul(exp(tau.mul(this.sigma).mul(-0.25)).oneMinus()).oneMinus();
+  }
+  /** One tile of both shadow maps. */
   private shadeNode(): N {
-    const L = this.e.light.dir;
     return Fn(() => {
-      const m0 = this.tile.add(uv()).div(TILES).mul(MAP_M).toVar(),
-        H = this.top.sub(this.base).toVar(),
-        run = L.xz.div(max(L.y, 0.05)).toVar(),
-        tau = float(0).toVar();
-      for (let i = 0; i < 9; i++) {
-        const h = (i + 0.5) / 9,
-          m = m0.add(run.mul(H.mul(h))).toVar(),
-          c = this.column(m).toVar();
-        const y = this.base.add(H.mul(h));
-        tau.addAssign(this.dense(this.depth(m, y, c, false).d, y, EDGE * 2));
-      }
-      return vec4(exp(tau.mul(H.div(9)).mul(this.sigma).div(max(L.y, 0.12)).mul(-0.25)), 0, 0, 1);
+      const t = this.tile.add(uv()).div(TILES).toVar(),
+        q = t.sub(this.nearC.div(NEAR_M)).toVar(),
+        far = this.sunlight(t.mul(MAP_M).toVar(), MAP_M / SHADOW).toVar(),
+        near = this.sunlight(this.nearC.add(q.sub(round(q)).mul(NEAR_M)).toVar(), NEAR_M / SHADOW);
+      return vec4(far, near, 0, 1);
     })();
   }
   /** Sun or moon light reaching a point through the clouds, 0..1. */
   shadow(p: N): N {
     const L = this.e.light.dir,
-      m = p.xz.add(L.xz.div(max(L.y, 0.05)).mul(max(this.base.sub(p.y), 0))).add(this.off),
-      s = texture(this.shade.texture, m.div(MAP_M)).level(0).r,
+      map = this.shade.texture,
+      m = p.xz
+        .add(L.xz.div(max(L.y, 0.05)).mul(max(this.base.sub(p.y), 0)))
+        .add(this.off)
+        .toVar(),
+      s = Fn(() => {
+        const a = abs(m.sub(this.nearC)).toVar(),
+          k = smoothstep(this.nearR, this.nearR.mul(0.8), max(a.x, a.y)).toVar(),
+          o = float(0).toVar();
+        If(k.greaterThan(0), () => {
+          o.assign(texture(map, m.div(NEAR_M)).level(0).g.mul(k));
+        });
+        If(k.lessThan(1), () => {
+          o.addAssign(soft(map, m.div(MAP_M), SHADOW, float(0)).r.mul(k.oneMinus()));
+        });
+        return o;
+      })(),
       d = p.sub(this.e.frame.camPos),
       under = this.e.atm.under(p.y.div(1000), L.y).toVar();
     const far = smoothstep(60000, 160000, sqrt(dot(d.xz, d.xz))),
@@ -774,13 +833,14 @@ export class Clouds {
   }
 
   // ---------------------------------------------------------------- per frame
-  set(w: Weather, quality: number) {
+  set(w: Sky, quality: number) {
     const n = this.now;
     n.cover = sat(w.cover);
     n.level = this.level.value = levelFor(this.levels, n.cover);
     n.base = w.base;
     n.top = w.top;
     n.density = w.density;
+    n.land = w.land;
     this.cover.value = n.cover;
     this.base.value = w.base;
     this.top.value = w.top;
@@ -884,6 +944,48 @@ export class Clouds {
     this.reset = 3;
     this.full = 1;
   }
+  /** Lay the fine shadow map around the place where the sun's rays to the ground below the camera pass the cloud base. */
+  private aim() {
+    const { e, now: n, mid } = this,
+      L = e.light.dir.value,
+      up = Math.max(L.y, 0.05),
+      rise = Math.max(0, n.base - n.land) / up,
+      x = e.camAbs[0] + this.drift[0] + L.x * rise,
+      z = e.camAbs[2] + this.drift[1] + L.z * rise,
+      o = this.off.value;
+    // after a jump everything is drawn at once
+    if (Math.max(Math.abs(x - mid[0]), Math.abs(z - mid[1])) > 1500) this.full = 1;
+    mid[0] = x;
+    mid[1] = z;
+    this.nearC.value.set(x - e.origin[0] - this.drift[0] + o.x, z - e.origin[2] - this.drift[1] + o.y);
+    this.rim.value = clamp(0.0093 * rise, 8, 90);
+  }
+  /** Keep both shadow maps up to date: one tile per frame, all of them after a cut. */
+  private shadows(r: THREE.WebGPURenderer) {
+    const { e } = this;
+    this.aim();
+    const vp = this.shade.viewport,
+      sc = this.shade.scissor,
+      S = SHADOW / TILES;
+    this.shade.scissorTest = true;
+    for (let k = this.full > 0 ? TILES * TILES : 1; k > 0; k--) {
+      const n = this.tileNo++ % (TILES * TILES),
+        x = n % TILES,
+        y = (n / TILES) | 0;
+      vp.set(x * S, y * S, S, S);
+      sc.copy(vp);
+      this.tile.value.set(x, y);
+      this.drawnAt[2 * n] = this.mid[0];
+      this.drawnAt[2 * n + 1] = this.mid[1];
+      this.shadePass.render(r, this.shade, true);
+      if (k > 1) e.send();
+    }
+    // the oldest tile decides how far out the fine map holds the copy that is looked up
+    let lag = 0;
+    for (let i = 0; i < this.drawnAt.length; i++) lag = Math.max(lag, Math.abs(this.drawnAt[i] - this.mid[i & 1]));
+    this.nearR.value = Math.max(1, NEAR_M / 2 - 60 - lag);
+    if (this.full > 0) this.full--;
+  }
   private render(r: THREE.WebGPURenderer) {
     const e = this.e,
       o = e.origin,
@@ -905,22 +1007,7 @@ export class Clouds {
       this.reset = Math.max(this.reset, 2);
       recheckTextures();
     }
-    // shadow map: a few tiles per frame, all of them after a cut
-    const vp = this.shade.viewport,
-      sc = this.shade.scissor,
-      S = SHADOW / TILES;
-    this.shade.scissorTest = true;
-    for (let k = this.full > 0 ? TILES * TILES : 1; k > 0; k--) {
-      const n = this.tileNo++ % (TILES * TILES),
-        x = n % TILES,
-        y = (n / TILES) | 0;
-      vp.set(x * S, y * S, S, S);
-      sc.copy(vp);
-      this.tile.value.set(x, y);
-      this.shadePass.render(r, this.shade, true);
-      if (k > 1) e.send();
-    }
-    if (this.full > 0) this.full--;
+    this.shadows(r);
     const f = this.frame++,
       hx = halton((f % 8) + 1, 2) - 0.5,
       hy = halton((f % 8) + 1, 3) - 0.5;

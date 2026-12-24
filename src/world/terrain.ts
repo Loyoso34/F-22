@@ -497,8 +497,8 @@ export class Terrain {
         const up = alb
           .div(Math.PI)
           .mul(Lc.mul(sh).mul(max(light.dir.y, 0)))
-          .add(alb.mul(light.skyDiffuse(vec3(0, 1, 0))));
-        const sky = light.env(normalize(R), mix(float(0.24), float(0.12), calm));
+          .add(alb.mul(light.skyOn(vec3(0, 1, 0), P.y)));
+        const sky = light.envOn(normalize(R), mix(float(0.24), float(0.12), calm));
         out.assign(
           mix(
             up,
@@ -548,7 +548,7 @@ export class Terrain {
               Lc.mul(sh)
                 .mul(saturate(dot(N0, light.dir)).mul(0.65).add(max(light.dir.y, 0).mul(0.2)).add(0.08))
                 .div(Math.PI)
-                .add(light.skyDiffuse(N0).mul(0.92)),
+                .add(light.skyOn(N0, P.y).mul(0.92)),
             );
           out.assign(mix(out, lit, foam));
         });
@@ -565,7 +565,7 @@ export class Terrain {
           nv0 = saturate(dot(N0, V)),
           lv = dot(light.dir, V).toVar(),
           micro = saturate(nl0.mul(3)),
-          amb = light.skyDiffuse(normalize(mix(n, vec3(V.x, 0.3, V.z), stand)));
+          amb = light.skyOn(normalize(mix(n, vec3(V.x, 0.3, V.z), stand)), P.y);
         // vegetation and soil scatter light back towards its source; leaves also let a little through
         const lawn = smoothstep(0.25, 0.5, alb.g.sub(alb.b).div(alb.g.add(1e-3))).mul(
             smoothstep(0.8, 0.95, alb.g.div(alb.r.add(1e-3))),
@@ -591,8 +591,8 @@ export class Terrain {
             E.mul(mix(nl.mul(micro), lit, stand).mul(back.add(1)).mul(green.mul(-0.17).add(0.87)).add(low))
               .div(Math.PI)
               .add(amb.mul(ao).mul(L0))
-              .add(mix(light.ground, light.wall, town).mul(ao.oneMinus()))
-              .add(light.ground.mul(0.35).mul(N0.y.oneMinus()).mul(ao)),
+              .add(mix(light.floor, light.wall, town).mul(ao.oneMinus()))
+              .add(light.floor.mul(0.35).mul(N0.y.oneMinus()).mul(ao)),
           ),
         );
         out.addAssign(alb.mul(light.local(P, n)));
@@ -600,7 +600,7 @@ export class Terrain {
           gl = pow(saturate(dot(n, V)).oneMinus(), 5);
         out.addAssign(
           light
-            .env(normalize(vec3(rR.x, max(rR.y, 0.02), rR.z)), float(0.45))
+            .envOn(normalize(vec3(rR.x, max(rR.y, 0.02), rR.z)), float(0.45))
             .mul(gl.mul(0.5).add(0.025))
             // (blades of grass throw the sky about; only bare wet ground mirrors it)
             .mul(wet.mul(green.mul(-0.65).add(0.8)).add(gl.mul(0.04)))

@@ -278,7 +278,7 @@ export class StructureKit {
           .mul(groundLight(this.d, P, N0))
           .mul(max(light.dir.y, 0))
           .div(Math.PI)
-          .add(light.skyDiffuse(N0)),
+          .add(light.skyOn(N0, P.y)),
       );
       return vec4(atm.aerial(out, dist, screenUV), cov);
     })();
@@ -946,7 +946,7 @@ export class StructureKit {
       const sh = groundLight(this.d, P, normalize(vN.xyz)).toVar(),
         Lc = light.lightAt(P.y).toVar(),
         upness = n.y.mul(0.5).add(0.5),
-        bounce = light.ground.mul(upness.oneMinus()).mul(0.55);
+        bounce = light.floor.mul(upness.oneMinus()).mul(0.55);
       // the lower floors look at the houses across the street instead of the sky
       const across = wall
         .mul(step(M, 9.5))
@@ -963,6 +963,7 @@ export class StructureKit {
           ao: ao.mul(across.oneMinus()),
           shadow: sh,
           light: Lc,
+          alt: P.y,
           f0,
           bounce: bounce.add(light.wall.mul(across.div(across.oneMinus()))),
         })
@@ -974,7 +975,7 @@ export class StructureKit {
           f1 = select(M.equal(MAT.CURTAIN), float(0.27), float(0.11)),
           fr = pow(nv.oneMinus(), 5).mul(f1.oneMinus()).add(f1).toVar(),
           env = light
-            .env(normalize(vec3(R.x, max(R.y, -0.25), R.z)), float(0.1))
+            .envOn(normalize(vec3(R.x, max(R.y, -0.25), R.z)), float(0.1))
             .mul(mix(float(0.5), float(1), smoothstep(-0.3, 0.1, R.y)))
             .toVar();
         const H = normalize(V.add(light.dir)),
@@ -987,7 +988,7 @@ export class StructureKit {
             .mul(saturate(dot(n, light.dir).mul(8)));
         const inside = tint.mul(
           light
-            .skyDiffuse(n)
+            .skyOn(n, P.y)
             .mul(ao)
             .add(
               Lc.mul(sh)

@@ -30,6 +30,8 @@ Living document: what works, what is left, decisions, measurements, known issues
 - Whatever exists both as painted ground and as an object (streets, lots, car parks, parked cars, vacant plots) follows one rule set that the ground shader and the TypeScript generators share, so that both always agree.
 - Buildings, trees and villas are placed after the main roads and give way to them; building meshes in the mountains store heights relative to a base height.
 - The height of clouds counts from the country around, not from the sea; the desert plateau lies as high as the base of ordinary cumulus.
+- Sky light is worked out twice, for the camera and for the country below it. With one value for both, shadows on the ground turned black in a climb, because the sky above an aircraft at 12 km is four to nine times darker than the one above the beach.
+- Cloud shadows come from two maps, 64 m per point for the whole field and 8 m for the 16 km around the camera, with a half-shadow as wide as the disc of the sun makes it.
 - Every pattern anchored to the world fits into the 4096 m after which shader positions start again, and everything that is not drawn anew in each frame follows the floating origin (see "World" in docs/ARCHITECTURE.md).
 - The planar mirror follows the nearest water level (sea, river, lake, wet airfield).
 - Rivers are part of the terrain mesh; the ocean has its own patches at sea level. The river network is traced from the terrain, so its levels fit together at every junction, lake and mouth. A second step (`tools/world/meander.ts`) lets the rivers wind over level ground.
@@ -51,7 +53,7 @@ Flight
 - One physics step: 0.05 ms in Node on the build machine.
 
 World
-- 150 tests in 22 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
+- 158 tests in 23 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
 - A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
 - River network: 122 courses, 3,448 km, 22,831 points. No course ends in nothing, no level rises downstream, none crosses itself, no open edge around the three lakes (about 50,000 points each). When the rivers were given their bends, all 70 junctions stayed as they were, and roads cross water in 78 places instead of 77.
 - Dry lake at Mirage Flats: level to 0.1 m at 1,500 random places, no plant on it, both runways and the compass rose on clay; from 128 kt the aircraft brakes to a stop on it without damage, with a longer roll than on concrete (`tests/drylake.test.ts`).
@@ -73,7 +75,7 @@ Application
 - WebGPU broken in six ways, from a refused shader to drawing that throws in flight: each time the game loads itself again with WebGL2, and a flight goes on within 160 m of where it was (`tools/dev/fallback.mjs`).
 - No pipeline is compiled after loading in the nine flights that were checked.
 - WebGPU and WebGL2 draw the same pictures in six compared scenes.
-- Nothing jumps while flying: ten views (desert, canyon, street, houses, woods, open sea, shallows, wet flight line, street in the rain, night) stay the same picture, to 0.04 % of the pixels, when patterns start again after 4096 m, with the origin at another grid point, and in each of the first three frames after it has moved in mid-flight (`tools/dev/wrap.mjs`). Before this was looked for, the shadows of a suburb flickered on 15 % of the picture for a frame about once a kilometre.
+- Nothing jumps while flying: eleven views (desert, canyon, street, houses, woods, open sea, shallows, wet flight line, street in the rain, night, cumulus) stay the same picture, to 0.04 % of the pixels, when patterns start again after 4096 m, with the origin at another grid point, and in each of the first three frames after it has moved in mid-flight (`tools/dev/wrap.mjs`). The map of cloud shadows, renewed bit by bit in flight, does not differ in a single point from one drawn at once, as far out as it is used. Before this was looked for, the shadows of a suburb flickered on 15 % of the picture for a frame about once a kilometre.
 
 Drawing cost on the build machine (desktop CPU, software GPU, 480 x 220, quality level 4; not a phone)
 | | before | now |
