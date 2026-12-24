@@ -53,7 +53,9 @@ const shot = async (name, w, h, view, frames) => {
         const bare = () => {
           s.ac.root.visible = false;
           const l = s.fields.live.find((q) => Math.hypot(q.cx - s.rig.pos[0], q.cz - s.rig.pos[2]) < 6000);
-          for (const o of l.group.children) if (o !== l.surface.mesh && o !== l.lights) o.visible = false;
+          // (the fence stays: it stands beyond the ramp, where the picture serves as the background)
+          for (const o of l.group.children)
+            if (o !== l.surface.mesh && o !== l.lights && o.name !== 'wires') o.visible = false;
           s.forest.nearRoot.visible = false;
           for (const c of s.forest.cells.values())
             if (c.o && !c.bare) {

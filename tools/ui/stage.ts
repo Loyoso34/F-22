@@ -27,6 +27,7 @@ const P: number[] = [],
   M: number[] = [],
   I: number[] = [];
 for (const p of b.parts) {
+  if (p.r0) continue; // plainer versions for a distant camera, which would shadow the walls they coincide with
   const { m } = p,
     near = new Uint8Array(m.count),
     base = P.length / 3,

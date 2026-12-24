@@ -7,6 +7,7 @@ import { buildRoad } from '../src/city/roadmesh';
 import { AIRFIELDS } from '../src/world/design';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import { WorldShape } from '../src/world/shape';
+import { BORDER, QUADS, TN, makeTile } from '../src/world/tilegen';
 
 let S: WorldShape;
 beforeAll(async () => {
@@ -37,6 +38,34 @@ describe('terrain', () => {
       worst = Math.max(worst, Math.abs(h - g));
     }
     expect(worst).toBeLessThan(1.5);
+  });
+  it('rivers carry the open sky for their banks, but no swell where they meet the sea', () => {
+    const R = S.river,
+      size = 512,
+      read = (x: number, z: number) => {
+        const X = Math.floor(x / size) * size,
+          Z = Math.floor(z / size) * size,
+          m = makeTile(S, X, Z, size).maps,
+          at = (v: number) => Math.floor((v / size) * QUADS) + BORDER,
+          k = (at(z - Z) * TN + at(x - X)) * 4;
+        return { water: m[k + 2] < 127, value: m[k + 3] / 255 };
+      };
+    let low = 0,
+      high = 0;
+    for (let i = 0; i < R.length; i += 10 * 97) {
+      const level = (R[i + 6] + R[i + 7]) / 2,
+        q = read(R[i] + R[i + 2] / 2, R[i + 1] + R[i + 3] / 2);
+      if (!q.water || Math.abs(level - 3) < 1.5) continue;
+      if (level < 3) {
+        expect(q.value, `sheltered at level ${level}`).toBe(0);
+        low++;
+      } else {
+        expect(q.value, `sky at level ${level}`).toBeGreaterThan(0.3);
+        high++;
+      }
+    }
+    expect(low).toBeGreaterThan(2);
+    expect(high).toBeGreaterThan(20);
   });
 });
 describe('roads', () => {

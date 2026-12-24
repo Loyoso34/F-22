@@ -33,8 +33,10 @@ import {
   saturate,
   screenUV,
   select,
+  sign,
   sin,
   smoothstep,
+  sqrt,
   step,
   texture,
   textureLoad,
@@ -66,6 +68,8 @@ import { PartRig } from './parts';
 import type { CockpitPose, Manifest } from './parts';
 
 const _one = new THREE.Vector3(1, 1, 1);
+/** What the coated canopy lets through, seen from outside on its near and its far side. */
+const TINT = { outer: vec3(0.76, 0.68, 0.54), inner: vec3(0.965, 0.955, 0.93) };
 const SKIN_PX = 4096,
   SKIN_DENS = 245;
 
@@ -170,6 +174,15 @@ export class AircraftVisual {
     gm.blendEquation = THREE.AddEquation;
     gm.blendSrcAlpha = THREE.ZeroFactor;
     gm.blendDstAlpha = THREE.OneFactor;
+    const tint = rawMaterial('canopy-tint', vtx.clip, this.canopyTint(vtx), {
+      transparent: true,
+      blending: THREE.CustomBlending,
+      side: THREE.DoubleSide,
+      depthWrite: false,
+    });
+    tint.blendSrc = tint.blendSrcAlpha = THREE.ZeroFactor;
+    tint.blendDst = THREE.SrcColorFactor;
+    tint.blendDstAlpha = THREE.OneFactor;
     const shadow = rawMaterial('aircraft-shadow', vtx.clip, vec4(0), { side: THREE.DoubleSide });
     shadow.colorWrite = false;
     for (const g of ['air', 'gear', 'cockpit', 'screens', 'pilot', 'head', 'glass', 'hudglass']) {
@@ -186,6 +199,16 @@ export class AircraftVisual {
         m.matrixAutoUpdate = false;
         this.root.add(m);
         L.push(m);
+        if (g === 'glass') {
+          const t = new THREE.Mesh(geo, tint);
+          t.frustumCulled = false;
+          t.renderOrder = 59;
+          t.visible = false;
+          t.name = geo.name + '-tint';
+          t.matrixAutoUpdate = false;
+          this.root.add(t);
+          m.userData.tint = t;
+        }
         if (mat !== gm && g !== 'screens') {
           const s = new THREE.Mesh(geo, shadow);
           s.frustumCulled = false;
@@ -477,7 +500,6 @@ export class AircraftVisual {
           .mul(isHot),
       );
       // --- lights
-      const g = this.glow.element(int(v.pid.add(0.5)));
       emis.addAssign(
         vec3(0.33, 1.0, 0.42)
           .mul(this.formation)
@@ -496,7 +518,6 @@ export class AircraftVisual {
       );
       emis.addAssign(navC.mul(isNav));
       emis.addAssign(vec3(1, 0.93, 0.82).mul(this.landing).mul(isLens));
-      emis.addAssign(g.rgb.mul(0));
       // --- shade
       const r = light.filterRough(rough, n).toVar(),
         L = light.lightAt(s.alt).mul(this.key),
@@ -546,20 +567,24 @@ export class AircraftVisual {
     };
   }
   readonly spill = uniform(new THREE.Color());
+  /**
+   * Light of the afterburners on the airframe. Both flames together count as an evenly glowing line of four metres behind the
+   * nozzles; summed up along it, the light makes a vector: bright at the foot of the fins, fading towards their tips.
+   */
   private plumeSpill(v: ReturnType<AircraftVisual['vertex']>, n: N, alb: N) {
-    const src = vec3(0, 0.05, 8.2),
-      d = src.sub(v.local),
-      q = dot(d, d);
+    const a = vec2(sign(v.local.x).mul(0.4), 0.05).sub(v.local.xy).toVar(),
+      q = dot(a, a).add(0.3).toVar(),
+      z0 = float(8.3).sub(v.local.z).toVar(),
+      z1 = z0.add(4),
+      r0 = sqrt(q.add(z0.mul(z0))).toVar(),
+      r1 = sqrt(q.add(z1.mul(z1))).toVar(),
+      g = vec3(a.mul(z1.div(r1).sub(z0.div(r0)).div(q)), r0.reciprocal().sub(r1.reciprocal()))
+        .div(4)
+        .toVar();
     return alb
       .mul(this.spill)
-      .mul(
-        saturate(
-          dot(this.rot.mul(normalize(d)), n)
-            .mul(0.92)
-            .add(0.08),
-        ),
-      )
-      .div(q.add(1.5).mul(Math.PI));
+      .mul(dot(this.rot.mul(g), n).max(0).add(length(g).mul(0.04)))
+      .div(Math.PI);
   }
 
   // ---------------------------------------------------------------- cockpit interior, displays and pilot
@@ -686,6 +711,17 @@ export class AircraftVisual {
       return toned(this.ctx.atm.aerial(c.mul(open), s.dist, screenUV));
     })();
   }
+  /**
+   * Seen from outside the canopy colours what lies behind it: a golden smoke, twice as deep where the sky shows through both sides.
+   * Blending has only one value per pixel for how much passes, so the colour is multiplied in just before the glass itself. The
+   * pilot's eyes are used to it: from inside only the loss of light remains.
+   */
+  private canopyTint(v: ReturnType<AircraftVisual['vertex']>) {
+    const away = dot(this.rot.mul(v.normal), this.rot.mul(v.local).add(this.rel));
+    return vec4(mix(TINT.outer, TINT.inner, step(0, away)), 1);
+  }
+  /** 1 while `canopyTint` is being drawn. */
+  private readonly tinted = uniform(0);
   private canopyGlass(v: ReturnType<AircraftVisual['vertex']>) {
     const { light, shadows, noise } = this.ctx,
       hud = this.man.materials.indexOf('hud_glass');
@@ -712,13 +748,13 @@ export class AircraftVisual {
         spec = min(float(0.00025 / Math.PI).div(q.mul(q)), 1400)
           .mul(0.25)
           .mul(saturate(dot(n, light.dir)));
-      // indium-tin film: warm gold in reflection, faint neutral tint in transmission
+      // indium-tin film: warm gold in reflection; what it does to the light passing through is up to `canopyTint` in the views from outside
       const film = mix(vec3(1.0, 0.8, 0.47), vec3(1.0, 0.95, 0.86), pow(nv.oneMinus(), 3));
-      const outer = light.env(R, float(0.03)).mul(F.add(0.055)).mul(film).add(E.mul(spec).mul(F));
+      const outer = light.env(R, float(0.03)).mul(F.add(0.085)).mul(film).add(E.mul(spec).mul(F));
       const smudge = texture(noise, v.raw.xz.mul(0.9).add(v.raw.y)).b.mul(0.0045);
       const inner = light.env(R, float(0.12)).mul(F.mul(0.2)).add(E.mul(smudge).mul(0.1));
       const cCan = mix(inner, outer, front),
-        tCan = mix(vec3(0.965, 0.955, 0.93), vec3(0.8, 0.76, 0.68), front).mul(F.oneMinus());
+        tCan = mix(mix(TINT.inner, TINT.outer, front), vec3(1), this.tinted).mul(F.oneMinus());
       const cHud = light
           .env(R, float(0.03))
           .mul(F.mul(0.2))
@@ -865,6 +901,7 @@ export class AircraftVisual {
     let l = 0;
     while (l < 3 && px < T[l] * (this.lod > l ? 1.12 : 1)) l++;
     this.lod = l;
+    this.tinted.value = interior || l > 2 ? 0 : 1;
     for (const [g, L] of this.lods) {
       const inside = g === 'cockpit' || g === 'pilot' || g === 'head' || g === 'screens' || g === 'hudglass';
       const k = Math.min(l, L.length - 1);
@@ -873,6 +910,8 @@ export class AircraftVisual {
         !(g === 'head' && interior && !this.showPilotHead);
       L.forEach((m, i) => {
         m.visible = show && i === k;
+        const t = m.userData.tint as THREE.Mesh | undefined;
+        if (t) t.visible = m.visible && this.tinted.value > 0;
         const s = m.userData.shadow as THREE.Mesh | undefined;
         if (s) s.visible = (show || g === 'head') && i === (inside ? k : Math.min(k + 1, L.length - 1));
       });

@@ -406,8 +406,9 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
         wet = bi[3],
         murk = bi[4];
       if (dep < 0) {
-        const e = inl ? 0 : ex.at(x, z) * (1 - wet);
-        maps[t * 4 + 3] = e * 255 + 0.5; // no swell reaches the marshes
+        const e = inl ? 0 : ex.at(x, z) * (1 - wet); // no swell reaches the marshes
+        // the bank reads this too, between here and the next cell of land; near the sea the ocean takes it for the swell
+        maps[t * 4 + 3] = (wl > 3 ? ao : e) * 255 + 0.5;
         if (inl) fresh(x, z, -dep, smooth(30, -10, BK[k]), moist, cell, t);
         else seabed(x, z, -dep, murk * smooth(70, 18, -dep), e, wet, cell, t);
         mat[t] = inl ? 0 : shore.on ? Math.sqrt(clamp(shore.at(x, z) / SURF, 0, 1)) : 1;

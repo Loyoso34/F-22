@@ -209,49 +209,41 @@ export class Plumes {
             .toVar();
         const tube = mix(max(q.x, q.y), length(q), k.mul(0.8).add(0.2)).toVar(),
           rho = tube.add(n.x.mul(s.mul(0.95).add(0.05))).toVar();
-        // shock cells of a flat nozzle: nearly the same across its width, so that they stand as clear diamonds in a side view. Mixing eats them from the outside
-        const high = q.y
-            .div(s.mul(-0.45).add(0.8))
-            .add(n.x.mul(s.mul(0.3).add(0.02)))
+        // Shock cells: a bright lens in the middle of each, sharp in front and drawn out behind, with darker gas between them. The first
+        // is as flat as the nozzle, further down they are as wide as they are high. Mixing eats them from the outside
+        const core = length(vec2(q.y, q.x.mul(k.mul(0.5).add(0.35))))
+            .div(s.mul(-0.4).add(0.86))
+            .add(n.x.mul(s.mul(0.25).add(0.02)))
             .toVar(),
-          wide = smoothstep(1.0, 0.7, q.x.mul(s.mul(0.5).add(1))),
-          edge = abs(ph).mul(1.95).add(high).toVar(),
-          dia = smoothstep(slur.add(1.04), 0.52, edge)
-            .mul(ph.mul(-0.6).add(1))
-            .mul(n.y.mul(s.mul(0.8).add(0.35)).add(1).max(0))
-            .mul(wide)
+          dia = smoothstep(slur.add(1.02), 0.24, abs(ph.add(0.08)).mul(ph.mul(-0.7).add(2.25)).add(core))
+            .mul(smoothstep(1.02, 0.8, q.x))
+            .mul(n.y.mul(s.mul(0.7).add(0.15)).add(1).max(0))
+            .mul(cells)
             .toVar();
-        const stem = smoothstep(0.55, 0.05, high)
-          .mul(wide)
-          .mul(exp(pow(abs(abs(ph).sub(0.5)).div(slur.add(0.06)), 2).negate()))
-          .toVar();
-        const body = smoothstep(s.mul(0.25).add(1.05), s.mul(-0.55).add(0.72), rho)
+        const body = smoothstep(s.mul(0.25).add(1.05), s.mul(-0.5).add(0.55), rho)
             .mul(pow(saturate(s.oneMinus()), 1.35))
             .toVar(),
-          wave = n.y.mul(s.mul(1.1).add(0.18)).add(1).max(0);
-        const core = mix(vec3(1.0, 0.28, 0.045), vec3(0.86, 0.13, 0.045), smoothstep(0.05, 0.75, s)),
-          col = core.mul(body.mul(wave).mul(cells.mul(0.3).add(0.55))).toVar();
-        hot.addAssign(
-          vec3(1.0, 0.42, 0.095)
-            .mul(dia.mul(cells).mul(2.6))
-            .add(vec3(1.0, 0.52, 0.16).mul(stem.mul(cells).mul(1.3))),
-        );
+          wave = n.y.mul(s.mul(0.85).add(0.1)).add(1).max(0);
+        const tone = mix(vec3(1.0, 0.35, 0.05), vec3(0.8, 0.14, 0.05), smoothstep(0.05, 0.75, s)),
+          col = tone.mul(body.mul(wave).mul(cells.mul(0.35).add(0.5))).toVar();
+        hot.addAssign(vec3(1.0, 0.54, 0.11).mul(dia.mul(dia.mul(0.6).add(0.4)).mul(6)));
         // blue-violet edge where fresh fuel meets the shear layer near the nozzle
         col.addAssign(
-          vec3(0.36, 0.2, 0.62).mul(
+          vec3(0.36, 0.2, 0.7).mul(
             smoothstep(1.25, 0.95, rho)
               .mul(smoothstep(0.55, 0.95, rho))
-              .mul(exp(p.z.mul(-0.7)))
-              .mul(0.15),
+              .mul(exp(p.z.mul(-0.5)))
+              .mul(0.13),
           ),
         );
         sum.addAssign(col);
         t.addAssign(dt);
       });
-      // brightness is held against the current exposure so that flame keeps its colour however dark the scene is
+      // Its true brightness, up to the point where film would still show its colours: an orange jet around cells that are nearly white.
+      // The tone curve turns the brightest orange into yellow by itself
       const k = dt
           .mul(r.fire.mul(this.flick.x))
-          .mul(min(F.pre.mul(NIT * 17000), mix(float(0.66), float(1.0), F.night).div(exposure))),
+          .mul(min(F.pre.mul(NIT * 17000), mix(float(1.5), float(2.4), F.night).div(exposure))),
         keep = (c: N, top: number) => {
           const x = c.mul(k).toVar();
           return x.div(
@@ -262,7 +254,7 @@ export class Plumes {
           );
         };
       // the densest part of the flame hides a little of what is behind it: orange stays orange in front of a blue sky
-      const glow = keep(sum, 0.7).add(keep(hot, 1.5)).toVar();
+      const glow = keep(sum, 1.8).add(keep(hot, 9)).toVar();
       return vec4(
         glow,
         saturate(
@@ -435,10 +427,13 @@ export class Plumes {
       this.haloBuf.needsUpdate = true;
       this.halo.position.copy(cam);
     }
-    // light thrown on the ground, the tail and anything nearby: a luminous intensity of about 22,000 cd per engine
-    const c = glow * f * 22000 * NIT * Math.min(pre, 20);
-    (e.light.glowE.value as THREE.Color).setRGB(c, c * 0.46, c * 0.13);
-    (ac.spill.value as THREE.Color).setRGB(c, c * 0.46, c * 0.13);
+    // light thrown on the ground, the tail and anything nearby: a luminous intensity of about 22,000 cd per engine. An eye used to
+    // the dark would be dazzled by the fins next to the flame, so they get a little less at night
+    const c = glow * f * 22000 * NIT,
+      ground = c * Math.min(pre, 20),
+      fins = c * Math.min(pre, 14);
+    (e.light.glowE.value as THREE.Color).setRGB(ground, ground * 0.46, ground * 0.13);
+    (ac.spill.value as THREE.Color).setRGB(fins, fins * 0.46, fins * 0.13);
   }
   /** Draw the refraction offsets and the outline of the aircraft that the final image uses. Runs before the main pass. */
   distort(r: THREE.WebGPURenderer) {

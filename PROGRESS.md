@@ -31,6 +31,8 @@ Living document: what works, what is left, decisions, measurements, known issues
 - Buildings, trees and villas are placed after the main roads and give way to them; building meshes in the mountains store heights relative to a base height.
 - The height of clouds counts from the country around, not from the sea; the desert plateau lies as high as the base of ordinary cumulus.
 - Sky light is worked out twice, for the camera and for the country below it. With one value for both, shadows on the ground turned black in a climb, because the sky above an aircraft at 12 km is four to nine times darker than the one above the beach.
+- Light in clouds is a formula fitted to a reference that follows light from droplet to droplet (`tools/dev/cloudlight.ts`), after the first version, tuned by eye, had turned the shaded sides brown in the evening.
+- What the ground throws back depends on the country within some ten kilometres. With one colour for the whole world, canyon walls were grey in the shade and clouds over the desert had blue undersides.
 - Cloud shadows come from two maps, 64 m per point for the whole field and 8 m for the 16 km around the camera, with a half-shadow as wide as the disc of the sun makes it.
 - Every pattern anchored to the world fits into the 4096 m after which shader positions start again, and everything that is not drawn anew in each frame follows the floating origin (see "World" in docs/ARCHITECTURE.md).
 - The planar mirror follows the nearest water level (sea, river, lake, wet airfield).

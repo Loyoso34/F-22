@@ -462,7 +462,8 @@ export class Terrain {
       n.assign(normalize(N0.add(tilt.mul(0.75).mul(town.oneMinus()))));
       const sh = groundLight(this.d, P, N0).toVar(),
         Lc = light.lightAt(P.y).toVar(),
-        ao = mix(a.w, float(1), step(dep, 0)).toVar(),
+        // open sky; near the sea the same channel holds the swell for water, and that reaches into the first metres of the shore
+        ao = mix(a.w, float(1), smoothstep(0.9, 0, dep).mul(smoothstep(6, 3, P.y))).toVar(),
         out = vec3(0).toVar();
       If(dep.lessThan(0), () => {
         // rivers, lakes and distant sea: calm water using the same colour data as the ocean surface
