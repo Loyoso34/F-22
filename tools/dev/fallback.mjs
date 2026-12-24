@@ -1,13 +1,14 @@
 /**
  * WebGPU that lets the game down: a shader it does not take, an empty picture, commands refused or drawing broken in flight, no
  * answer at all. Each time the page has to load itself again with WebGL 2, keep to it, and try WebGPU again after an update.
- * When WebGL 2 breaks as well, the player is told.
+ * When WebGL 2 breaks as well, the player is told. A phone that was put away for five minutes while the game was loading is no
+ * reason to leave WebGPU.
  * Usage: node tools/dev/app.mjs <outDir> tools/dev/fallback.mjs --size 320x148 [--base url]
- *        (CASE=shader,empty,refused,broken,setting,silent picks some; `silent` waits a minute)
+ *        (CASE=shader,empty,refused,broken,setting,silent,asleep picks some; `silent` waits a minute)
  */
 const KEY = 'raptor.webgpu';
 export default async ({ page, tap, wait, log, open, expect, shot, H }) => {
-  const cases = (process.env.CASE ?? 'shader,empty,refused,broken,setting,silent').split(','),
+  const cases = (process.env.CASE ?? 'shader,empty,refused,broken,setting,silent,asleep').split(','),
     bad = [],
     ok = (name, pass, info = '') => {
       if (!pass) bad.push(name);
@@ -23,6 +24,18 @@ export default async ({ page, tap, wait, log, open, expect, shot, H }) => {
         if (!/ocean/.test(d.label)) return build.call(this, d);
         return kind === 'silent' ? new Promise(() => {}) : Promise.reject(new Error('refused on purpose'));
       };
+    if (kind === 'asleep') {
+      // the system holds the page in the middle of a step, and the clock goes on
+      const now = performance.now.bind(performance);
+      let gap = 0;
+      performance.now = () => now() + gap;
+      D.createRenderPipelineAsync = function (d) {
+        const p = build.call(this, d);
+        if (!/ocean/.test(d.label)) return p;
+        gap = 300000;
+        return new Promise((r) => setTimeout(r, 3500)).then(() => p);
+      };
+    }
     if (kind === 'empty') GPURenderPassEncoder.prototype.draw = GPURenderPassEncoder.prototype.drawIndexed = () => {};
   });
   const loaded = async () => {
@@ -74,6 +87,13 @@ export default async ({ page, tap, wait, log, open, expect, shot, H }) => {
       await loaded();
       const s = await now();
       ok('tries WebGPU again after an update', s.api === 'webgpu', s.api);
+    }
+    if (c === 'asleep') {
+      await prepare(c);
+      await open('dev');
+      await loaded();
+      const s = await now();
+      ok('put away while loading: WebGPU stays', s.api === 'webgpu' && s.why === null, s.why ?? s.api);
     }
     if (c === 'refused' || c === 'broken') {
       await prepare('');

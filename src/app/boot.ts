@@ -29,8 +29,8 @@ export class BootScreen {
   };
   private shown = 0;
   private closed = false;
-  /** when anything last moved, ms */
-  moved = performance.now();
+  /** goes up whenever something has moved */
+  moves = 0;
   private readonly root = $('boot');
   constructor() {
     this.text();
@@ -40,7 +40,7 @@ export class BootScreen {
   }
   /** Report a stage as `f` complete. */
   set(s: Stage, f: number) {
-    if (f > this.part[s]) this.moved = performance.now();
+    if (f > this.part[s]) this.moves++;
     this.part[s] = Math.max(this.part[s], clamp(f, 0, 1));
     let sum = 0;
     for (const k of ORDER) sum += STAGES[k] * this.part[k];

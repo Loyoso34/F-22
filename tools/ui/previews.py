@@ -2,7 +2,7 @@
 
 Take them at the phone's own resolution, with the shadow sizes of the application:
   npm run dev
-  node tools/dev/shoot.mjs <dir> tools/ui/previews.json --size 2868x1320 --gl --query full=1
+  node tools/dev/shoot.mjs <dir> tools/ui/previews.json --page fly.html --size 2868x1320 --gl --query full=1
   python3 tools/ui/previews.py <dir> public/assets/ui/presets        (needs Pillow)
 """
 import json

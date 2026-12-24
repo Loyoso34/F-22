@@ -9,6 +9,13 @@
 - All sound synthesised live, including the delay of distance and the sonic boom
 - Thirteen flights, nine cameras, replay, English and Turkish
 
+| | |
+|---|---|
+| ![Afterburner take-off](public/assets/ui/presets/takeoff-wide.webp) | ![Downtown](public/assets/ui/presets/skyline-wide.webp) |
+| ![Canyon](public/assets/ui/presets/canyon-wide.webp) | ![Sunset over the ocean](public/assets/ui/presets/sunset-wide.webp) |
+
+These are pictures of the running simulator at the resolution of the phone, drawn by a software GPU.
+
 > **Status:** everything above has been tested automatically and inspected in a headless browser with a software GPU. It has **not** been run on a physical iPhone yet, so no frame rate is claimed. See [Device test](#device-test).
 
 ## Fly

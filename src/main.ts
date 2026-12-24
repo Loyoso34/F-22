@@ -35,11 +35,15 @@ async function main() {
     clearInterval(dog);
     leaveWebGpu(why);
   };
-  // no need to load to the end once a shader has been refused; and building them can also end in silence
+  // No need to load to the end once a shader has been refused; and building them can also end in silence. Seconds are counted
+  // here and not read off a clock, which goes on while the system holds a page in the background.
+  let still = 0,
+    moves = -1;
   const dog = setInterval(() => {
     if (trial && faults.length) leave(faults[0]);
-    else if (document.hidden || boot.waiting === 'assets') boot.moved = performance.now();
-    else if (trial && performance.now() - boot.moved > 60000) leave('no answer while loading: ' + boot.waiting);
+    else if (document.hidden || boot.waiting === 'assets' || boot.moves !== moves) still = 0;
+    else if (trial && ++still > 60) leave('no answer while loading: ' + boot.waiting);
+    moves = boot.moves;
   }, 1000);
   try {
     const canvas = document.getElementById('view') as HTMLCanvasElement,
