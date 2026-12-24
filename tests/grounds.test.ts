@@ -1,12 +1,15 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
+import * as THREE from 'three/webgpu';
 import { beforeAll, describe, expect, it, vi } from 'vitest';
+import { showItems } from '../src/airfield/fields';
 import { buildChunk } from '../src/city/chunk';
 import { corridor, useRoads } from '../src/city/corridor';
 import { courses, foot } from '../src/city/golf';
 import type { Course } from '../src/city/golf';
 import { BlockMap, FLAG, GRIDS, K, gridAt, inStreet, toGrid, toWorld } from '../src/city/lattice';
 import { MeshBuf, PALETTE } from '../src/city/mesh';
+import { LAYER } from '../src/render/shadows';
 import { AIRFIELDS, GATE, PIERS, PITS } from '../src/world/design';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import type { WorldData } from '../src/world/shape';
@@ -184,6 +187,26 @@ describe('harbours, gate and river mouths', () => {
 });
 
 describe('buildings', () => {
+  it('of an airfield stay in the picture where no shadow map reaches', () => {
+    const o = new THREE.Group(),
+      body = new THREE.Mesh(),
+      shade = new THREE.Mesh();
+    body.layers.set(LAYER.MAIN);
+    body.layers.enable(LAYER.MIRROR);
+    shade.layers.set(LAYER.SHADOW_NEAR);
+    shade.layers.enable(LAYER.SHADOW_FAR);
+    o.add(body, shade);
+    const item = { o, x: 0, z: 0, y: 5, r0: 2200, r: 5500, detail: true };
+    const seen = (d: number) => {
+      showItems([item], [d, 5, 0]);
+      return [o.visible && body.visible, o.visible && shade.visible];
+    };
+    expect(seen(1500)).toEqual([false, false]);
+    expect(seen(2500)).toEqual([true, true]);
+    expect(seen(4500)).toEqual([true, false]);
+    expect(seen(2500)).toEqual([true, true]);
+    expect(seen(6000)).toEqual([false, false]);
+  });
   it('get materials and colours that exist, in the whole city and at the golf clubs', () => {
     const use = MeshBuf.prototype.use,
       bad: string[] = [];

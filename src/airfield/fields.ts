@@ -5,6 +5,7 @@ import type { Airfield } from '../world/design';
 import type { World } from '../world/world';
 import type { StructureKit } from '../city/material';
 import type { LightSprites } from '../render/lights';
+import { LAYER } from '../render/shadows';
 import { AirfieldSurface } from './surface';
 import type { FieldBuild } from './build';
 import { inSolid } from './solid';
@@ -13,10 +14,31 @@ import { Windsocks } from './windsock';
 import { makeWires, wireMaterial } from '../render/wires';
 import { hyp, hyp3 } from '../core/math';
 
+/** A piece of an airfield, drawn from `r0` to `r` metres away. */
+export interface Item {
+  o: THREE.Object3D;
+  x: number;
+  z: number;
+  y: number;
+  r: number;
+  r0?: number;
+  detail: boolean;
+}
+/** No shadow map reaches further than this. */
+const SHADOWS = 3200;
+/** Show the pieces made for the distance they are seen from, and draw their shadows only where a shadow map can hold them. */
+export function showItems(items: readonly Item[], eye: Readonly<V3>) {
+  for (const i of items)
+    if (i.detail) {
+      const d = hyp3(i.x - eye[0], i.y - eye[1], i.z - eye[2]);
+      i.o.visible = d < i.r && d >= (i.r0 ?? 0);
+      for (const m of i.o.children) if (!m.layers.isEnabled(LAYER.MAIN)) m.visible = d < SHADOWS;
+    }
+}
 interface Live {
   group: THREE.Group;
   surface: AirfieldSurface;
-  items: { o: THREE.Object3D; x: number; z: number; y: number; r: number; r0?: number; detail: boolean }[];
+  items: Item[];
   lights: THREE.Mesh;
   solids: Solid[];
   cx: number;
@@ -118,12 +140,7 @@ export class Airfields {
       }
       l.surface.lightsOn = on;
       l.lights.visible = on > 0.02;
-      for (const i of l.items)
-        if (i.detail) {
-          const d = hyp3(i.x - c[0], i.y - c[1], i.z - c[2]);
-          i.o.visible = d < i.r && d >= (i.r0 ?? 0);
-          for (const m of i.o.children) if (m.layers.mask !== 1) m.visible = d < 3200;
-        }
+      showItems(l.items, c);
     }
   }
   /** raised by the weather system when lights would be switched on by day */
