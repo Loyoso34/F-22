@@ -90,8 +90,8 @@ export class Atmosphere {
     this.model = new AtmosphereModel(p);
     this.tTex = dataTexture(toHalf(this.model.transmittance), T_W, T_H, THREE.RGBAFormat, THREE.HalfFloatType);
     this.mTex = dataTexture(toHalf(this.model.multi), MS_N, MS_N, THREE.RGBAFormat, THREE.HalfFloatType);
-    this.skyPass = new Pass(this.skyViewNode(), 'sky-view');
-    this.apPass = new Pass(this.aerialNode(), 'aerial');
+    this.skyPass = new Pass(this.skyViewNode(), 'sky-view', this.skyRT);
+    this.apPass = new Pass(this.aerialNode(), 'aerial', this.apRT);
     this.setParams(p, false);
   }
   setParams(p: AtmoParams, recompute = true) {
@@ -613,8 +613,8 @@ export class Atmosphere {
     this.camRight.value.set(e[0], e[1], e[2]).multiplyScalar(tx);
     this.camUp.value.set(e[4], e[5], e[6]).multiplyScalar(ty);
     this.camFwd.value.set(-e[8], -e[9], -e[10]);
-    this.skyPass.render(r, this.skyRT);
-    this.apPass.render(r, this.apRT);
+    this.skyPass.render(r);
+    this.apPass.render(r);
   }
   sunRGB(h: number, mu: number, o: RGB) {
     return this.model.sunColor(h, mu, o);

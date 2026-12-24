@@ -45,7 +45,7 @@ async function main() {
     kit = new StructureKit(w.deps),
     sprites = new LightSprites(e.frame),
     fields = new Airfields(w, kit, sprites);
-  e.light.build();
+  e.build();
   w.build();
   const o = {
     x: 0,
@@ -69,7 +69,6 @@ async function main() {
     const se = o.sunEl * DEG,
       sa = o.sunAz * DEG;
     e.sun.set(Math.sin(sa) * Math.cos(se), Math.sin(se), -Math.cos(sa) * Math.cos(se));
-    e.light.dir.value.copy(e.sun);
     e.moonLight = se < -0.05 ? o.moon : 0;
     e.moon.set(0.45, 0.62, 0.64).normalize();
     if (p.wind) w.waves.setState({ ...w.waves.state, wind: p.wind });

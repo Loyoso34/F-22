@@ -149,12 +149,6 @@ async function main() {
     for (let i = 0; i < n; i++) {
       s.frame(1 / 60, true);
       await new Promise((r) => requestAnimationFrame(r));
-      /* the first picture sets the sun, only then can the shadows of the mountains be worked out */
-      if (!i)
-        for (let k = 0; k < 600 && s.w.shade.pending(s.e.camAbs, s.e.light.dir.value); k++) {
-          s.w.update(0.016, s.time);
-          await new Promise((r) => setTimeout(r, 15));
-        }
       /* clouds need many frames to settle; the rest does not */
       if (i === n - 2)
         for (let k = 0; k < (o.clouds ?? 0); k++) {

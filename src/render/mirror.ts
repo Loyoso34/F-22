@@ -75,7 +75,7 @@ export class Mirror {
   read?: (suv: N, panel: number) => N;
   /** what stands around each place of the picture, in the direction waves smear it: (logarithm of its distance, coverage), both weighted */
   private readonly around = makeTarget(4, 4, { name: 'mirror-around' });
-  private wide?: Pass;
+  private wide!: Pass;
   constructor(private readonly e: RenderEngine) {
     const c = this.cam;
     c.main = e.camera;
@@ -84,6 +84,9 @@ export class Mirror {
     c.matrixWorldAutoUpdate = false;
   }
 
+  build() {
+    this.wide = new Pass(this.aroundNode(), 'mirror-around', this.around);
+  }
   /** Keep to the level of the water around the camera. Another body of water takes over with a short fade, or at once after a cut. */
   follow(h: number, dt: number, cut = false) {
     if (cut || Math.abs(h - this.plane) < 5) {
@@ -100,7 +103,8 @@ export class Mirror {
     mirrorY.value = this.plane;
     const k = Math.min(1, Math.max(0, (this.ceiling - h) / (this.ceiling * 0.45))) * this.fade;
     this.on.value = k;
-    if (k <= 0 && this.wide) {
+    // drawn once in any case: drivers finish part of their work on a shader only when it is first used
+    if (k <= 0 && this.target.width > 4) {
       this.n = 0;
       return;
     }
@@ -134,7 +138,7 @@ export class Mirror {
     toneWeight.value = tw;
     toneCap.value = tc;
     e.frame.pixel.value = px;
-    (this.wide ??= new Pass(this.aroundNode(), 'mirror-around')).render(r, this.around);
+    this.wide.render(r);
   }
   /** Direction in which waves spread a reflection on the screen: up, whatever the roll of the camera. */
   private smear(): N {

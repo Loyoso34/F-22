@@ -137,6 +137,7 @@ export class Shadows {
         return vec4(vec3(z.oneMinus()), 1);
       })(),
       'silhouette',
+      this.mask,
     );
     this.cascades = [
       new ShadowMap(q.world, LAYER.SHADOW_NEAR, reversed, 'sh0'),
@@ -311,7 +312,7 @@ export class Shadows {
     if (o.aircraft) {
       this.air.fit(o.aircraft, 11.2, 13, o.light, false);
       draw(r, this.air.rt, scene, this.air.cam);
-      this.maskPass.render(r, this.mask);
+      this.maskPass.render(r);
       this.air.valid.value = 1;
     } else this.air.valid.value = 0;
     if (!o.world) {

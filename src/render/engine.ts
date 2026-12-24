@@ -159,6 +159,11 @@ export class RenderEngine {
     return e;
   }
 
+  /** Once everything that shines, reflects or casts shadows has been attached. */
+  build() {
+    this.light.build();
+    this.mirror.build();
+  }
   resize(cssW: number, cssH: number, dpr: number, scale: number) {
     this.outW = Math.max(2, Math.round(cssW * dpr));
     this.outH = Math.max(2, Math.round(cssH * dpr));
@@ -208,6 +213,14 @@ export class RenderEngine {
     f.originMod.value.set(((this.origin[0] % WRAP) + WRAP) % WRAP, ((this.origin[2] % WRAP) + WRAP) % WRAP);
     f.originKm.value.set(this.origin[0] / 1000, this.origin[2] / 1000);
     f.pixel.value = (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(1, this.height);
+    // decided here and not while drawing, because shadows of mountains and clouds are worked out before
+    this.sunlit = this.sun.y > -0.012 - 0.02 * Math.sqrt(Math.max(0.002, pos[1] / 1000)) || this.moonShare <= 0.001;
+    this.light.dir.value.copy(this.sunlit ? this.sun : this.moon);
+  }
+  /** The sun lights the scene and throws the shadows, not the moon. */
+  private sunlit = true;
+  private get moonShare() {
+    return this.moonLight * smooth(-0.05, 0.12, this.moon.y);
   }
   rel(p: V3, o: THREE.Vector3) {
     return o.set(p[0] - this.origin[0], p[1] - this.origin[1], p[2] - this.origin[2]);
@@ -220,7 +233,7 @@ export class RenderEngine {
     const T: RGB = [0, 0, 0];
     atm.model.sunColor(h, sun.y, T);
     const day = Math.max(T[1] * Math.max(0, sun.y + 0.05), 0.5 * Math.exp(Math.min(0, (sun.y - 0.02) * 26)) * 0.35);
-    const mk = this.moonLight * smooth(-0.05, 0.12, moon.y);
+    const mk = this.moonShare;
     const level =
       SUN_E * (day * 0.1 * (1 - 0.72 * this.overcast) + mk * MOON_K * 0.16 * (1 - 0.6 * this.overcast) + 1.1e-6);
     const pre = clamp(0.19 / level, 0.02, PRE_MAX);
@@ -238,9 +251,7 @@ export class RenderEngine {
     atm.moonL.value = Math.min(2500 * NIT * pre, 3.2) * (this.moonLight > 0 ? 1 : 0);
     const floor = SUN_E * pre * 1.0e-7;
     atm.nightSky.value = floor * (1 - smooth(-0.16, -0.05, sun.y));
-    const useSun = sun.y > -0.012 - 0.02 * Math.sqrt(h) || mk <= 0.001;
-    light.dir.value.copy(useSun ? sun : moon);
-    light.E.value.copy(useSun ? this.sunE : this.moonE);
+    light.E.value.copy(this.sunlit ? this.sunE : this.moonE);
     atm.model.sunColor(h, light.dir.value.y, light.sunAtCam as RGB);
     atm.model.sunColor(0.002, light.dir.value.y, T);
     light.sea.value.copy(light.E.value);
@@ -289,7 +300,7 @@ export class RenderEngine {
       x = d.x / Math.max(z, 1e-3) / tx,
       y = d.y / Math.max(z, 1e-3) / ty,
       T = this.light.sunAtCam,
-      sun = this.light.dir.value.dot(this.sun) > 0.99;
+      sun = this.sunlit;
     p.tan.value.set(tx, ty);
     p.sunR.value.set(0.00475 / tx / 2, 0.00475 / ty / 2);
     p.sunUv.value.set(

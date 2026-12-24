@@ -71,7 +71,7 @@ export class Waves {
   private readonly foam = makeTarget(W, S, { filter: THREE.NearestFilter, name: 'foamPrev' });
   private readonly t = uniform(0);
   private readonly dt = uniform(0.016);
-  private readonly passes: { p: Pass; to: THREE.RenderTarget }[] = [];
+  private readonly passes: Pass[] = [];
   /** mean square slope of each cascade, for distant roughness */
   readonly mss = uniformArray([0, 0, 0], 'float');
   readonly chop = uniform(1.15);
@@ -139,7 +139,7 @@ export class Waves {
         vec4(pack(ih.mul(k.x), ih.mul(k.y)), pack(h.mul(k.x.mul(u.x)), h.mul(k.y.mul(u.y)))),
       ];
     });
-    this.passes.push({ p: new Pass(evolve, 'seaEvolve'), to: this.ping[0] });
+    this.passes.push(new Pass(evolve, 'seaEvolve', this.ping[0]));
     // --- 4 + 4 radix-4 Stockham passes
     let src = 0;
     for (const vert of [false, true])
@@ -170,7 +170,7 @@ export class Waves {
                 .add(tw(rd(t, 3).toVar(), w3));
           return [sum(0), sum(1)];
         });
-        this.passes.push({ p: new Pass(f, `seaFft${vert ? 'V' : 'H'}${ns}`), to: this.ping[1 - src] });
+        this.passes.push(new Pass(f, `seaFft${vert ? 'V' : 'H'}${ns}`, this.ping[1 - src]));
         src = 1 - src;
       }
     // --- unpack, fold factor, and a memory of how much the crest that has just passed squeezed the water together
@@ -203,7 +203,7 @@ export class Waves {
           vec4(b.x, b.y, max(old.sub(this.dev.element(i).mul(this.dt).mul(FADE)), squeeze), J),
         ];
       });
-      this.passes.push({ p: new Pass(f, 'seaOut' + i), to: this.out[i] });
+      this.passes.push(new Pass(f, 'seaOut' + i, this.out[i]));
     });
     // --- keep the foam of this frame for the next one (atlas position picks the cascade)
     const keep = Fn(() => {
@@ -215,9 +215,8 @@ export class Waves {
         1,
       );
     })();
-    this.keep = new Pass(keep, 'seaFoam');
+    this.passes.push(new Pass(keep, 'seaFoam', this.foam));
   }
-  private keep!: Pass;
 
   /** Rebuild the spectrum for a wind and swell. Wind direction is where the wind blows towards, radians from +x to +z. */
   setState(s: SeaState) {
@@ -309,8 +308,7 @@ export class Waves {
   update(r: THREE.WebGPURenderer, time: number, dt: number) {
     this.t.value = time % 4096;
     this.dt.value = clamp(dt, 0, 0.1);
-    for (const { p, to } of this.passes) p.render(r, to);
-    this.keep.render(r, this.foam);
+    for (const p of this.passes) p.render(r);
   }
   dispose() {
     for (const t of [...this.out, ...this.ping, this.foam]) t.dispose();

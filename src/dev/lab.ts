@@ -45,7 +45,7 @@ async function main() {
     displays: displays.texture,
   });
   e.scene.add(ac.root);
-  e.light.build();
+  e.build();
   e.renderer.setRenderTarget(displays);
   e.renderer.clear(true, false, false);
   const v = newSnapshot();

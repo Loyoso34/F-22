@@ -22,7 +22,7 @@ import { Displays } from '../hud/mfd';
 import { setFont } from '../hud/vector';
 import { RenderEngine } from '../render/engine';
 import type { EngineOptions } from '../render/engine';
-import { draw } from '../render/gpu';
+import { Pass, compile, draw } from '../render/gpu';
 import { LightSprites } from '../render/lights';
 import { Simulator } from '../sim/simulator';
 import type { SimEvent } from '../sim/aircraft';
@@ -186,26 +186,33 @@ export class Session {
   }
   /** Finish materials once every system that affects lighting has been attached. */
   build() {
-    this.e.light.build();
+    this.e.build();
     this.w.build();
   }
 
   /**
    * Compile the pipelines of everything that can appear later, for every pass that draws it, so nothing stalls in flight.
-   * Hidden objects are included. Only one top-level object at a time is shown to the compiler, which keeps the progress honest.
+   * Hidden objects are included. The progress moves on with every single one.
    */
   async warmup(progress: (f: number) => void) {
     const { e } = this,
       r = e.renderer,
       all = [...e.scene.children],
       [main, ...rest] = e.views,
-      total = all.length * 1.5 + e.extras.length;
+      passes = Pass.regular,
+      total = all.length * 1.5 + passes.length * 0.5 + e.extras.length;
     let n = 0;
-    const compile = async (
+    /** one step of the given weight */
+    const step = async (weight: number, job: (done: (f: number) => void) => Promise<void>) => {
+      await job((f) => progress((n + weight * f) / total));
+      progress((n += weight) / total);
+    };
+    const reveal = async (
       scene: THREE.Object3D,
       show: THREE.Object3D[],
       target: THREE.RenderTarget | null,
       camera: THREE.Camera,
+      done: (f: number) => void,
     ) => {
       const keep: [THREE.Object3D, boolean, boolean][] = [],
         hidden = scene.children.filter((k) => !show.includes(k)).map((k) => [k, k.visible] as const);
@@ -216,14 +223,7 @@ export class Session {
           o.visible = true;
           o.frustumCulled = false;
         });
-      // the compiler takes the depth format from the renderer's own setting, while drawing takes it from the target
-      const was = r.getRenderTarget(),
-        depth = r.depth;
-      r.setRenderTarget(target);
-      r.depth = target ? target.depthBuffer : depth;
-      const job = r.compileAsync(scene, camera);
-      r.depth = depth;
-      r.setRenderTarget(was);
+      const job = compile(r, target, scene, camera, done);
       for (const [o, vis, cull] of keep) {
         o.visible = vis;
         o.frustumCulled = cull;
@@ -235,18 +235,11 @@ export class Session {
     const none = new THREE.Scene();
     for (const { target, camera } of [...e.views, ...e.extras]) if (target) draw(r, target, none, camera);
     r.setRenderTarget(null);
-    for (const k of all) {
-      await compile(e.scene, [k], main.target, main.camera);
-      progress(++n / total);
-    }
-    for (const v of rest) {
-      await compile(e.scene, all, v.target, v.camera);
-      progress((n += (all.length * 0.5) / rest.length) / total);
-    }
-    for (const x of e.extras) {
-      await compile(x.scene, [...x.scene.children], x.target, x.camera);
-      progress(++n / total);
-    }
+    for (const p of passes) await step(0.5, (done) => p.compile(r, done));
+    for (const k of all) await step(1, (done) => reveal(e.scene, [k], main.target, main.camera, done));
+    for (const v of rest)
+      await step((all.length * 0.5) / rest.length, (done) => reveal(e.scene, all, v.target, v.camera, done));
+    for (const x of e.extras) await step(1, (done) => reveal(x.scene, [...x.scene.children], x.target, x.camera, done));
   }
   /** Put the aircraft at the start of a preset. Streaming continues in `frame`; `ready` tells when the surroundings are in. */
   async start(p: Preset, o: StartOptions = {}) {

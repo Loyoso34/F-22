@@ -3,12 +3,27 @@
  * watches the replay, goes back to the menu, and writes down after a garbage collection what is still held: script memory, GPU
  * objects and their size, page elements. Memory that only fills caches is there after the first round; growth after that is a
  * leak. Without --gl it runs on WebGPU, which refuses what WebGL forgives, such as drawing with a buffer already given back.
+ * It also names every shader that is built in flight, because each of them is a stutter on a phone.
  * Usage: node tools/dev/app.mjs <outDir> tools/dev/soak.mjs [--gl] --size 320x148 [--base url]
  *        (ROUNDS=3, P=canyon,skyline selects the flights, SECONDS=40 is the length of each one)
  */
 export default async ({ page, cdp, tap, wait, log, open, H }) => {
   const rounds = +(process.env.ROUNDS ?? 3),
     seconds = +(process.env.SECONDS ?? 40);
+  await page.addInitScript(() => {
+    window.built = [];
+    const watch = (type, name, label) => {
+      const f = window[type]?.prototype[name];
+      if (f)
+        window[type].prototype[name] = function (...a) {
+          window.built.push(label(a[0]));
+          return f.apply(this, a);
+        };
+    };
+    watch('GPUDevice', 'createRenderPipeline', (d) => d.label);
+    watch('GPUDevice', 'createRenderPipelineAsync', (d) => d.label);
+    watch('WebGL2RenderingContext', 'linkProgram', () => 'program');
+  });
   await open('dev');
   await page.waitForFunction(() => document.getElementById('boot')?.className.match(/ready|failed/), null, {
     timeout: 170000,
@@ -19,6 +34,7 @@ export default async ({ page, cdp, tap, wait, log, open, H }) => {
     raptor.g.manual = true;
     return [...document.querySelectorAll('.card')].map((c) => c.dataset.id);
   });
+  log(await page.evaluate(() => window.built.splice(0).length), 'shaders built while loading');
   const ids = process.env.P?.split(',') ?? all,
     table = [];
   const measure = async () => {
@@ -30,6 +46,7 @@ export default async ({ page, cdp, tap, wait, log, open, H }) => {
       gpu = await page.evaluate(() => {
         const m = raptor.s.e.renderer.info.memory;
         return {
+          late: window.built.splice(0),
           geometries: m.geometries,
           textures: m.textures,
           targets: m.renderTargets,
@@ -38,6 +55,8 @@ export default async ({ page, cdp, tap, wait, log, open, H }) => {
           nodes: document.querySelectorAll('*').length,
         };
       });
+    if (gpu.late.length) log('FAIL shaders built in flight:', gpu.late.join(', '));
+    delete gpu.late;
     return { heap, ...gpu };
   };
   for (let r = 0; r < rounds; r++) {

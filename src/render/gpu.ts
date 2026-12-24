@@ -1,4 +1,5 @@
 import * as THREE from 'three/webgpu';
+import { array, float, vec4, vertexIndex } from './tsl';
 import type { N } from './tsl';
 
 /** Renderer creation with WebGPU first and WebGL2 as fallback, plus small helpers for full-screen passes. */
@@ -191,12 +192,50 @@ export class Submission {
   }
 }
 
+/**
+ * Build the shaders for drawing `scene` into `target` without drawing it; reports the share that is done after each of them.
+ * The compiler takes the depth format from the renderer's own setting, while drawing takes it from the target.
+ */
+export function compile(
+  r: THREE.WebGPURenderer,
+  target: THREE.RenderTarget | null,
+  scene: THREE.Object3D,
+  camera: THREE.Camera,
+  done: (f: number) => void,
+): Promise<void> {
+  const was = r.getRenderTarget(),
+    depth = r.depth;
+  r.setRenderTarget(target);
+  r.depth = target ? target.depthBuffer : depth;
+  const job = r.compileAsync(scene, camera, null, (x) => done(x.loaded / x.total));
+  r.depth = depth;
+  r.setRenderTarget(was);
+  return job;
+}
+
+/** Corners of one triangle that covers the whole target. */
+const cover = vec4(
+  array([float(-1), float(-1), float(3)]).element(vertexIndex),
+  array([float(3), float(-1), float(-1)]).element(vertexIndex),
+  0,
+  1,
+);
 /** A full-screen fragment pass. */
 export class Pass {
-  readonly mesh: THREE.QuadMesh;
-  readonly material: THREE.NodeMaterial;
-  constructor(fragment: N, name = 'pass', o: { blending?: THREE.Blending; transparent?: boolean } = {}) {
-    const m = new THREE.NodeMaterial();
+  /** The passes of a frame: all that know from the start what they draw to. Their shaders are built while the game loads. */
+  static readonly regular: Pass[] = [];
+  readonly material = new THREE.NodeMaterial();
+  private readonly mesh = new THREE.QuadMesh(this.material);
+  /** `to`: the usual target, or one of the same kind where targets take turns. */
+  constructor(
+    fragment: N,
+    name: string,
+    private readonly to: THREE.RenderTarget | null = null,
+  ) {
+    if (to) Pass.regular.push(this);
+    const m = this.material;
+    // `QuadMesh.render` would slip its own triangle in for drawing only, and the shaders built ahead would be others than those used
+    m.vertexNode = cover;
     m.fragmentNode = fragment;
     m.depthTest = false;
     m.depthWrite = false;
@@ -204,22 +243,18 @@ export class Pass {
     m.toneMapped = false;
     m.fog = false;
     m.lights = false;
-    m.blending = o.blending ?? THREE.NoBlending;
-    m.transparent = o.transparent ?? false;
-    this.material = m;
-    this.mesh = new THREE.QuadMesh(m);
+    m.blending = THREE.NoBlending;
     this.mesh.name = name;
   }
   /** `keep`: the pass covers only a part of the target and the rest has to stay. */
-  render(r: THREE.WebGPURenderer, target: THREE.RenderTarget | null, keep = false) {
+  render(r: THREE.WebGPURenderer, target = this.to, keep = false) {
     r.setRenderTarget(target);
     r.autoClear = !keep; // clearing is free on a phone, loading what gets overwritten anyway is not
-    this.mesh.render(r);
+    r.render(this.mesh, this.mesh.camera);
     r.autoClear = false;
   }
-  compile(r: THREE.WebGPURenderer, target: THREE.RenderTarget | null) {
-    r.setRenderTarget(target);
-    return r.compileAsync(this.mesh, this.mesh.camera);
+  compile(r: THREE.WebGPURenderer, done: (f: number) => void) {
+    return compile(r, this.to, this.mesh, this.mesh.camera, done);
   }
 }
 const CORNERS = new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]),

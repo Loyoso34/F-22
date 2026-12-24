@@ -146,10 +146,11 @@ export class Lighting {
         return vec4(min(mix(g, sky, smoothstep(-0.012, 0.004, d.y.sub(h))), vec3(60)), 1);
       })(),
       'env',
+      this.envRT,
     );
   }
   renderEnv(r: THREE.WebGPURenderer) {
-    this.envPass!.render(r, this.envRT);
+    this.envPass!.render(r);
   }
 
   // ---------------------------------------------------------------- shader functions

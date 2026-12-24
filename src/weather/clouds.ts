@@ -217,9 +217,9 @@ export class Clouds {
     });
     this.baseT = volume(d.base, BASE_N);
     this.detT = volume(d.detail, DETAIL_N);
-    this.tracePass = new Pass(this.traceNode(), 'cloud-trace');
-    this.outPass = new Pass(this.resolveNode(), 'cloud-resolve');
-    this.shadePass = new Pass(this.shadeNode(), 'cloud-shade');
+    this.tracePass = new Pass(this.traceNode(), 'cloud-trace', this.trace);
+    this.outPass = new Pass(this.resolveNode(), 'cloud-resolve', this.hist[0]);
+    this.shadePass = new Pass(this.shadeNode(), 'cloud-shade', this.shade);
     this.packPass = new Pass(
       Fn(() => {
         const x = uv().x.mul(PANELS),
@@ -239,6 +239,7 @@ export class Clouds {
         );
       })(),
       'cloud-pack',
+      this.out,
     );
     e.mirror.read = (suv, k) => this.read(suv, k);
     e.atm.clouds = (c, dist, suv) => this.apply(c, dist, suv);
@@ -1022,9 +1023,9 @@ export class Clouds {
     this.histB.value = old.textures[1];
     this.packA.value = cur.textures[0];
     this.packB.value = cur.textures[1];
-    this.tracePass.render(r, this.trace);
+    this.tracePass.render(r);
     this.outPass.render(r, cur);
-    this.packPass.render(r, this.out);
+    this.packPass.render(r);
     const m = e.camera.matrixWorld.elements,
       ty = Math.tan((e.camera.fov * Math.PI) / 360) / e.camera.zoom,
       tx = ty * e.camera.aspect;

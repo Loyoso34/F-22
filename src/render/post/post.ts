@@ -184,12 +184,16 @@ export class Post {
     this.px = px;
     this.levels.forEach((_, i) => {
       const s = i === 0 ? this.src : texture(this.levels[i - 1].texture);
-      this.downPass.push(new Pass(down(s, i === 0 ? this.texel : px[i - 1], i === 0), 'bloom-down' + i));
+      this.downPass.push(
+        new Pass(down(s, i === 0 ? this.texel : px[i - 1], i === 0), 'bloom-down' + i, this.levels[i]),
+      );
     });
     for (let i = this.levels.length - 2; i >= 0; i--) {
       const small =
         i === this.levels.length - 2 ? texture(this.levels[i + 1].texture) : texture(this.ups[i + 1].texture);
-      this.upPass.push(new Pass(up(small, texture(this.levels[i].texture), px[i + 1], 0.62), 'bloom-up' + i));
+      this.upPass.push(
+        new Pass(up(small, texture(this.levels[i].texture), px[i + 1], 0.62), 'bloom-up' + i, this.ups[i]),
+      );
     }
     // --- centre-weighted log-average meter with temporal adaptation
     const met = texture(this.levels[4].texture);
@@ -235,6 +239,7 @@ export class Post {
         );
       })(),
       'meter',
+      this.exp[1],
     );
 
     // --- composite: ACES-style curve (fitted RRT and ODT), grading, dither
@@ -355,6 +360,7 @@ export class Post {
         return vec4(s.add(n.sub(0.5).div(255)), 1);
       })(),
       'composite',
+      this.ldr,
     );
 
     // --- reconstruction to native resolution: Catmull-Rom with clamped overshoot and light sharpening
@@ -420,16 +426,15 @@ export class Post {
   }
   render(r: THREE.WebGPURenderer, dt: number, instant: boolean) {
     this.adapt.value = instant ? 1 : 1 - Math.exp(-dt * 1.7);
-    this.downPass.forEach((p, i) => p.render(r, this.levels[i]));
-    const n = this.levels.length;
-    this.upPass.forEach((p, i) => p.render(r, this.ups[n - 2 - i]));
+    for (const p of this.downPass) p.render(r);
+    for (const p of this.upPass) p.render(r);
     const cur = this.exp[1 - this.flip],
       prev = this.exp[this.flip];
     this.expPrev.value = prev.texture;
     this.meter.render(r, cur);
     this.expCur.value = cur.texture;
     this.flip = 1 - this.flip;
-    this.composite.render(r, this.ldr);
+    this.composite.render(r);
   }
   dispose() {
     for (const t of [...this.levels, ...this.ups, ...this.exp, this.ldr]) t.dispose();
