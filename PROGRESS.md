@@ -15,7 +15,7 @@ Living document: what works, what is left, decisions, measurements, known issues
 | 17 | Loading screen, menu, settings, 13 flights, two languages | done |
 | 18 | Optimisation | script time, passes and memory traffic reduced and measured on a desktop CPU; GPU time on the phone unknown |
 | 19 | QA | automated tests and scripted runs pass; phone test open |
-| 20 | Documentation, final production check | in progress |
+| 20 | Documentation, final production check | done |
 
 ## Technical decisions
 - Three.js `WebGPURenderer` + TSL; WebGL2 fallback compiled from the same node graphs. No runtime dependencies beyond three, the meshoptimizer decoder and fonts.
@@ -29,8 +29,10 @@ Living document: what works, what is left, decisions, measurements, known issues
 - Terrain patches: level choice and vertex morphing use one common distance, which rules out gaps between levels by construction.
 - Whatever exists both as painted ground and as an object (streets, lots, car parks, parked cars, vacant plots) follows one rule set that the ground shader and the TypeScript generators share, so that both always agree.
 - Buildings, trees and villas are placed after the main roads and give way to them; building meshes in the mountains store heights relative to a base height.
+- The height of clouds counts from the country around, not from the sea; the desert plateau lies as high as the base of ordinary cumulus.
+- Every pattern anchored to the world fits into the 4096 m after which shader positions start again, and everything that is not drawn anew in each frame follows the floating origin (see "World" in docs/ARCHITECTURE.md).
 - The planar mirror follows the nearest water level (sea, river, lake, wet airfield).
-- Rivers are part of the terrain mesh; the ocean has its own patches at sea level. The river network is traced from the terrain, so its levels fit together at every junction, lake and mouth.
+- Rivers are part of the terrain mesh; the ocean has its own patches at sea level. The river network is traced from the terrain, so its levels fit together at every junction, lake and mouth. A second step (`tools/world/meander.ts`) lets the rivers wind over level ground.
 - Rain leaves a wet film with shallow puddles in hollows of the paving instead of a uniformly glossy ground.
 - Skylight is corrected to measured colour temperatures, and streets between towers receive part of their light from the facades.
 - Fabric, metal and paint in the cockpit are single-sided surfaces; their orientation is decided by a visibility vote in the generator and checked by ray tests.
@@ -49,9 +51,10 @@ Flight
 - One physics step: 0.05 ms in Node on the build machine.
 
 World
-- 140 tests in 20 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
+- 150 tests in 22 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles.
 - A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
-- River network: 122 courses with 9,947 points. No course ends in nothing, no level rises downstream, no kink between segments (9,825 checked), no open edge around the three lakes (about 50,000 points each).
+- River network: 122 courses, 3,448 km, 22,831 points. No course ends in nothing, no level rises downstream, none crosses itself, no open edge around the three lakes (about 50,000 points each). When the rivers were given their bends, all 70 junctions stayed as they were, and roads cross water in 78 places instead of 77.
+- Dry lake at Mirage Flats: level to 0.1 m at 1,500 random places, no plant on it, both runways and the compass rose on clay; from 128 kt the aircraft brakes to a stop on it without damage, with a longer roll than on concrete (`tests/drylake.test.ts`).
 
 Application
 - Production bundle served below `/F-22/`: the life-cycle test, the showcase flight and the reduced adapter all pass on the bundle itself, not only on the development server.
@@ -104,5 +107,5 @@ No physical device has been used. Frame rates, heat and memory on the phone are 
 - Building the road network takes about 0.3 s per thread while loading.
 
 ## How to continue
-- `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time; `bench.mjs`, `life.mjs`, `strict.mjs`, `wgsl.mjs`, `fallback.mjs` and `soak.mjs` in the same folder are ready-made scripts for `app.mjs`. All of them work on a machine without a GPU.
+- `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time; `bench.mjs`, `life.mjs`, `strict.mjs`, `wgsl.mjs`, `fallback.mjs` and `soak.mjs` in the same folder are ready-made scripts for `app.mjs`, `wrap.mjs` compares pictures before and after the floating origin moves. All of them work on a machine without a GPU.
 - `npm test` covers simulation, world data, terrain joints, visibility and audio; `node tools/dev/run.mjs tools/dev/holes.ts` looks for holes and flipped triangles in generated buildings.

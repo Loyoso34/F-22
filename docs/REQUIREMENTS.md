@@ -89,7 +89,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 
 ## 14 Nature
 - [x] Palms, broadleaf trees, conifers, shrubs, saguaro, mesquite; density by moisture and height
-- [x] Wetlands, rivers, lakes, hills, mountains, canyon, desert, dry lake, erosion, remote settlements
+- [x] Wetlands, winding rivers, lakes, hills, mountains, canyon, desert, cracked dry lake bed to land on, erosion, remote settlements
 - [x] Materials blend by slope, height and moisture
 
 ## 15 Ocean
@@ -100,7 +100,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 ## 16 Airfields
 - [x] Cape Halcyon air base: two runways, taxiways, holding positions, PAPI, approach and taxi lights, hangars, shelters, aprons, tower, windsocks, vehicles, fence, patrol road
 - [x] Solana International: two runways, terminals, jet bridges, stands, remote stands, tower, garages, maintenance hangars
-- [x] Mirage Flats: dry lake runway
+- [x] Mirage Flats: concrete runway on the dry lake, a second one drawn on the clay in oil, compass rose
 - [x] All five runways usable in both directions for take-off and landing
 
 ## 17 Weather

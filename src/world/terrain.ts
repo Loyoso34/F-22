@@ -602,7 +602,8 @@ export class Terrain {
           light
             .env(normalize(vec3(rR.x, max(rR.y, 0.02), rR.z)), float(0.45))
             .mul(gl.mul(0.5).add(0.025))
-            .mul(wet.mul(0.8).add(gl.mul(0.04)))
+            // (blades of grass throw the sky about; only bare wet ground mirrors it)
+            .mul(wet.mul(green.mul(-0.65).add(0.8)).add(gl.mul(0.04)))
             .mul(ao),
         );
         out.addAssign(cityE);

@@ -47,6 +47,7 @@ node tools/dev/app.mjs <out> tools/dev/wgsl.mjs --size 320x148        # every We
 node tools/dev/app.mjs <out> tools/dev/fallback.mjs --size 320x148    # WebGPU fails in six ways: the game goes on with WebGL 2
 node tools/dev/app.mjs <out> tools/dev/soak.mjs --gl --size 320x148   # all flights, three rounds: memory held after each one; without --gl it takes longer and shows whether WebGPU refuses anything
 node tools/dev/app.mjs <out> tools/dev/memory.mjs --size 320x148   # every texture and buffer the game asks WebGPU for at the resolution of the phone
+node tools/dev/wrap.mjs <out>                      # does anything jump when the floating origin moves or patterns start again?
 xvfb-run -s "-screen 0 1280x800x24" python3 tools/dev/webkit.py <out> http://localhost:5173/   # the same game in the engine of Safari (WebKitGTK, WebGL 2 only)
 ```
 
