@@ -1,5 +1,7 @@
 /** Private roads of the waterfront estates: carriageways, pavements that open where another road joins, turning places and lamps. */
 import { hyp, lerp, smooth } from '../core/math';
+import { LC } from '../render/lights';
+import { hash01 } from '../world/noise';
 import type { WorldShape } from '../world/shape';
 import type { Build } from './buildings';
 import { lampPost, strip } from './chunk';
@@ -153,6 +155,30 @@ export function lanes(q: Build, S: WorldShape, x0: number, z0: number, size: num
         b.frame(0, 0, 0);
       }
   }
+}
+const WINDOW = [1, 0.72, 0.42] as const,
+  POOL = [0.07, 0.73, 1] as const;
+/**
+ * What is seen of the estates by night from so far away that neither lanes nor villas are drawn: the same street lamps,
+ * and on most lots one light for windows and garden and one for the pool.
+ */
+export function estateLights(q: Build, S: WorldShape, x0: number, z0: number, size: number, cx: number, cz: number) {
+  const inside = (x: number, z: number) => x >= x0 && x < x0 + size && z >= z0 && z < z0 + size;
+  for (const l of bands(S))
+    for (const [x, z, a] of l.lamps) if (inside(x, z)) lampPost(q, x, z, S.at(x, z), a, 5.5, 650, cx, cz);
+  for (const h of hoods(S))
+    for (const l of h.lots) {
+      if (!inside(l.x, l.z)) continue;
+      const y = S.at(l.x, l.z),
+        c = Math.cos(l.hdg),
+        s = Math.sin(l.hdg),
+        // `u` along the lane, `v` away from it, in shares of the lot
+        put = (u: number, v: number, up: number, col: readonly [number, number, number], cd: number) =>
+          q.lights.add(l.x - cx + c * u * l.w - s * v * l.d, y + up, l.z - cz + s * u * l.w + c * v * l.d, col, cd),
+        [a, b, e, f] = [8, 9, 10, 11].map((k) => hash01(l.seed, k, 9));
+      if (a < 0.85) put((b - 0.5) * 0.6, 0.2 + 0.4 * e, 3, e < 0.6 ? WINDOW : LC.white, 80 + 620 * f * f);
+      if (e < 0.55) put((f - 0.5) * 0.3, 0.66 + 0.16 * b, 0.5, POOL, 80 + 320 * a * a);
+    }
 }
 /** A round turning place; `a` is the direction in which the lane, `hw` wide on each side, leaves it. */
 function turning(q: Build, S: WorldShape, x: number, z: number, a: number, hw: number, cx: number, cz: number) {

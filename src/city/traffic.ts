@@ -15,6 +15,7 @@ import {
   min,
   mix,
   mod,
+  modelWorldMatrix,
   normalize,
   saturate,
   screenUV,
@@ -170,12 +171,14 @@ export class Traffic {
       this.distant.renderOrder = 54;
       this.distant.visible = false;
     }
-    w.e.onOrigin.push((o) => {
+    const settle = (o: V3) => {
       this.dirty = true;
       this.wait = 0;
       this.pc[0] = 1e9;
       this.distant?.position.set(-o[0], 0, -o[2]);
-    });
+    };
+    settle(w.e.origin);
+    w.e.onOrigin.push(settle);
   }
   /** Register for updates after the streamers, so this sees what they show. */
   start() {
@@ -259,8 +262,8 @@ export class Traffic {
     return g;
   }
   // ---------------------------------------------------------------- shader side
-  /** Where the vehicle of this slot is now, and who it is. */
-  private pose() {
+  /** Where the vehicle of this slot is now, and who it is. `placed`: the slots count from the position of their mesh. */
+  private pose(placed = false) {
     const F = this.w.deps.light.frame,
       a = attribute('s0', 'vec4'),
       e = attribute('s1', 'vec4'),
@@ -318,7 +321,7 @@ export class Traffic {
         )
         .toVar(),
       slope = E.y.div(max(m.z, 1));
-    const c = this.world(at).toVar(),
+    const c = (placed ? modelWorldMatrix.mul(vec4(at, 1)).xyz : at).toVar(),
       dist = length(c.sub(F.camPos)).toVar(),
       here = select(
         still,
@@ -353,10 +356,6 @@ export class Traffic {
           .add(vec3(0, 1, 0).mul(n.y))
           .sub(vec3(dir.x, 0, dir.y).mul(n.z)),
     };
-  }
-  private readonly offset = uniform(new THREE.Vector3());
-  private world(p: N) {
-    return p.add(this.offset);
   }
   private farMaterial() {
     const { light, atm } = this.w.deps,
@@ -423,7 +422,7 @@ export class Traffic {
       vQ = varyingProperty('vec2', 'kQ'),
       vC = varyingProperty('vec3', 'kC');
     const vertex = Fn(() => {
-      const s = this.pose(),
+      const s = this.pose(true),
         q = attribute('position', 'vec3').xy,
         to = normalize(F.camPos.sub(s.c)).toVar(),
         cs = dot(to.xz, s.dir).toVar(),
@@ -442,12 +441,26 @@ export class Traffic {
           .mul(2.0e-4)
           .mul(exp(d.mul(-0.00006))),
         sz = max(float(0.55).div(d), F.pixel.mul(1.2)).toVar(),
-        I = e.mul(F.pre).div(sz.mul(sz).mul(1.6)).toVar(),
+        farSet = step(CLS.FAR - 0.5, floor(attribute('s0', 'vec4').w)).toVar(),
+        // the thin selection for the distance holds about every sixth vehicle, see `laneSlots`
+        many = mix(float(2), float(5.7), smoothstep(2500, 8000, d)),
+        I = e
+          .mul(F.pre)
+          .div(sz.mul(sz).mul(1.6))
+          .mul(
+            mix(
+              float(1),
+              step(FAR * 0.95, d)
+                .mul(smoothstep(17000, 12000, d))
+                .mul(many),
+              farSet,
+            ),
+          )
+          .toVar(),
         grow = saturate(I.div(6).log2().mul(0.12)).mul(3).add(1).toVar();
       vC.assign(mix(vec3(...LC.red), vec3(1, 0.93, 0.8), front).mul(min(I, 50)));
       vQ.assign(q.mul(grow));
-      const farSet = step(CLS.FAR - 0.5, floor(attribute('s0', 'vec4').w)),
-        on = s.keep.mul(step(0.0015, I)).mul(mix(float(1), step(FAR * 0.95, d).mul(step(d, 17000)), farSet));
+      const on = s.keep.mul(step(0.0015, I));
       const c = toClipNear(P, 0.0016).toVar();
       return vec4(
         c.xy.add(

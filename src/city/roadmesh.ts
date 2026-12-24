@@ -3,7 +3,6 @@ import { LC, LM, LightList } from '../render/lights';
 import type { WorldShape } from '../world/shape';
 import { SEC, STEP, hung } from '../world/roads';
 import type { Bridge, Path } from '../world/roads';
-import { hash01 } from '../world/noise';
 import { strip } from './chunk';
 import { CLS, SLOT_LEN, Slots } from './slots';
 import { MAT, MeshBuf, baseFor } from './mesh';
@@ -169,8 +168,7 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
     for (let q = i; q < j; q++) {
       if (p.mode[q] === 1 && q % 2 === 0 && lod < 2 && !hung(p, q)) column(b, p, q, cx, cz, lod);
       if (p.kind === 'rural' || lod === 2) continue;
-      const town = hash01(id, q, 5) >= 0;
-      if (q % 3 === 0 && town && !hung(p, q)) lamp(b, lights, p, q, cx, cz, dual, lod);
+      if (lit(p, q)) lamp(b, lights, p, q, cx, cz, lod);
       if (lod === 0 && p.kind === 'freeway' && q % 76 === 38) gantry(b, p, q, cx, cz, (q / 76) & 1 ? 1 : -1);
     }
   }
@@ -256,14 +254,33 @@ function column(b: MeshBuf, p: Path, i: number, cx: number, cz: number, lod: num
     b.box(0, 0, p.w * 0.62, 5, p.g[i] - 4 - p.y[i], p.g[i] + 1.1 - p.y[i]);
   }
 }
-function lamp(b: MeshBuf, L: LightList, p: Path, i: number, cx: number, cz: number, dual: boolean, lod: number) {
-  const H = 11,
-    x = dual ? 0 : p.w / 2 - 0.2;
+/** Lamps stand on the central barrier with an arm to either side, on narrow roads at the edge. */
+const LAMP_CD = { freeway: 5000, causeway: 3000, ramp: 2500, rural: 0 } as const,
+  LAMP_H = 11,
+  LAMP_ARM = 2.6,
+  foot = (p: Path) => (p.lanes >= 4 ? 0 : p.w / 2 - 0.2),
+  arms = (p: Path) => (p.lanes >= 4 ? [-1, 1] : [-1]),
+  /** one at every third section, but not inside tunnels, and great bridges have their own */
+  lit = (p: Path, i: number) => i % 3 === 0 && p.kind !== 'rural' && !hung(p, i) && !(p.deep[i] && p.deep[i + 1]);
+function shine(L: LightList, p: Path, i: number, cx: number, cz: number, mode: number) {
+  for (const s of arms(p)) {
+    const X = foot(p) + s * LAMP_ARM;
+    L.add(p.x[i] + p.rx[i] * X - cx, p.y[i] + LAMP_H, p.z[i] + p.rz[i] * X - cz, LC.sodium, LAMP_CD[p.kind], { mode });
+  }
+}
+/** The lamps of all main roads in world coordinates, for the distance in which roads are drawn without them. */
+export function roadLamps(paths: Path[]): Float32Array {
+  const L = new LightList();
+  for (const p of paths) for (let i = 0; i < p.n - 1; i++) if (lit(p, i)) shine(L, p, i, 0, 0, LM.ROAD_FAR);
+  return L.done();
+}
+function lamp(b: MeshBuf, L: LightList, p: Path, i: number, cx: number, cz: number, lod: number) {
+  const H = LAMP_H,
+    x = foot(p);
   place(b, p, i, cx, cz);
-  for (const s of dual ? [-1, 1] : [-1]) {
-    const X = x + s * 2.6,
-      q = [p.x[i] + p.rx[i] * X - cx, p.y[i] + H, p.z[i] + p.rz[i] * X - cz];
-    L.add(q[0], q[1], q[2], LC.sodium, 1500);
+  shine(L, p, i, cx, cz, LM.ROAD);
+  for (const s of arms(p)) {
+    const X = x + s * LAMP_ARM;
     if (lod === 0) {
       b.use(MAT.STEEL, 29, 1);
       b.beam([x, H - 0.4, 0], [X, H + 0.1, 0], 0.12);

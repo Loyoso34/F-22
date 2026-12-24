@@ -8,6 +8,7 @@ import { SEC } from '../world/roads';
 import type { Path } from '../world/roads';
 import type { World } from '../world/world';
 import type { StructureKit } from './material';
+import { roadLamps } from './roadmesh';
 import type { RoadOut } from './roadmesh';
 import type { Traffic } from './traffic';
 import { hyp3 } from '../core/math';
@@ -36,6 +37,8 @@ interface Item {
   far: number;
   lods: Part[];
 }
+/** Roads carry lamps of their own up to this distance. */
+const LAMPS = 4200;
 const part = (): Part => ({ state: 0, o: null, lamps: null, solids: null, used: 0, x: 0, y: 0, z: 0, cars: null });
 
 export class Highways {
@@ -45,6 +48,8 @@ export class Highways {
   private readonly root = new THREE.Group();
   private readonly wire: THREE.NodeMaterial;
   private readonly shown: Part[] = [];
+  /** lamps of all roads, seen from where their stretch of road is drawn without them */
+  private readonly afar: THREE.Mesh;
   private tick = 0;
   private readonly cam: V3 = [0, 0, 0];
   constructor(
@@ -100,9 +105,14 @@ export class Highways {
     w.e.keep(makeWires(Float32Array.of(0, 0, 0, 1, 0, 0, 0.01, 1), this.wire, 1));
     this.root.name = 'roads';
     w.e.scene.add(this.root);
-    w.e.onOrigin.push(() => {
+    this.afar = sprites.make(roadLamps(w.shape.roads.paths), 1e6);
+    this.root.add(this.afar);
+    const settle = (o: V3) => {
+      this.afar.position.set(-o[0], 0, -o[2]);
       for (const i of this.items) for (const p of i.lods) this.place(i, p);
-    });
+    };
+    settle(w.e.origin);
+    w.e.onOrigin.push(settle);
     w.onUpdate.push((c) => this.update(c));
     w.solids.push((x, y, z) => this.hit(x, y, z));
   }
@@ -165,11 +175,14 @@ export class Highways {
     this.shown.length = 0;
     const k = this.detail,
       night = (this.w.e.frame.night.value as number) > 0.02;
+    this.afar.visible = night;
+    // every lamp nearer than this belongs to a stretch of road that is drawn with its lamps, see `lod` below
+    this.sprites.reach.value = LAMPS * k - 100;
     for (const i of this.items) {
       const d = Math.max(0, hyp3(i.x - c[0], i.y - c[1], i.z - c[2]) - i.r),
         big = i.bridge >= 0;
       if (d > i.far * (i.far < 50000 ? k : 1)) continue;
-      const lod = big ? (d < 4500 * k ? 0 : 1) : d < 700 * k ? 0 : d < 4200 * k || !i.up ? 1 : 2;
+      const lod = big ? (d < 4500 * k ? 0 : 1) : d < 700 * k ? 0 : d < LAMPS * k || !i.up ? 1 : 2;
       let p: Part | null = this.want(i, lod, d) ? i.lods[lod] : null;
       if (!p) p = i.lods.find((q) => q.state === 2) ?? null;
       if (!p) continue;

@@ -1,12 +1,14 @@
 /// <reference types="node" />
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
+import { CELL, buildChunk } from '../src/city/chunk';
 import { corridor, useRoads } from '../src/city/corridor';
 import { course } from '../src/city/course';
 import { hoods, walk } from '../src/city/hoods';
 import type { Hood, Lane } from '../src/city/hoods';
 import { bands } from '../src/city/lanes';
 import { BlockMap, CAR_ART, CAR_LOC, FLAG, gridAt, isArt, toGrid } from '../src/city/lattice';
+import { LIGHT_STRIDE } from '../src/render/lights';
 import { ROADS } from '../src/world/design';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import { ANCHORED, COURSES } from '../src/world/searoutes';
@@ -145,6 +147,36 @@ describe('waterfront estates', () => {
       }
       for (const v of b.show) expect(v).toBeLessThan(8);
     }
+  });
+  it('is lit by night at every distance', () => {
+    // a square of 1024 m in the middle of the canal district
+    const X = -1024,
+      Z = -8192,
+      inside = (a: number, b: number) => a >= X && a < X + 1024 && b >= Z && b < Z + 1024;
+    /** lamps of the lanes, and all other lights */
+    const count = (level: number) => {
+      const C = CELL[level],
+        n = [0, 0];
+      for (let x = Math.floor(X / C); x * C < X + 1024; x++)
+        for (let z = Math.floor(Z / C); z * C < Z + 1024; z++) {
+          const cx = (x + 0.5) * C,
+            cz = (z + 0.5) * C,
+            l = buildChunk(S, map, level, cx, cz).lights;
+          for (let i = 0; i < l.length; i += LIGHT_STRIDE)
+            if (inside(l[i] + cx, l[i + 2] + cz)) n[l[i + 6] === 650 ? 0 : 1]++; // lamps of city streets are brighter
+        }
+      return n;
+    };
+    const [near, far, out] = [1, 2, 3].map(count),
+      lots = H.flatMap((h) => h.lots).filter((l) => inside(l.x, l.z)).length;
+    expect(near[0]).toBeGreaterThan(20);
+    expect(far[0]).toBe(near[0]);
+    expect(out[0]).toBe(near[0]);
+    // windows and pools, which close up are part of the villas
+    expect(lots).toBeGreaterThan(200);
+    expect(far[1] / lots).toBeGreaterThan(1);
+    expect(far[1] / lots).toBeLessThan(2);
+    expect(Math.abs(out[1] - far[1])).toBeLessThan(0.03 * far[1]);
   });
 });
 

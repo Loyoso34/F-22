@@ -3,9 +3,11 @@ import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { GRIDS, toGrid, toWorld } from '../src/city/lattice';
 import { CYCLE, carHash, typeOf } from '../src/city/slots';
-import { buildRoad } from '../src/city/roadmesh';
+import { buildRoad, roadLamps } from '../src/city/roadmesh';
+import { LIGHT_STRIDE, LM } from '../src/render/lights';
 import { AIRFIELDS } from '../src/world/design';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
+import { SEC } from '../src/world/roads';
 import { WorldShape } from '../src/world/shape';
 import { BORDER, HN, QUADS, TN, makeTile } from '../src/world/tilegen';
 
@@ -126,6 +128,42 @@ describe('roads', () => {
         expect(r.cars.every(Number.isFinite)).toBe(true);
         expect(r.lights.every(Number.isFinite)).toBe(true);
       }
+  });
+  it('has the same lamps from afar as from close up', () => {
+    const N = LIGHT_STRIDE,
+      key = (x: number, y: number, z: number) => [x, y, z].map((v) => Math.round(v * 2)).join(),
+      far = roadLamps(S.roads.paths),
+      left = new Map<string, number>();
+    for (let i = 0; i < far.length; i += N) {
+      expect(far[i + 7]).toBe(LM.ROAD_FAR);
+      const k = key(far[i], far[i + 1], far[i + 2]);
+      left.set(k, (left.get(k) ?? 0) + 1); // where roads meet two lamps can share a place
+    }
+    expect(left.size).toBeGreaterThan(6000);
+    let near = 0,
+      missing = 0;
+    for (const p of S.roads.paths)
+      for (let s = 0; s * SEC < p.n - 1; s++) {
+        const c = Math.min(p.n - 1, s * SEC + SEC / 2),
+          l = buildRoad(S, p.id, s, 1).lights;
+        for (let i = 0; i < l.length; i += N) {
+          if (l[i + 7] !== LM.ROAD) continue; // lights of tunnels
+          near++;
+          const at = [l[i] + p.x[c], l[i + 1], l[i + 2] + p.z[c]].map((v) => v * 2);
+          let found = false;
+          for (let k = 0; k < 27 && !found; k++) {
+            const n = [k % 3, Math.floor(k / 3) % 3, Math.floor(k / 9)].map((o, a) => Math.round(at[a]) + o - 1).join();
+            const c = left.get(n) ?? 0;
+            found = c > 0;
+            if (c > 1) left.set(n, c - 1);
+            else left.delete(n);
+          }
+          if (!found) missing++;
+        }
+      }
+    expect(near).toBeGreaterThan(6000);
+    expect(missing).toBe(0);
+    expect(left.size).toBe(0);
   });
 });
 describe('city', () => {

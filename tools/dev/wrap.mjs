@@ -29,6 +29,12 @@ const day = { preset: 'free', weather: 'clear', time: 15 },
     wet: { ...day, weather: 'rain', view: [11640, 7, -12118, 325, -13, 55] },
     rainStreet: { ...day, weather: 'rain', view: [8480, 5.5, -6150, 165, -16, 50] },
     night: { ...day, time: 22, view: [8480, 60, -6150, 165, -20, 50] },
+    traffic: { ...day, time: 22, view: [3800, 900, 2600, 300, -14, 40] },
+    base: { ...day, time: 21, view: [9300, 60, -10700, 30, -8, 55] },
+    airport: { ...day, view: [-10900, 60, -3200, 230, -9, 50] },
+    port: { ...day, view: [1900, 120, 3600, 60, -12, 50] },
+    bridge: { ...day, view: [7300, 90, -8300, 40, 0, 50] },
+    marina: { ...day, view: [600, 45, -7450, 90, -10, 55] },
     cumulus: { ...day, weather: 'fair', view: [-166400, 1560, 51000, 0, -30, 50] },
   };
 mkdirSync(out, { recursive: true });

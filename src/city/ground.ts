@@ -18,7 +18,6 @@ import {
   min,
   mix,
   mod,
-  pow,
   saturate,
   select,
   sign,
@@ -51,6 +50,9 @@ import { COLOURS } from './slots';
 
 /** Grids the shader knows at a time: city, barrier island and four towns. */
 const USED = [0, 1, 2, 3, 4, 5];
+/** What stands on the ground hides it at a flat angle: colour of walls, roofs and crowns, as the block's own mean colour times one number plus another. */
+const DENSE_K = 0.6,
+  DENSE = [0.13, 0.13, 0.145] as const;
 const ARID = new Set(GRIDS.filter((g) => TOWNS.some((t) => t.name === g.name && t.kind === 'desert-town')));
 
 /** Streets, pavements, lots, pools and distant roofs, evaluated per pixel from the block map. Mirrors lots.ts. */
@@ -246,6 +248,55 @@ export class UrbanGround {
         .toVar(),
       fp = max(fw.x, fw.y).toVar(),
       is = (...k: number[]) => k.slice(1).reduce((s: N, m) => s.or(kind.equal(m)), kind.equal(k[0]));
+    // ---- pixels that cover several streets, seen from afar or at a flat angle: the average of the district with its
+    // streets as lines. A line widens with the pixel and keeps its share of it, until all of them fade into their mean.
+    const plain = vec3(mix(painted, painted.mul(DENSE_K).add(vec3(...DENSE)), crowd.mul(0.8))).toVar(),
+      glow = vec3(0).toVar(),
+      along = float(1).toVar(),
+      main = float(0).toVar();
+    If(fp.greaterThan(5), () => {
+      const P = gp.xy.mul(gp.zw).toVar(),
+        D = vec2(u, v).toVar(),
+        toMain = abs(D.sub(floor(D.div(P).add(0.5)).mul(P))).toVar(),
+        toNext = min(q, gp.xy.sub(q)).toVar(),
+        /** share of the pixel, along both axes, that streets of half the given width take, `per` metres apart */
+        cover = (d: N, half: N, per: N): N =>
+          mix(
+            saturate(half.sub(d).div(fw).add(0.5)).sub(saturate(half.add(d).negate().div(fw).add(0.5))),
+            half.mul(2).div(per),
+            smoothstep(0.45, 0.9, fw.div(per)),
+          );
+      If(fp.greaterThan(30), () => {
+        // houses hide a street from a viewer who looks across it, but not from one who looks along it
+        const hid = max(abs(dg).mul(6.5).div(rise).sub(11), 0).mul(0.5).toVar(),
+          quiet = max(vec2(4.6).sub(hid), 0).toVar(),
+          broad = max(vec2(9.5).sub(hid), 0).toVar(),
+          share = cover(toNext, quiet, gp.xy)
+            .sub(quiet.mul(2).div(gp.xy))
+            .mul(0.7)
+            .add(cover(toMain, broad, P).sub(broad.mul(2).div(P)))
+            .toVar();
+        plain.assign(mix(plain, vec3(0.12, 0.12, 0.125), clamp(share.x.add(share.y), -0.3, 0.95)));
+      });
+      // Street lighting in lux: as much as `lampRow` below puts on the ground, so that one runs into the other.
+      // Built-up land in no grid is either a highway with its lamps or an estate with little more than lit gardens.
+      If(this.F.night.greaterThan(0.01).and(kind.lessThan(0.5)), () => {
+        along.assign(built);
+        glow.assign(vec3(1, 0.62, 0.29).mul(mix(float(26), float(22), built)));
+      }).ElseIf(this.F.night.greaterThan(0.01), () => {
+        const wide = fw.mul(fw).mul(0.25).add(300).toVar(),
+          line = exp(toMain.mul(toMain).div(wide).negate()).div(wide.sqrt()).toVar(),
+          row = cover(toNext, vec2(9), gp.xy).toVar();
+        // both families give the same light per metre of street: relative to the mean of all of them
+        along.assign(row.x.add(row.y).div(float(18).div(gp.x).add(float(18).div(gp.y))));
+        main.assign(line.x.add(line.y).mul(1060));
+        glow.assign(
+          vec3(1, 0.62, 0.29)
+            .mul(along.mul(15))
+            .add(vec3(1, 0.82, 0.58).mul(main)),
+        );
+      });
+    });
     If(kind.greaterThan(0.5).or(mod(fl, 16).greaterThan(0.5)).and(fp.lessThan(110)), () => {
       /** blotches of about `m` metres */
       const n = (m: number, r: N) => {
@@ -744,7 +795,7 @@ export class UrbanGround {
         w = smoothstep(95, 34, fp).toVar();
       emit.assign(
         max(mix(painted, c, own), vec3(0.07))
-          .mul(nightE)
+          .mul(mix(glow.mul(own), nightE, w))
           .mul(
             this.F.pre
               .mul(this.F.night)
@@ -753,57 +804,72 @@ export class UrbanGround {
           )
           .mul(smoothstep(0.8, 1.3, up)),
       );
-      alb.assign(mix(mix(painted, vec3(0.31, 0.29, 0.245), crowd.mul(0.8)), c, w));
+      alb.assign(mix(plain, c, w));
       mask.assign(own);
       stand.assign(mix(crowd.mul(0.7), stand, w));
     }).Else(() => {
       // whole blocks inside a pixel: average glow
       mask.assign(tileMask);
       emit.assign(
-        vec3(1, 0.72, 0.44)
+        max(painted, vec3(0.07))
+          .mul(glow)
           .mul(
             this.F.pre
               .mul(this.F.night)
               .mul(this.lamps)
-              .mul(NIT * 0.35),
+              .mul(NIT / Math.PI),
           )
           .mul(tileMask),
       );
-      alb.assign(mix(painted, vec3(0.31, 0.29, 0.245), crowd.mul(0.8)));
+      alb.assign(plain);
       stand.assign(crowd.mul(0.7));
     });
-    // a carpet of single lamps wherever they are too small to draw: one light per cell of a grid that coarsens with
-    // distance, each as wide as a pixel and carrying the light of its whole cell
+    // A carpet of single lamps wherever they are too small to draw: one light per cell of a grid that coarsens with
+    // distance, each as wide as a pixel and carrying the light of its whole cell. The cells are as long as the pixel is
+    // along either axis: with square ones a flat view over the suburbs held a light in every thirtieth pixel only.
     If(this.F.night.greaterThan(0.01).and(tileMask.greaterThan(0.02)).and(fp.greaterThan(5)), () => {
       const det = dx.x.mul(dy.y).sub(dx.y.mul(dy.x)).toVar(),
         area = abs(det).max(1e-3).toVar(),
-        wide = clamp(fp.mul(1.7), 16, area.sqrt().mul(6).max(16)),
-        lv = log2(wide).toVar(),
+        lv = log2(max(abs(dx).add(abs(dy)).mul(1.4), vec2(16))).toVar(),
         k = floor(lv).toVar(),
-        f = smoothstep(0.25, 0.75, lv.sub(k)),
+        f = smoothstep(0.2, 0.8, lv.sub(k)).toVar(),
         sum = vec3(0).toVar(),
         G = vec2(X, Z).toVar();
       const layer = (e: N, w: N) => {
-        const S = exp2(e),
-          c = floor(G.div(S)),
+        const S = exp2(e).toVar(),
+          c = floor(G.div(S)).toVar(),
           a1 = hash21(mod(c, 4096).add(e.mul(7.3))).toVar(),
           a2 = fract(a1.mul(97.13)),
-          a3 = fract(a1.mul(611.7)),
-          d2 = c.add(vec2(a1, a2).mul(0.6).add(0.2)).mul(S).sub(G),
-          px = vec2(d2.x.mul(dy.y).sub(d2.y.mul(dy.x)), d2.y.mul(dx.x).sub(d2.x.mul(dx.y))).div(det);
+          a3 = fract(a1.mul(611.7)).toVar(),
+          d2 = c.add(vec2(a1, a2).mul(0.6).add(0.2)).mul(S).sub(G).toVar(),
+          px = vec2(d2.x.mul(dy.y).sub(d2.y.mul(dy.x)), d2.y.mul(dx.x).sub(d2.x.mul(dx.y)))
+            .div(det)
+            .toVar(),
+          each = min(S.x.mul(S.y).div(area.mul(2.4)), 60).toVar(),
+          // where the dots would stand far apart most of the light belongs to lamps too weak to be seen on their own
+          own = float(1).div(each.mul(0.12).add(1)).toVar();
+        const dot2 = exp(dot(px, px).mul(-1.3))
+          .mul(each)
+          .mul(a3.mul(a3).mul(1.2).add(0.35).add(step(0.94, a3).mul(4.2)));
         sum.addAssign(
-          mix(vec3(1, 0.52, 0.2), mix(vec3(1, 0.8, 0.56), vec3(0.85, 0.93, 1.0), step(0.86, a3)), step(0.45, a3)).mul(
-            exp(dot(px, px).mul(-1.3))
-              .mul(min(S.mul(S).div(area.mul(2.4)), 60))
-              .mul(pow(a3, 6).mul(5.6).add(0.2))
-              .mul(w),
-          ),
+          mix(
+            vec3(1, 0.7, 0.42),
+            mix(vec3(1, 0.52, 0.2), mix(vec3(1, 0.8, 0.56), vec3(0.85, 0.93, 1.0), step(0.86, a2)), step(0.5, a2)).mul(
+              dot2,
+            ),
+            own,
+          ).mul(w),
         );
       };
-      layer(k, f.oneMinus());
-      layer(k.add(1), f);
+      const g = f.oneMinus().toVar();
+      layer(k, g.x.mul(g.y));
+      layer(k.add(vec2(1, 0)), f.x.mul(g.y));
+      layer(k.add(vec2(0, 1)), g.x.mul(f.y));
+      layer(k.add(1), f.x.mul(f.y));
       emit.addAssign(
         sum
+          .mul(main.mul(0.06).add(0.75))
+          .mul(select(kind.lessThan(0.5), built, along.mul(0.6).add(0.4)))
           .mul(smoothstep(5, 16, fp))
           .mul(tileMask)
           .mul(

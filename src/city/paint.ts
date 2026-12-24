@@ -68,7 +68,10 @@ const LAWN: C3 = [0.062, 0.098, 0.033],
     [31, 3.6],
   ];
 
-/** Material coordinate of lots that carry no house: still town, but the ground shader leaves out pool, drive and roof. */
+/**
+ * Material coordinate of lots that carry no house: still town, but the ground shader leaves out pool, drive and roof.
+ * Land of that kind outside every street grid is an estate seen from afar: lit by its gardens, without streets.
+ */
 export const VACANT = 0.93;
 export class CityPainter implements Painter {
   /** vacant lots of the block painted last */
@@ -368,9 +371,11 @@ export class CityPainter implements Painter {
         cz = l.d * (l.water ? 0.46 : 0.42),
         sd = l.seed,
         roof = PALETTE[hash01(sd, 71, 4000) < 0.6 ? 0 : [13, 14, 15, 13][sd & 3]],
-        pool = cz + hd + 5;
+        pool = cz + hd + 5,
+        // from where the villas are no longer drawn the whole lot counts as built up
+        town = (m: number) => (cell > 7 ? VACANT : m);
       if (cell > 60) {
-        box(mx, mz, l.d * 0.6, (_x, _z, t) => set(t, [0.15, 0.15, 0.11], 1, 0.6));
+        box(mx, mz, l.d * 0.6, (_x, _z, t) => set(t, [0.15, 0.15, 0.11], 1, VACANT));
         continue;
       }
       box(mx, mz, hyp(l.d, l.w) * 0.5 + cell, (x, z, t) => {
@@ -379,18 +384,30 @@ export class CityPainter implements Painter {
           in1 = (v: number, a: number, b: number) => smooth(a - e, a + e, v) * (1 - smooth(b - e, b + e, v)),
           R = (a: number, b: number, p: number, q: number) => in1(px, a, b) * in1(pz, p, q);
         const v = noise2(x / 17, z / 17, 165);
-        set(t, [LAWN[0] * (1 + 0.2 * v), LAWN[1] * (1 + 0.15 * v), LAWN[2]], R(-l.w / 2, l.w / 2, 0, l.d + 3), 0.6);
-        set(t, TREE, smooth(0.1, 0.3, v + 0.3 * noise2(x / 7, z / 7, 166)) * R(-l.w / 2, l.w / 2, 0, l.d) * 0.6, 0.78);
-        set(t, PAVE, R(-hw * 0.6, hw * 0.6, cz + hd, pool + 7), 0.97);
-        set(t, roof as unknown as C3, R(-hw, hw, cz - hd, cz + hd) * 0.9, 0.97);
-        set(t, WATER, R(-5, 5, pool, pool + 4.5) * 0.9, 0.97);
+        set(
+          t,
+          [LAWN[0] * (1 + 0.2 * v), LAWN[1] * (1 + 0.15 * v), LAWN[2]],
+          R(-l.w / 2, l.w / 2, 0, l.d + 3),
+          town(0.6),
+        );
+        set(
+          t,
+          TREE,
+          smooth(0.1, 0.3, v + 0.3 * noise2(x / 7, z / 7, 166)) * R(-l.w / 2, l.w / 2, 0, l.d) * 0.6,
+          town(0.78),
+        );
+        set(t, PAVE, R(-hw * 0.6, hw * 0.6, cz + hd, pool + 7), town(0.97));
+        set(t, roof as unknown as C3, R(-hw, hw, cz - hd, cz + hd) * 0.9, town(0.97));
+        set(t, WATER, R(-5, 5, pool, pool + 4.5) * 0.9, town(0.97));
       });
     }
     for (const l of d.lanes) {
       l.ends.forEach((k, i) => {
         if (k !== 'turn' || cell > 30) return;
         const [ax, az] = l.p[i ? l.p.length - 1 : 0];
-        box(ax, az, TURN + cell, (x, z, t) => set(t, ROAD, 1 - smooth(TURN - e, TURN + e, hyp(x - ax, z - az)), 0.97));
+        box(ax, az, TURN + cell, (x, z, t) =>
+          set(t, ROAD, 1 - smooth(TURN - e, TURN + e, hyp(x - ax, z - az)), cell > 7 ? VACANT : 0.97),
+        );
       });
       for (let i = 1; i < l.p.length; i++) {
         const [ax, az] = l.p[i - 1],
@@ -402,7 +419,7 @@ export class CityPainter implements Painter {
         for (let q = 0; q <= L; q += Math.max(cell * 0.7, 2))
           box(ax + ux * q, az + uz * q, l.w / 2 + cell, (x, z, t) => {
             const dd = Math.abs(-(x - ax) * uz + (z - az) * ux);
-            set(t, ROAD, 1 - smooth(l.w / 2 - e, l.w / 2 + e, dd), 0.97);
+            set(t, ROAD, 1 - smooth(l.w / 2 - e, l.w / 2 + e, dd), cell > 7 ? VACANT : 0.97);
           });
       }
     }

@@ -7,7 +7,7 @@ import type { Build } from './buildings';
 import { corridor } from './corridor';
 import { Dice, dock, dwelling, villa } from './houses';
 import { hoods } from './hoods';
-import { lanes } from './lanes';
+import { estateLights, lanes } from './lanes';
 import { LANDMARKS, landmark, onPlaza } from './landmarks';
 import { SITES, harbour } from './harbour';
 import { GRIDS, K, isArt, toGrid, toWorld } from './lattice';
@@ -186,6 +186,7 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
       for (const l of h.lots)
         if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(q, S, l, cx, cz);
   if (level < 2) lanes(q, S, x0, z0, size, cx, cz);
+  else estateLights(q, S, x0, z0, size, cx, cz);
   if (level < 2) rubble(b, cx, cz, size, level === 0);
   if (level < 2)
     for (const w of seawalls(S)) {

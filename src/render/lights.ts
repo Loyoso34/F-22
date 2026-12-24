@@ -46,6 +46,10 @@ export const LM = {
   PAPI: 5,
   SIGNAL: 6,
   SWEEP: 7,
+  /** lamp of a main road, drawn with its stretch of road up to `LightSprites.reach` */
+  ROAD: 8,
+  /** the same lamp beyond that distance, one of a list that holds those of all roads */
+  ROAD_FAR: 9,
 } as const;
 /**
  * x y z, r g b, candela, mode + phase (integer part mode, fraction phase), beam direction xz, elevation centre (rad), beam half width (rad, 0 = omnidirectional).
@@ -105,6 +109,8 @@ export class LightSprites {
   readonly haze = uniform(0.00006);
   /** position in the traffic signal cycle, 0..8 */
   readonly signal = uniform(0);
+  /** distance at which `LM.ROAD_FAR` takes over from `LM.ROAD` */
+  readonly reach = uniform(4100);
   constructor(readonly F: FrameUniforms) {
     this.material = this.build(true);
     this.live = this.build(false);
@@ -134,7 +140,8 @@ export class LightSprites {
         lens = select(m.equal(6), select(green, float(-0.36), select(amber, float(0), float(0.36))), float(0));
       const p = curve(modelWorldMatrix.mul(vec4(a.x, a.y.add(lens), a.z, 1)).xyz).toVar(),
         dv = p.sub(F.camPos).toVar(),
-        d = max(length(dv), 0.5).toVar();
+        d = max(length(dv), 0.5).toVar(),
+        afar = d.greaterThan(this.reach).toVar();
       const blink = select(
         m.equal(1),
         mix(float(0.12), float(1), step(0.5, fract(t.mul(0.5).add(ph)))),
@@ -213,7 +220,11 @@ export class LightSprites {
             .mul(vec2(cameraProjectionMatrix.element(0).x, abs(cameraProjectionMatrix.element(1).y))),
         ),
         cp.z,
-        select(L.lessThan(0.002), float(-1), cp.w),
+        select(
+          L.lessThan(0.002).or(m.equal(LM.ROAD).and(afar)).or(m.equal(LM.ROAD_FAR).and(afar.not())),
+          float(-1),
+          cp.w,
+        ),
       );
     })();
     const fragment = Fn(() => {
