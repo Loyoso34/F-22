@@ -58,7 +58,7 @@ const audit = () => {
   }
   return { programs: window.__programs.length, failed, top, error };
 };
-export default async ({ page, shot, tap, wait, log, open }) => {
+export default async ({ page, shot, tap, wait, log, open, H }) => {
   const gl = process.argv.includes('--gl');
   if (gl)
     await page.addInitScript((hide) => {
@@ -104,7 +104,7 @@ export default async ({ page, shot, tap, wait, log, open }) => {
     timeout: 170000,
   });
   if (!gl) log('features', await page.evaluate(() => window.__req.join(' ')));
-  await tap(400, 300);
+  await tap(200, H / 2);
   await wait(400);
   let bad = 0;
   for (const id of (process.env.P ?? 'landing,night').split(',')) {

@@ -73,6 +73,7 @@ Application
 - WebGPU broken in six ways, from a refused shader to drawing that throws in flight: each time the game loads itself again with WebGL2, and a flight goes on within 160 m of where it was (`tools/dev/fallback.mjs`).
 - No pipeline is compiled after loading in the nine flights that were checked.
 - WebGPU and WebGL2 draw the same pictures in six compared scenes.
+- Nothing jumps while flying: ten views (desert, canyon, street, houses, woods, open sea, shallows, wet flight line, street in the rain, night) stay the same picture, to 0.04 % of the pixels, when patterns start again after 4096 m, with the origin at another grid point, and in each of the first three frames after it has moved in mid-flight (`tools/dev/wrap.mjs`). Before this was looked for, the shadows of a suburb flickered on 15 % of the picture for a frame about once a kilometre.
 
 Drawing cost on the build machine (desktop CPU, software GPU, 480 x 220, quality level 4; not a phone)
 | | before | now |

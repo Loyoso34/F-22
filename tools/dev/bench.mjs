@@ -102,12 +102,12 @@ const PILOT = () => {
   };
   window.pilot = P;
 };
-export default async ({ page, shot, tap, wait, log, open }) => {
+export default async ({ page, shot, tap, wait, log, open, H }) => {
   await open('dev');
   await page.waitForFunction(() => document.getElementById('boot')?.className.match(/ready|failed/), null, {
     timeout: 170000,
   });
-  await tap(400, 300);
+  await tap(200, H / 2);
   await wait(400);
   await page.evaluate(() => {
     raptor.g.manual = true;

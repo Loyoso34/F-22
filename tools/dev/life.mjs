@@ -18,7 +18,7 @@ export default async ({ page, cx, cdp, shot, tap, wait, log, open, expect, W, H 
         null,
         { timeout: 170000 },
       );
-      await tap(400, 300);
+      await tap(200, H / 2);
       await wait(900);
     },
     state = () => ev(() => raptor.g.state),
