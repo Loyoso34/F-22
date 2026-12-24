@@ -370,10 +370,14 @@ export class CityPainter implements Painter {
         hd = Math.min(l.d * 0.36, l.big ? 20 : 14) / 2,
         cz = l.d * (l.water ? 0.46 : 0.42),
         sd = l.seed,
-        roof = PALETTE[hash01(sd, 71, 4000) < 0.6 ? 0 : [13, 14, 15, 13][sd & 3]],
+        modern = hash01(sd, 71, 4000) < 0.6,
+        roof = PALETTE[modern ? 0 : [13, 14, 15, 13][sd & 3]],
         pool = cz + hd + 5,
-        // from where the villas are no longer drawn the whole lot counts as built up
-        town = (m: number) => (cell > 7 ? VACANT : m);
+        // from where the villas are no longer drawn the whole lot counts as built up, with the terrace and quay they had
+        far = cell > 7,
+        town = (m: number) => (far ? VACANT : m),
+        deck = (far ? PALETTE[modern ? 0 : 44] : PAVE) as C3,
+        dw = far ? (l.big ? 11.5 : 8.5) : hw * 0.6;
       if (cell > 60) {
         box(mx, mz, l.d * 0.6, (_x, _z, t) => set(t, [0.15, 0.15, 0.11], 1, VACANT));
         continue;
@@ -396,7 +400,8 @@ export class CityPainter implements Painter {
           smooth(0.1, 0.3, v + 0.3 * noise2(x / 7, z / 7, 166)) * R(-l.w / 2, l.w / 2, 0, l.d) * 0.6,
           town(0.78),
         );
-        set(t, PAVE, R(-hw * 0.6, hw * 0.6, cz + hd, pool + 7), town(0.97));
+        set(t, deck, R(-dw, dw, cz + hd, pool + 7), town(0.97));
+        if (far && l.water) set(t, PAVE, R(-l.w / 2, l.w / 2, l.d - 1, l.d + 2.5), VACANT);
         set(t, roof as unknown as C3, R(-hw, hw, cz - hd, cz + hd) * 0.9, town(0.97));
         set(t, WATER, R(-5, 5, pool, pool + 4.5) * 0.9, town(0.97));
       });

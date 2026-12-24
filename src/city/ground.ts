@@ -275,6 +275,8 @@ export class UrbanGround {
             .sub(quiet.mul(2).div(gp.xy))
             .mul(1.3)
             .add(cover(toMain, broad, P).sub(broad.mul(2).div(P)))
+            // land without blocks has no streets of the grid
+            .mul(step(0.5, kind))
             .toVar();
         // Roofs, crowns and yards too small to be told apart leave a grain that averages out with distance as they would:
         // white noise, one value for every 8 m. Its smooth channel lets neighbourhoods differ a little in colour.
@@ -287,10 +289,19 @@ export class UrbanGround {
         plain.assign(mix(plain, vec3(0.12, 0.12, 0.125), clamp(share.x.add(share.y), -0.3, 0.95)));
       });
       // Street lighting in lux: as much as `lampRow` below puts on the ground, so that one runs into the other.
-      // Built-up land in no grid is either a highway with its lamps or an estate with little more than lit gardens.
+      // Built-up land in no grid is either a highway with its lamps or an estate, whose lit walls and windows cover the
+      // more of the ground the flatter the view.
       If(this.F.night.greaterThan(0.01).and(kind.lessThan(0.5)), () => {
         along.assign(built);
-        glow.assign(vec3(1, 0.62, 0.29).mul(mix(float(26), float(22), built)));
+        glow.assign(
+          mix(
+            vec3(1, 0.62, 0.29)
+              .mul(26)
+              .add(vec3(1, 0.8, 0.58).mul(crowd.mul(32))),
+            vec3(22, 13.6, 6.4),
+            built,
+          ),
+        );
       }).ElseIf(this.F.night.greaterThan(0.01), () => {
         const wide = fw.mul(fw).mul(0.25).add(300).toVar(),
           // shops, offices and works, whose blocks have a neutral mean colour, light their yards and car parks as well
