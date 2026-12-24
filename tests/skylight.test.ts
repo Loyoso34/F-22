@@ -16,7 +16,7 @@ const state = (elevation: number, o: Partial<SkyState> = {}, deck: Partial<SkySt
   town: 0,
   land: 0,
   ...o,
-  deck: { cover: 0, above: 0, cirrus: 0, closed: 0, gloom: 0, ...deck },
+  deck: { base: 1, cover: 0, above: 0, cirrus: 0, closed: 0, gloom: 0, ...deck },
 });
 const at = (h: number, s: SkyState) => {
   const q = new Skylight(model);
@@ -75,6 +75,15 @@ describe('sky light', () => {
     expect(under[2]).toBeGreaterThan(1.3 * bare[2]);
     expect(under[2] / under[0]).toBeGreaterThan(1.3 * (bare[2] / bare[0]));
     under.forEach((v) => expect(v).toBeLessThan(0.12));
+  });
+  it('lights the underside of the clouds alike wherever the camera is, and leaves out the town below it', () => {
+    const low = at(0.1, state(40)),
+      same = [at(12, state(40, {}, { above: 1 })), at(0.1, state(40, { town: 0.4 }))];
+    for (const q of same) q.under.forEach((v, k) => expect(v).toBeCloseTo(low.under[k], 8));
+    // over dark woods much of it is haze, under a closed deck there is next to nothing
+    const woods = at(0.1, state(40, { albedo: [0.03, 0.047, 0.018] }));
+    expect(woods.under[2]).toBeGreaterThan(1.5 * woods.country.ground[2]);
+    expect(at(0.1, state(40, {}, { cover: 1, closed: 1, gloom: 0.9 })).under[1]).toBeLessThan(0.3 * low.under[1]);
   });
   it('takes its colour from the ground right below only while that fills the view', () => {
     expect(nearShare(2)).toBeGreaterThan(0.99);

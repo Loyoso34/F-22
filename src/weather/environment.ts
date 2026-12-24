@@ -197,7 +197,7 @@ export class Environment {
     private readonly w: World,
     private readonly wind: Wind,
   ) {
-    this.country = new Country((x, z) => w.shape.base(x, z));
+    this.country = new Country(w.shape);
   }
 
   set(id: WeatherId, seconds = 0) {
@@ -232,7 +232,9 @@ export class Environment {
     o.cover *= lerp(1, lerp(0.45, 1, heat), k);
     o.top = o.base + (o.top - o.base) * lerp(1, lerp(0.8, 1, heat), k);
     // clouds keep their distance from the country: over a high plateau they float higher above the sea
-    o.land = this.country.at(c[0], c[2]);
+    const land = this.country.at(c[0], c[2]);
+    o.land = land[0];
+    for (let i = 0; i < 3; i++) this.e.groundAlbedo[i] = land[i + 1];
     o.base += o.land;
     o.top += o.land;
     // the desert has dry air near the ground until it rains
@@ -278,6 +280,7 @@ export class Environment {
     const q = this.local(),
       above = smooth(q.base + (q.top - q.base) * 0.25, q.top, e.camAbs[1]);
     e.overcast = this.overcast * (1 - above);
+    e.deck.base = q.base / 1000;
     e.deck.cover = q.cover;
     e.deck.above = above;
     e.deck.cirrus = q.cirrus;

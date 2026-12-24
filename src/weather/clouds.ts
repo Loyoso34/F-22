@@ -404,7 +404,6 @@ export class Clouds {
         .skyDiffuse(vec3(0, 1, 0))
         .mul(light.cloudK)
         .toVar(),
-      skyB = light.skyDiffuse(vec3(0, -1, 0)).toVar(),
       size = (t: N) => max(min(this.stepMin, t.mul(0.12).add(9)), t.mul(this.stepK)),
       town = vec3(...TOWN_COLOR)
         .mul(atm.town)
@@ -510,7 +509,7 @@ export class Clouds {
             S.addAssign(
               mix(
                 skyT,
-                skyB,
+                light.cloudFloor,
                 pow(saturate(alt.sub(this.base).div(col.y)).oneMinus(), 1.6)
                   .mul(0.68)
                   .add(0.145),

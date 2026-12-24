@@ -2,7 +2,7 @@ import type { LightList } from '../render/lights';
 import { LC, LM } from '../render/lights';
 import { Dice, disc } from './houses';
 import { MAT, MeshBuf } from './mesh';
-import { NAME, board, ellipse, lattice, palm, parapet, rectPts, rot } from './parts';
+import { NAME, board, ellipse, lattice, palm, parapet, rectPts, rot, sunshade } from './parts';
 import { hyp } from '../core/math';
 import { hash01 } from '../world/noise';
 
@@ -211,27 +211,6 @@ export function tower(
     mat = MAT.CURTAIN;
     col = glass;
   }
-  if (pf && lod < 2 && !office) {
-    const pz = -d / 2 + (d - td) * 0.35;
-    b.use(MAT.POOL, 45, s);
-    b.flat(-w * 0.26, pz - 3.4, w * 0.14, pz + 3.4, ph + 0.35);
-    b.use(MAT.LAWN, 32, s);
-    b.flat(w * 0.2, pz - 5, w * 0.44, pz + 5, ph + 0.2);
-    if (near) {
-      const X = b.ox,
-        Y = b.oy,
-        Z = b.oz,
-        A = b.heading;
-      for (let i = 0; i < 7; i++) {
-        const px = -w * 0.42 + i * w * 0.14,
-          z = pz + (i & 1 ? 5.4 : -5.4),
-          c = Math.cos(A),
-          n = Math.sin(A);
-        palm(b, X + px * c - z * n, Y + ph, Z + px * n + z * c, 6.5, seed + i, 1);
-      }
-      b.frame(X, Y, Z, A);
-    }
-  }
   if (st === 0) pts = rectPts(0, 0, tw, td);
   else if (st === 1) pts = office ? chamfer(tw, td, 6) : bow(tw, td * 0.86, 5, 3);
   else if (st === 2) {
@@ -357,6 +336,37 @@ export function tower(
     }
   }
   b.nudge(n0, 0, 0, oz);
+  // terrace in front of the tower: pool, lawn, palms and sunshades
+  const room = (d / 2 + oz + at.cz - at.d / 2) / 2;
+  if (pf && lod < 2 && !office && room > 3) {
+    const pz = -d / 2 + room,
+      row = Math.min(6, room - 0.9),
+      bed = (mat: number, col: number, x0: number, x1: number, dz: number) => {
+        if (near) {
+          b.use(MAT.CONCRETE, 0, s);
+          parapet(b, rectPts((x0 + x1) / 2, pz, x1 - x0 + 0.8, dz * 2 + 0.8), ph, ph + 0.45, 0.4);
+        }
+        b.use(mat, col, s);
+        b.flat(x0, pz - dz, x1, pz + dz, ph + 0.32);
+      };
+    bed(MAT.POOL, 45, -w * 0.26, w * 0.14, Math.min(3.4, room - 2.2));
+    bed(MAT.LAWN, 32, w * 0.2, w * 0.44, Math.min(5, room - 1.3));
+    if (near) {
+      for (const k of [-0.24, -0.17, -0.1, 0.06, 0.13]) sunshade(b, k * w, ph + 0.05, pz + row - 0.6, s);
+      const X = b.ox,
+        Y = b.oy,
+        Z = b.oz,
+        A = b.heading;
+      for (let i = 0; i < 7; i++) {
+        const px = -w * 0.42 + i * w * 0.14,
+          z = pz + (i & 1 ? row : -row),
+          c = Math.cos(A),
+          n = Math.sin(A);
+        palm(b, X + px * c - z * n, Y + ph, Z + px * n + z * c, 6.5, seed + i);
+      }
+      b.frame(X, Y, Z, A);
+    }
+  }
   // ---- lit crown lines and obstruction lights
   if (H > 45) {
     q.light(at.cx, top + 1, at.cz + oz, 'beacon', H > 140 ? 2000 : 700);

@@ -135,9 +135,42 @@ describe('vehicles are closed the right way round', () => {
     }
   });
 });
+const stub = (b: MeshBuf): Build => ({ b, lod: 0, lights: new LightList(), solid() {}, light() {} });
+describe('pool decks', () => {
+  it('lie on the podium in front of the tower, never under it', () => {
+    let pools = 0;
+    for (let seed = 1; seed < 60; seed++) {
+      const b = new MeshBuf(1),
+        w = 40 + (seed % 5) * 6,
+        d = 34 + (seed % 7) * 5;
+      b.frame(0, 0, 0, 0);
+      tower(stub(b), seed * 977 + 13, w, d, 110, false, { podium: 3 });
+      const m = b.done(),
+        deck = 3 * 3.1 + 4.6,
+        // depth of all points of some materials between two heights
+        depth = (mats: number[], y0: number, y1: number) => {
+          let lo = 1e9,
+            hi = -1e9;
+          for (let i = 0; i < m.count; i++) {
+            const y = m.pos[i * 4 + 1] / 64 + m.y;
+            if (!mats.includes(m.ids[i * 4]) || y < y0 || y > y1) continue;
+            lo = Math.min(lo, m.pos[i * 4 + 2] / 64);
+            hi = Math.max(hi, m.pos[i * 4 + 2] / 64);
+          }
+          return [lo, hi];
+        },
+        water = depth([MAT.POOL, MAT.LAWN], deck, deck + 1),
+        walls = depth([MAT.BALCONY, MAT.CURTAIN, MAT.OFFICE], deck - 0.1, deck + 0.1);
+      if (water[1] < -1e8) continue;
+      pools++;
+      expect(water[0], `front edge, seed ${seed}`).toBeGreaterThan(-d / 2);
+      expect(water[1], `tower, seed ${seed}`).toBeLessThan(walls[0]);
+    }
+    expect(pools).toBeGreaterThan(30);
+  });
+});
 describe('nobody can look into a model from outside', () => {
-  const stub = (b: MeshBuf): Build => ({ b, lod: 0, lights: new LightList(), solid() {}, light() {} }),
-    field = { at: () => 3, inland: false, fields: [], fills: [], water: 0 } as unknown as WorldShape;
+  const field = { at: () => 3, inland: false, fields: [], fills: [], water: 0 } as unknown as WorldShape;
   const seen = (f: (b: MeshBuf) => void, limit = 2.6) => {
     const b = new MeshBuf(1);
     b.frame(0, 0, 0, 0);

@@ -5,6 +5,8 @@ import { lerp, sat, smooth } from '../core/math';
 
 /** Clouds as a light source: share of the sky they cover, 0..1 how far the camera has climbed above them, and the veil of cirrus. */
 export interface CloudDeck {
+  /** height of their undersides above the sea in km */
+  base: number;
   cover: number;
   above: number;
   cirrus: number;
@@ -64,6 +66,10 @@ export class Skylight {
   readonly height = [new THREE.Vector3(), new THREE.Vector3()];
   /** how much more light of the clear sky a cloud below the camera gets than the camera */
   readonly cloud: RGB = [1, 1, 1];
+  /** Light of the ground and its haze on the underside of the clouds, divided by pi. Towns are left out: they do not lie below every cloud. */
+  readonly under: RGB = [0, 0, 0];
+  private readonly T: RGB = [0, 0, 0];
+  private readonly Tc: RGB = [0, 0, 0];
   private readonly dirs = fibonacci(48);
   private readonly L = this.dirs.map((): RGB => [0, 0, 0]);
   private key = '';
@@ -76,6 +82,7 @@ export class Skylight {
     const { deck } = s;
     this.around(Math.max(0.002, s.land), s, 0, deck.cirrus, this.country);
     this.around(h, s, deck.above, deck.cirrus * smooth(12.8, 12, h), this.camera);
+    this.underClouds(s);
     // the clear sky at three heights gives its light at any other
     const key = [s.sun.y.toFixed(3), s.moon.y.toFixed(2), s.sunE.g > 0, ...Object.values(this.m.params)].join();
     if (key !== this.key) {
@@ -124,6 +131,28 @@ export class Skylight {
       l[2] += o[2] * s.moonE.b;
     }
   }
+  /** The ground as it looks from height `h`, through its haze, of which the share `lit` lies in the light. */
+  private down(h: number, d: THREE.Vector3, s: SkyState, lit: number, ground: RGB, l: RGB) {
+    const { m, T, Tc } = this;
+    this.clear(h, d, d.y, s, l);
+    this.paler(l);
+    m.sampleT(s.land, -d.y, T);
+    m.sampleT(h, -d.y, Tc);
+    for (const k of CHANNELS) l[k] = l[k] * lit + (ground[k] * T[k]) / Math.max(Tc[k], 1e-4);
+  }
+  private underClouds(s: SkyState) {
+    const { under, dirs } = this,
+      h = Math.max(s.deck.base, s.land + 0.1),
+      lit = (1 - s.land / h) * veil(s.deck, 0).dim,
+      ground = this.country.ground.map((v, k) => v - s.town * TOWN_COLOR[k]) as RGB,
+      l: RGB = [0, 0, 0];
+    under.fill(0);
+    for (const d of dirs) {
+      if (d.y > RIM) continue;
+      this.down(h, d, s, lit, ground, l);
+      for (const k of CHANNELS) under[k] -= (l[k] * d.y * 4) / dirs.length;
+    }
+  }
   private readonly paler = (l: RGB) => {
     const grey = l[0] * 0.2126 + l[1] * 0.7152 + l[2] * 0.0722;
     for (const k of CHANNELS) l[k] += (grey - l[k]) * 0.4;
@@ -155,14 +184,11 @@ export class Skylight {
     const { m, L, dirs } = this,
       { sun, deck } = s,
       own = out === this.country,
-      T: RGB = [0, 0, 0],
-      Tc: RGB = [0, 0, 0],
+      { T, Tc } = this,
       S = [s.sunE.r, s.sunE.g, s.sunE.b],
       w = (4 * Math.PI) / dirs.length,
       sy = Math.max(0, sun.y),
-      overcast = deck.gloom * (1 - above),
-      cu = deck.cover * (1 - above) * (1 - overcast),
-      open = 1 - deck.closed * (1 - above),
+      { overcast, cu, open, dim } = veil(deck, above),
       flank = (0.3 * Math.sqrt(1 - sy * sy) + 0.7 * sy) * open,
       { up, ground: gr, wall } = out;
     m.sunColor(s.land, sun.y, T);
@@ -198,9 +224,8 @@ export class Skylight {
       });
     }
     if (own) {
-      const dim = (1 - 0.85 * overcast) * (1 - 0.6 * cu) * (0.1 + 0.9 * open),
-        // what the facades around a street send back: part of them stands in the sun, all of them see half the sky and the ground
-        side = Math.sqrt(1 - sy * sy) * 0.2 * smooth(-0.02, 0.05, sun.y) * dim;
+      // what the facades around a street send back: part of them stands in the sun, all of them see half the sky and the ground
+      const side = Math.sqrt(1 - sy * sy) * 0.2 * smooth(-0.02, 0.05, sun.y) * dim;
       for (const k of CHANNELS) {
         gr[k] = (s.albedo[k] / Math.PI) * (up[k] + T[k] * S[k] * sy * dim) + s.town * TOWN_COLOR[k];
         wall[k] = (0.42 / Math.PI) * (0.5 * up[k] + T[k] * S[k] * side + 0.5 * Math.PI * gr[k]);
@@ -221,13 +246,8 @@ export class Skylight {
     dirs.forEach((d, i) => {
       if (d.y > RIM) return;
       const l = L[i];
-      if (deep > 0) {
-        this.clear(h, d, d.y, s, l);
-        this.paler(l);
-        m.sampleT(s.land, -d.y, T);
-        m.sampleT(h, -d.y, Tc);
-        for (const k of CHANNELS) l[k] = l[k] * deep + (gr[k] * T[k]) / Math.max(Tc[k], 1e-4);
-      } else for (const k of CHANNELS) l[k] = gr[k];
+      if (deep > 0) this.down(h, d, s, deep * dim, gr, l);
+      else for (const k of CHANNELS) l[k] = gr[k];
     });
     // projection onto the harmonics
     const { sh } = out;
@@ -243,6 +263,14 @@ export class Skylight {
       }
     });
   }
+}
+/** What clouds do to the light below them, or what is left of it for a camera that has climbed the share `above` through them. */
+function veil(deck: CloudDeck, above: number) {
+  const overcast = deck.gloom * (1 - above),
+    cu = deck.cover * (1 - above) * (1 - overcast),
+    open = 1 - deck.closed * (1 - above);
+  /** dim: share of the ground, or of the haze above it, that lies in the sun */
+  return { overcast, cu, open, dim: (1 - 0.85 * overcast) * (1 - 0.6 * cu) * (0.1 + 0.9 * open) };
 }
 function fibonacci(n: number) {
   return Array.from({ length: n }, (_, i) => {

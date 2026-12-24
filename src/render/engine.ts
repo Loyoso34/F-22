@@ -69,7 +69,7 @@ export class RenderEngine {
   readonly onOrigin: ((o: V3) => void)[] = [];
   moonLight = 0;
   overcast = 0;
-  readonly deck: CloudDeck = { cover: 0, above: 0, cirrus: 0, closed: 0, gloom: 0 };
+  readonly deck: CloudDeck = { base: 1, cover: 0, above: 0, cirrus: 0, closed: 0, gloom: 0 };
   /** height of the country below the camera, in metres */
   land = 0;
   groundAlbedo: RGB = [0.07, 0.09, 0.1];
@@ -266,7 +266,8 @@ export class RenderEngine {
     (atm.camKm.value as THREE.Vector2).set(x, z);
     const k = this.lastAmb,
       { deck } = this,
-      key = [sun.y, h, pre, deck.gloom + deck.cover * 0.6 + deck.above * 0.5 + deck.cirrus * 0.2 + this.land / 4000];
+      earth = this.land / 4000 + Math.log(this.groundAlbedo[1]) / 2,
+      key = [sun.y, h, pre, deck.gloom + deck.cover * 0.6 + deck.above * 0.5 + deck.cirrus * 0.2 + earth];
     if (
       Math.abs(k.x - key[0]) > 0.0015 ||
       Math.abs(k.y - key[1]) > 0.02 + h * 0.03 ||

@@ -1,25 +1,19 @@
-import { damp, lerp } from '../core/math';
+import { damp } from '../core/math';
 import type { V3 } from '../core/math';
 import { SURF } from '../sim/gear';
 import type { GroundHit } from '../sim/gear';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
+import { plain, water } from '../world/country';
 import type { Follower, Session } from './session';
 
-/** Share of light each kind of ground throws back; water by depth, from shallow over sand to deep. */
+/** Share of light that pavements, buildings and beaches throw back. Open country has the colour of its landscape, water that of its depth. */
 const ALBEDO: Record<number, V3> = {
   [SURF.CONCRETE]: [0.32, 0.31, 0.29],
   [SURF.ASPHALT]: [0.11, 0.11, 0.11],
-  [SURF.GRASS]: [0.08, 0.1, 0.045],
   [SURF.SAND]: [0.4, 0.35, 0.26],
-  [SURF.DIRT]: [0.27, 0.2, 0.13],
-  [SURF.ROCK]: [0.21, 0.17, 0.13],
-  [SURF.SNOW]: [0.75, 0.78, 0.82],
   [SURF.STRUCTURE]: [0.2, 0.2, 0.2],
-  [SURF.CLAY]: [0.51, 0.45, 0.355],
 };
-const SHALLOW: V3 = [0.14, 0.29, 0.27],
-  DEEP: V3 = [0.03, 0.055, 0.075];
 /** how far around the ground is looked at, in metres */
 const REACH = 2500;
 /** places looked at in turn, in units of the sampling radius */
@@ -33,6 +27,7 @@ export const nearShare = (agl: number) => Math.min(1, (REACH / (0.9 * agl)) ** 2
 export class GroundBounce implements Follower {
   private readonly avg: V3 = [0.07, 0.09, 0.1];
   private readonly hit: GroundHit = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0 };
+  private readonly land = new Float64Array(4);
   private i = 0;
   private fresh = true;
   reset() {
@@ -48,9 +43,10 @@ export class GroundBounce implements Follower {
         x = v[CH.x] + q[0] * r,
         z = v[CH.z] + q[1] * r,
         g = s.w.sim.ground(x, z, this.hit),
-        e = g.surf === SURF.WATER ? Math.exp(-Math.max(0, g.h - s.w.shape.at(x, z)) / 3.2) : 0,
-        a = ALBEDO[g.surf];
-      for (let c = 0; c < 3; c++) sum[c] += (a ? a[c] : lerp(DEEP[c], SHALLOW[c], e)) / n;
+        depth = g.surf === SURF.WATER ? Math.max(0, g.h - s.w.shape.at(x, z)) : -1,
+        paved = ALBEDO[g.surf];
+      if (depth < 0 && !paved) plain(s.w.shape, x, z, this.land);
+      for (let c = 0; c < 3; c++) sum[c] += (depth >= 0 ? water(depth, c) : paved ? paved[c] : this.land[c + 1]) / n;
     }
     for (let c = 0; c < 3; c++) this.avg[c] = this.fresh ? sum[c] : damp(this.avg[c], sum[c], 1.1, Math.max(dt, 0.004));
     this.fresh = false;

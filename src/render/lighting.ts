@@ -94,6 +94,8 @@ export class Lighting {
   private readonly high = uniform(new THREE.Vector3(1, 1, 1));
   /** and how much more a cloud below the camera gets */
   readonly cloudK = uniform(new THREE.Vector3(1, 1, 1));
+  /** light from below on the clouds, divided by pi */
+  readonly cloudFloor = uniform(new THREE.Vector3());
   readonly envRT = makeTarget(ENV_W, ENV_H, { mip: true, wrapS: THREE.RepeatWrapping, name: 'env' });
   private envPass?: Pass;
   /** Aircraft lamps and afterburner glow lighting the world around them; colours are pre-exposed. */
@@ -300,5 +302,6 @@ export class Lighting {
     const more = (k: 0 | 1 | 2) => clampJs(country.up[k] / Math.max(camera.up[k], 1e-12), 0.05, 20);
     this.high.value.set(more(0), more(1), more(2));
     this.cloudK.value.set(...q.cloud);
+    this.cloudFloor.value.set(...q.under);
   }
 }

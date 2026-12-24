@@ -819,27 +819,47 @@ export function lattice(b: MeshBuf, a: number[], c: number[], w0: number, w1: nu
     }
   }
 }
-/** Coconut or royal palm. */
-export function palm(b: MeshBuf, x: number, y: number, z: number, h: number, seed: number, lod = 0) {
+/** Palm of a roof garden, `h` metres tall: a leaning trunk under a crown of folded fronds, the lowest ones hanging. */
+export function palm(b: MeshBuf, x: number, y: number, z: number, h: number, seed: number) {
   b.frame(x, y, z, seed * 0.37);
   b.use(MAT.TRUNK, 38, seed);
   const lean = ((seed % 7) - 3) * 0.05 * h,
-    n = lod ? 1 : 3;
-  for (let i = 0; i < n; i++) {
-    const f = i / n,
-      g = (i + 1) / n;
-    b.beam([lean * f * f, h * f, 0], [lean * g * g, h * g, 0], 0.36 - 0.1 * f);
-  }
-  b.use(MAT.LEAF, 32 + (seed & 1), seed);
-  const k = lod ? 6 : 11;
-  for (let i = 0; i < k; i++) {
-    const a = (i / k) * 2 * Math.PI + (i % 2) * 0.2,
-      L = 2.6 + (i % 3) * 0.35,
+    mid = h * 0.5,
+    ring = (x: number, r: number) => ellipse(x, 0, r, r, 6);
+  b.prism(ring(0, 0.21), 0, mid, 0, true, ring(lean * 0.25, 0.14));
+  b.prism(ring(lean * 0.25, 0.14), mid, h, mid, true, ring(lean, 0.12));
+  for (let i = 0; i < 9; i++) {
+    const low = i > 5,
+      a = i * 2.4 + seed,
+      L = 2.7 + ((i * 5 + seed) % 4) * 0.22,
       c = Math.cos(a),
       s = Math.sin(a),
-      up = 0.5 - (i % 3) * 0.35,
-      P = (r: number, w: number, dy: number) => [lean + c * r - s * w, h + dy, s * r + c * w];
-    b.quad(P(0.1, -0.12, 0), P(0.1, 0.12, 0), P(L * 0.55, 0.42, up + 0.35), P(L * 0.55, -0.42, up + 0.35));
-    b.quad(P(L * 0.55, -0.42, up + 0.35), P(L * 0.55, 0.42, up + 0.35), P(L, 0.1, up - 0.75), P(L, -0.1, up - 0.75));
+      rise = low ? 0.1 : 1.25 - i * 0.14,
+      end = low ? -1.5 : rise - 0.75,
+      // along the frond, across it and up; the edges hang below the rib
+      P = (r: number, w: number, dy: number) => [lean + c * r - s * w, h + dy - Math.abs(w) * 0.6, s * r + c * w],
+      root = P(0.05, 0, 0),
+      rib = P(L * 0.55, 0, rise),
+      tip = P(L * (low ? 0.85 : 1), 0, end);
+    b.use(MAT.LEAF, low ? 33 : 32, seed + i);
+    for (const w of [-0.5, 0.5]) {
+      const e0 = P(0.25, w * 0.3, rise * 0.4),
+        e1 = P(L * 0.62, w, rise - 0.05);
+      b.quad(root, rib, e1, e0);
+      b.quad(rib, tip, tip, e1);
+      b.quad(root, e0, e1, rib);
+      b.quad(rib, e1, tip, tip);
+    }
   }
+}
+/** White sunshade with a pair of loungers, for pool decks. */
+export function sunshade(b: MeshBuf, x: number, y: number, z: number, seed: number) {
+  b.use(MAT.CONCRETE, 0, seed);
+  b.beam([x, y, z], [x, y + 2.5, z], 0.07);
+  for (let i = 0; i < 6; i++) {
+    const P = (k: number) => [x + 1.6 * Math.cos((k * Math.PI) / 3), y + 2.1, z + 1.6 * Math.sin((k * Math.PI) / 3)],
+      top = [x, y + 2.7, z];
+    b.quad(P(i + 1), P(i), top, top);
+  }
+  for (const s of [-1, 1]) b.box(x + s * 0.75, z + 0.3, 0.65, 1.9, y, y + 0.35);
 }
