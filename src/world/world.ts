@@ -45,6 +45,7 @@ export class World {
     this.sim = simWorld(shape, this.solids);
     e.scene.add(terrain.mesh, ocean.mesh);
     e.onOrigin.push((o) => shade.setOrigin(o));
+    e.groundAt = (x, z) => Math.max(0, shape.base(x, z));
     e.prePasses.push((r, dt) => waves.update(r, e.frame.time.value as number, dt));
   }
   static async create(e: RenderEngine, files: Record<string, Uint8Array>, o: { layers?: number } = {}): Promise<World> {

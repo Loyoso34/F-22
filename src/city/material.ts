@@ -46,7 +46,7 @@ import {
 import type { N } from '../render/tsl';
 import type { Rdt } from '../core/rdt';
 import { dataTexture, rawMaterial } from '../render/gpu';
-import { makeCurve, toClip, toClipNear, toned } from '../render/space';
+import { makeCurve, repeats, toClip, toClipNear, toned } from '../render/space';
 import { groundLight } from '../world/terrain';
 import type { SurfaceDeps } from '../world/terrain';
 import { MAT, PALETTE } from './mesh';
@@ -152,6 +152,8 @@ export class StructureKit {
   readonly material: THREE.NodeMaterial;
   readonly shadow: THREE.NodeMaterial;
   readonly paint: THREE.NodeMaterial;
+  /** corner of the airfield near the camera: its painted lines go under in the same puddles as the pavement they lie on */
+  readonly paved = uniform(new THREE.Vector2());
   constructor(readonly d: SurfaceDeps) {
     this.material = this.build();
     this.shadow = this.buildShadow();
@@ -243,7 +245,7 @@ export class StructureKit {
       const P = vP,
         V = F.camPos.sub(P).toVar(),
         dist = length(V),
-        W = P.xz.add(F.originMod),
+        W = P.xz.sub(this.paved).toVar(),
         per = id.w.div(10),
         dash = select(
           per.greaterThan(0.05),
@@ -259,8 +261,14 @@ export class StructureKit {
         )
           .mul(0.5)
           .add(0.45);
-      const n1 = texture(noise, W.mul(1 / 53)).r,
-        pud = puddle(W, n1, texture(noise, W.mul(1 / 17)).g, texture(noise, W.mul(1 / 6.3)).r, F.wet, float(0)),
+      const pud = puddle(
+          P.xz.add(F.originMod),
+          texture(noise, W.mul(1 / 53)).r,
+          texture(noise, W.mul(1 / 17)).g,
+          texture(noise, W.mul(1 / 6.3)).r,
+          F.wet,
+          float(0),
+        ),
         cov = bandAA(vS.x, vS.y.negate(), vS.y, fwidth(vS.x)).mul(dash).mul(wear).mul(pud.mul(-0.88).add(1)),
         N0 = vec3(0, 1, 0),
         alb = this.palette.element(id.y.toInt()).mul(F.wet.mul(-0.4).add(1));
@@ -362,13 +370,13 @@ export class StructureKit {
       const wallA = select(abs(n.x).greaterThan(abs(n.z)), W.z, W.x).toVar(),
         grime = select(
           n.y.abs().greaterThan(0.6),
-          texture(noise, W.xz.mul(1 / 31)).r,
-          texture(noise, vec2(wallA.div(23), W.y.div(41))).r,
+          texture(noise, W.xz.mul(repeats(31))).r,
+          texture(noise, vec2(wallA.mul(repeats(23)), W.y.div(41))).r,
         ).toVar(),
         fineN = select(
           n.y.abs().greaterThan(0.6),
-          texture(noise, W.xz.mul(1 / 3.1)).g,
-          texture(noise, vec2(wallA.div(2.3), W.y.div(2.3))).g,
+          texture(noise, W.xz.mul(repeats(3.1))).g,
+          texture(noise, vec2(wallA.mul(repeats(2.3)), W.y.div(2.3))).g,
         ).toVar();
       const alb = col.toVar(),
         rough = float(0.85).toVar(),
@@ -838,8 +846,8 @@ export class StructureKit {
         })
         .ElseIf(is(MAT.POOL), () => {
           const t = F.time,
-            w1 = texture(noise, W.xz.mul(1 / 5.3).add(vec2(t.mul(0.03), t.mul(0.021)))).rg.sub(0.5),
-            ca = texture(noise, W.xz.mul(1 / 2.9).add(vec2(t.mul(-0.03), t.mul(0.04)))).b;
+            w1 = texture(noise, W.xz.mul(repeats(5.3)).add(vec2(t.mul(0.03), t.mul(0.021)))).rg.sub(0.5),
+            ca = texture(noise, W.xz.mul(repeats(2.9)).add(vec2(t.mul(-0.03), t.mul(0.04)))).b;
           n.assign(normalize(vec3(w1.x.mul(0.1), 1, w1.y.mul(0.1))));
           alb.assign(vec3(0.1, 0.4, 0.46).mul(ca.mul(0.5).add(0.75)));
           rough.assign(0.06);

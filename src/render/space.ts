@@ -2,6 +2,16 @@ import { cameraProjectionMatrix, cameraViewMatrix, dot, fn, max, min, select, un
 import type { N } from './tsl';
 import type { FrameUniforms } from './lighting';
 
+/** Pattern coordinates in shaders, a position plus `originMod`, start again every so many metres, so that they stay small. */
+export const WRAP = 4096;
+/** Repeats per metre of a pattern of about `m` metres, chosen so that it fits into WRAP a whole number of times. Any other pattern jumps while flying over the place where the coordinates start again. */
+export const repeats = (m: number) => Math.round(WRAP / m) / WRAP;
+/** The same for things scattered on a grid with cells of `m` metres, which draw lots from the noise picture: after how many cells the lots have to repeat. */
+export const lattice = (m: number) => {
+  let n = 256;
+  while (Math.round(WRAP / m) % n) n /= 2;
+  return n;
+};
 /** 1 while the mirror image for the water is being drawn. */
 export const mirrored = uniform(0);
 /** Height of the reflecting plane: sea level, or the pavement of a wet airfield. */

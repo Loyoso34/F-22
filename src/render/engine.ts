@@ -7,7 +7,7 @@ import type { CloudDeck } from './lighting';
 import { Shadows } from './shadows';
 import { Mirror } from './mirror';
 import { Post } from './post/post';
-import { depthMode } from './space';
+import { WRAP, depthMode } from './space';
 import { Views } from './graph';
 import { townLuxAt } from './atmosphere/towns';
 import { NIT } from './units';
@@ -73,6 +73,9 @@ export class RenderEngine {
   groundAlbedo: RGB = [0.07, 0.09, 0.1];
   shadowTarget: THREE.Vector3 | null = null;
   worldShadows = true;
+  /** Height of the ground, 0 on the sea; the world fills it in. */
+  groundAt: (x: number, z: number) => number = () => 0;
+  private readonly ground = (x: number, z: number) => this.groundAt(x + this.origin[0], z + this.origin[2]);
   private frameNo = 0;
   private resized = 0;
   private lastAmb = new THREE.Vector4(9, 9, 9, 9);
@@ -200,7 +203,7 @@ export class RenderEngine {
     const f = this.frame;
     f.camPos.value.copy(c.position);
     f.camAlt.value = pos[1];
-    f.originMod.value.set(((this.origin[0] % 4096) + 4096) % 4096, ((this.origin[2] % 4096) + 4096) % 4096);
+    f.originMod.value.set(((this.origin[0] % WRAP) + WRAP) % WRAP, ((this.origin[2] % WRAP) + WRAP) % WRAP);
     f.originKm.value.set(this.origin[0] / 1000, this.origin[2] / 1000);
     f.pixel.value = (2 * Math.tan((fov * Math.PI) / 360)) / Math.max(1, this.height);
   }
@@ -329,9 +332,11 @@ export class RenderEngine {
     const e = this.camera.matrixWorld.elements;
     this.shadows.update(r, this.scene, {
       light: this.light.dir.value,
+      origin: this.origin,
       cam: this.camera.position,
       fwd: _f.set(-e[8], -e[9], -e[10]),
       aircraft: this.shadowTarget,
+      ground: this.ground,
       world: this.worldShadows,
       force: cut,
       send: this.send,

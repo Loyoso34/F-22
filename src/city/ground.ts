@@ -39,6 +39,7 @@ import type { V3 } from '../core/math';
 import { TOWNS } from '../world/design';
 import { dataTexture } from '../render/gpu';
 import type { FrameUniforms } from '../render/lighting';
+import { WRAP, repeats } from '../render/space';
 import { GRIDS, K, MAP_H, MAP_W, METRO } from './lattice';
 import type { BlockMap, Grid } from './lattice';
 import { NIT, bandAA, carHashNode, hash21, stripe } from './material';
@@ -248,11 +249,14 @@ export class UrbanGround {
       fp = max(fw.x, fw.y).toVar(),
       is = (...k: number[]) => k.slice(1).reduce((s: N, m) => s.or(kind.equal(m)), kind.equal(k[0]));
     If(kind.greaterThan(0.5).or(mod(fl, 16).greaterThan(0.5)).and(fp.lessThan(110)), () => {
-      const n = (s: number, r: N) =>
-        texture(this.noise, vec2(X.sub(floor(X.div(4096)).mul(4096)), Z.sub(floor(Z.div(4096)).mul(4096))).mul(s))
+      /** blotches of about `m` metres */
+      const n = (m: number, r: N) => {
+        const s = repeats(m);
+        return texture(this.noise, vec2(mod(X, WRAP), mod(Z, WRAP)).mul(s))
           .grad(dx.mul(s), dy.mul(s))
           .r.sub(0.5)
           .mul(r);
+      };
       const art = (l: N, per: N) => step(mod(l.add(per.mul(4096)), per), 0.5);
       const hi = step(gp.xy.mul(0.5), q).toVar(),
         ln = ij.add(hi).toVar(),
@@ -310,8 +314,8 @@ export class UrbanGround {
         x = mix(x0, LW.sub(x0), back).toVar();
       const h = mod(seed.add(lot.mul(37)).add(back.mul(101)), 256).toVar(),
         bits = (at2: number, m: number) => mod(floor(h.div(at2)), m),
-        lawnV = n(1 / 47, float(0.7))
-          .add(n(1 / 7.3, float(0.5)))
+        lawnV = n(47, float(0.7))
+          .add(n(7.3, float(0.5)))
           .toVar();
       const flatCar = smoothstep(this.parkFar.mul(0.76), this.parkFar.mul(0.88), dist).toVar(),
         c = vec3(0).toVar(),
@@ -333,8 +337,8 @@ export class UrbanGround {
           smoothstep(
             0.02,
             0.11,
-            n(1 / 23, float(1))
-              .add(n(1 / 61, float(0.8)))
+            n(23, float(1))
+              .add(n(61, float(0.8)))
               .add(select(houses, float(0.0), float(-0.12))),
           ).mul(smoothstep(700, 1500, dist)),
         );
@@ -371,17 +375,7 @@ export class UrbanGround {
           wat = inR(x, y, px.sub(4.2), px.add(4.2), py, py.add(4), f2.x, f2.y).mul(pool).toVar();
         If(deck.greaterThan(0), () => {
           c.assign(mix(c, mix(vec3(0.55, 0.5, 0.42), vec3(0.42, 0.33, 0.26), step(0.5, bits(16, 2))), deck));
-          c.assign(
-            mix(
-              c,
-              vec3(0.065, 0.33, 0.39).mul(
-                n(1 / 3.1, float(0.5))
-                  .mul(fine)
-                  .add(1),
-              ),
-              wat,
-            ),
-          );
+          c.assign(mix(c, vec3(0.065, 0.33, 0.39).mul(n(3.1, float(0.5)).mul(fine).add(1)), wat));
           rough.assign(mix(rough, float(0.08), wat.mul(fine)));
         });
         // a car on the driveway
@@ -430,10 +424,7 @@ export class UrbanGround {
             wall = saturate(over(x1, rx.add(gx), yy, ry.add(gy)).sub(roof)).toVar(),
             front = over(x1, rx.add(gx), yy.add(ry.mul(step(to.y, 0))), gy).toVar();
           // crowns in gardens and along the streets hide part of the houses
-          const spots = texture(
-            this.noise,
-            vec2(X.sub(floor(X.div(4096)).mul(4096)), Z.sub(floor(Z.div(4096)).mul(4096))).div(2048),
-          )
+          const spots = texture(this.noise, vec2(mod(X, WRAP), mod(Z, WRAP)).div(2048))
             .grad(dx.div(2048), dy.div(2048))
             .a.sub(0.5);
           const crowns = smoothstep(0.25, 0.75, mix(float(0.27), float(0.62), canopy).add(spots.mul(2.0)))
@@ -618,7 +609,7 @@ export class UrbanGround {
             .mul(wx)
             .add(bandAA(fract(q.x.div(1.8)), float(0), float(0.03), fw.x.div(1.8)).mul(wy))
             .mul(fine),
-          walkC = vec3(0.36, 0.35, 0.33).mul(n(1 / 5.1, float(0.4)).add(1));
+          walkC = vec3(0.36, 0.35, 0.33).mul(n(5.1, float(0.4)).add(1));
         c.assign(mix(c, walkC.mul(jt.mul(-0.4).add(1)), walk));
       });
       const rx = bandAA(s.x, float(-1e3), car.x, fw.x).mul(on.x).toVar(),
@@ -636,8 +627,8 @@ export class UrbanGround {
           hash21(vec2(ln.x.add(ln.y.mul(3)), 5)).mul(0.8),
         )
           .mul(
-            n(1 / 37, float(0.55))
-              .add(n(1 / 4.1, float(0.3)))
+            n(37, float(0.55))
+              .add(n(4.1, float(0.3)))
               .add(1),
           )
           .toVar();
@@ -659,7 +650,7 @@ export class UrbanGround {
           mm = mU
             .add(mV)
             .mul(
-              smoothstep(-0.35, 0.25, n(1 / 2.3, float(1)))
+              smoothstep(-0.35, 0.25, n(2.3, float(1)))
                 .mul(0.4)
                 .add(0.5),
             )

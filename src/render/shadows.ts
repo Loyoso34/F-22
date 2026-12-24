@@ -22,6 +22,7 @@ import {
   vec3,
   vec4,
 } from './tsl';
+import type { V3 } from '../core/math';
 import { Pass, draw, makeTarget } from './gpu';
 import type { N } from './tsl';
 
@@ -42,6 +43,9 @@ class ShadowMap {
   readonly radius = uniform(1);
   readonly range = uniform(1);
   valid = uniform(0);
+  /** where the grid of texels lies, in metres along `right` and `up` */
+  private gx = 0;
+  private gy = 0;
   constructor(
     readonly size: number,
     layer: number,
@@ -66,8 +70,8 @@ class ShadowMap {
     const p = this.center.value.copy(c);
     if (snap) {
       const t = (2 * r) / this.size,
-        x = p.dot(R),
-        y = p.dot(U);
+        x = p.dot(R) + this.gx,
+        y = p.dot(U) + this.gy;
       p.addScaledVector(R, Math.round(x / t) * t - x).addScaledVector(U, Math.round(y / t) * t - y);
     }
     this.radius.value = r;
@@ -87,6 +91,16 @@ class ShadowMap {
     cam.matrixWorld.copy(m);
     cam.matrixWorldInverse.copy(m).invert();
     cam.matrixWorldNeedsUpdate = false;
+  }
+  /** The origin has moved by dx, dz: map and texels stay where they are on the ground, whether the map is drawn again now or later. */
+  shift(dx: number, dz: number) {
+    const c = this.center.value,
+      R = this.right.value,
+      U = this.up.value;
+    c.x -= dx;
+    c.z -= dz;
+    this.gx += dx * R.x + dz * R.z;
+    this.gy += dx * U.x + dz * U.z;
   }
   /** Light-space coordinates: xy in texture space, z as stored depth. */
   coords(p: N, bias: N): N {
@@ -108,6 +122,7 @@ export class Shadows {
   readonly cascades: ShadowMap[];
   private readonly radii = [55, 330, 2400];
   private frame = 0;
+  private readonly at = [0, 0];
   /** the two wider maps are redrawn every n-th and 2n-th frame */
   every = 2;
   readonly strength = uniform(1);
@@ -269,15 +284,25 @@ export class Shadows {
     scene: THREE.Scene,
     o: {
       light: THREE.Vector3;
+      origin: V3;
       cam: THREE.Vector3;
       fwd: THREE.Vector3;
       aircraft: THREE.Vector3 | null;
+      /** height of the ground at a place relative to the origin */
+      ground: (x: number, z: number) => number;
       world: boolean;
       force?: boolean;
       send: () => void;
     },
   ) {
-    const f = this.frame++;
+    const f = this.frame++,
+      dx = o.origin[0] - this.at[0],
+      dz = o.origin[2] - this.at[1];
+    if (dx || dz) {
+      for (const c of this.cascades) c.shift(dx, dz);
+      this.at[0] = o.origin[0];
+      this.at[1] = o.origin[2];
+    }
     if (o.light.y < -0.02) {
       this.air.valid.value = 0;
       for (const c of this.cascades) c.valid.value = 0;
@@ -298,7 +323,8 @@ export class Shadows {
       if (!o.force && i > 0 && f % every !== (i - 1) % every) return;
       const R = this.radii[i],
         ctr = _c.copy(o.cam).addScaledVector(_h.set(o.fwd.x, 0, o.fwd.z).normalize(), R * 0.62);
-      ctr.y = Math.min(o.cam.y, [60, 260, 500][i]);
+      // where the things are that cast shadows: near the ground there, however high the camera or the country is
+      ctr.y = Math.min(o.cam.y, o.ground(ctr.x, ctr.z) + [60, 260, 500][i]);
       c.fit(ctr, R, R * 2.6 + 700, o.light, true);
       o.send();
       draw(r, c.rt, scene, c.cam);

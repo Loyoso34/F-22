@@ -88,9 +88,12 @@ export class Airfields {
     this.place(l);
     this.root.add(g);
   }
+  /** the field whose puddles the painted lines share */
+  private near: Live | null = null;
   private place(l: Live) {
     const o = this.w.e.origin;
     l.surface.setOrigin(o);
+    if (l === this.near) this.kit.paved.value.copy(l.surface.corner.value);
     for (const i of l.items) i.o.position.set(i.x - o[0], i.y, i.z - o[2]);
   }
   private tick = 0;
@@ -103,9 +106,16 @@ export class Airfields {
     s[2] = c[2];
     const night = this.w.e.frame.night.value as number,
       on = Math.max(night, this.lowVis);
+    let best = 90000;
     for (const l of this.live) {
-      l.group.visible = hyp(l.cx - c[0], l.cz - c[2]) < 90000;
+      const far = hyp(l.cx - c[0], l.cz - c[2]);
+      l.group.visible = far < 90000;
       if (!l.group.visible) continue;
+      if (far < best) {
+        best = far;
+        this.near = l;
+        this.kit.paved.value.copy(l.surface.corner.value);
+      }
       l.surface.lightsOn = on;
       l.lights.visible = on > 0.02;
       for (const i of l.items)

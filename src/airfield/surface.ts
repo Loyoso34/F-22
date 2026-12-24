@@ -215,7 +215,7 @@ export class AirfieldSurface {
   /** first stand of the flight line */
   private readonly line: N = uniform(new THREE.Vector2());
   /** north-west corner of the field: joints and stains stay put when the origin moves */
-  private readonly corner: N = uniform(new THREE.Vector2());
+  readonly corner: N = uniform(new THREE.Vector2());
   constructor(
     readonly d: SurfaceDeps,
     readonly field: Airfield,
