@@ -321,7 +321,7 @@ export class Hud {
     b.reset();
     if (this.declutter === 2) return;
     // street lamps are as large and as bright as the letters: a soft shade parts the writing from a city at night
-    const dark = 0.12 + 0.4 * night;
+    const dark = 0.04 + 0.48 * night * night;
     b.shade(0, 0.83, 0.52, 0.17, dark)
       .shade(-X - 0.1, -0.05, 0.3, 0.2, dark)
       .shade(X + 0.16, -0.05, 0.3, 0.2, dark);

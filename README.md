@@ -81,6 +81,14 @@ Open *Settings → Graphics → Run device test* on the phone.
 
 The report lists frame rate, 1 % low, GPU, CPU and physics times, resolution, draw calls and the phone's capabilities, and can be copied to the clipboard. Nothing is sent anywhere. If a page is needed for debugging, add `?gl` to force WebGL 2 or `?dev` for the console handle `window.raptor`.
 
+## Known limitations
+
+- Nothing has been measured on a phone. Frame rate, heat, memory, sound levels and tilt control wait for the device test.
+- The flight model meets the published figures. The coefficients between them are estimates, and the real control laws are not public ([docs/SOURCES.md](docs/SOURCES.md)).
+- Cloud cover is the same over the whole world at any one time. It changes with the time of a flight, not from place to place.
+- Without WebGPU the picture is the same, but the governor may have to choose a lower internal resolution.
+- Small visual flaws that are still open are listed in [PROGRESS.md](PROGRESS.md).
+
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md): how the code is organised and why
