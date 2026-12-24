@@ -15,6 +15,7 @@ import {
   max,
   min,
   mix,
+  mod,
   normalize,
   pow,
   reflect,
@@ -39,13 +40,15 @@ import type { Lighting } from '../render/lighting';
 import type { Shadows } from '../render/shadows';
 import type { Atmosphere } from '../render/atmosphere/sky';
 import { LAYER } from '../render/shadows';
-import { makeCurve, mirrored, toClip, toned } from '../render/space';
+import { lattice, makeCurve, mirrored, toClip, toned } from '../render/space';
 import { PatchMesh, morphed, patchVertex, tileHeight, tileUv } from './patch';
 import type { PatchList } from './quadtree';
 import type { TileStore } from './store';
-import { TN } from './tilegen';
+import { CLAY, TN } from './tilegen';
 import { DETAIL_N } from './detail';
+import { PLAYA } from './design';
 import type { UrbanGround } from '../city/ground';
+import { hyp } from '../core/math';
 
 export interface SurfaceDeps {
   light: Lighting;
@@ -56,6 +59,43 @@ export interface SurfaceDeps {
   store: TileStore;
   mirror?: Mirror;
 }
+/** Circle around the dry lake, in km. */
+const LAKE = (() => {
+  const P = PLAYA.shore,
+    at = [0, 1].map((k) => P.reduce((s, p) => s + p[k], 0) / P.length);
+  return { at, r: 1.2 + Math.max(...P.map((p) => hyp(p[0] - at[0], p[1] - at[1]))) };
+})();
+/**
+ * A mosaic of irregular plates, one per unit of `p`, whose lots repeat after `n` plates. x: how much nearer the middle of this plate is
+ * than the next one, which makes gaps that widen where three plates meet; y: distance from the border.
+ */
+const mosaic = (noise: THREE.Texture, p: N, n: number): N => {
+  const c = floor(p).toVar(),
+    f = fract(p).toVar(),
+    a = vec3(0, 0, 9).toVar(),
+    b = vec3(0, 0, 9).toVar();
+  for (let j = -1; j < 2; j++)
+    for (let i = -1; i < 2; i++) {
+      const lot = mod(c.add(vec2(i, j)), n),
+        h = texture(noise, lot.add(0.5).div(256)).level(0).a.toVar(),
+        o = vec2(fract(h.mul(57.3)), fract(h.mul(23.9)))
+          .mul(0.84)
+          .add(vec2(i + 0.08, j + 0.08))
+          .sub(f)
+          .toVar(),
+        q = vec3(o, dot(o, o)).toVar(),
+        first = step(q.z, a.z).toVar();
+      b.assign(mix(mix(b, q, step(q.z, b.z)), a, first));
+      a.assign(mix(a, q, first));
+    }
+  return vec2(
+    sqrt(b.z).sub(sqrt(a.z)),
+    dot(a.xy.add(b.xy), b.xy.sub(a.xy))
+      .div(max(length(b.xy.sub(a.xy)), 1e-4))
+      .mul(0.5),
+  );
+};
+
 /** Light reaching the ground: soft regional shadow from terrain, cloud shadows, cascades and the aircraft's own shadow. */
 export function groundLight(d: SurfaceDeps, p: N, n: N): N {
   return d.shadows.world(p, n).mul(d.shadows.fromAircraft(p)).mul(d.light.occlusion(p));
@@ -188,6 +228,19 @@ export class Terrain {
       // the ground of a wood: crowns from afar, a floor of grass and leaf litter where the trees themselves are drawn
       const under = smoothstep(900, 250, dist).mul(wood).toVar(),
         pick = (t: N) => mix(mix(mix(t.r, t.b, max(sand, dry)), t.a, wood.sub(under)), t.g, rock);
+      // the dry lake has clay, not sand: smooth, and nothing grows there
+      const basin = step(
+          length(
+            P.xz
+              .div(1000)
+              .add(F.originKm)
+              .sub(vec2(...LAKE.at)),
+          ),
+          LAKE.r,
+        )
+          .mul(smoothstep(CLAY - 0.03, CLAY - 0.012, m))
+          .toVar(),
+        clay = basin.mul(smoothstep(CLAY + 0.03, CLAY + 0.012, m)).toVar();
       const L = pick(d1)
         .sub(0.5)
         .mul(near)
@@ -200,6 +253,7 @@ export class Terrain {
             .mul(mix(float(0.8), float(1.7), rock)),
         )
         .mul(sand.mul(-0.55).add(1))
+        .mul(clay.mul(-0.6).add(1))
         .mul(step(0, dep))
         .toVar();
       const tile = vec3(alb).toVar(),
@@ -278,7 +332,7 @@ export class Terrain {
           [2.56, 0.12, 0.42, 0.5],
         ]) {
           const p = W.xz.div(size),
-            id = floor(p),
+            id = mod(floor(p), lattice(size)),
             h = texture(noise, id.add(0.5).div(256)).level(0).a.toVar(),
             h2 = fract(h.mul(91.7)).toVar(),
             h3 = fract(h.mul(57.3)),
@@ -316,6 +370,57 @@ export class Terrain {
           ); // too small to see one by one: their share of the colour
         }
       });
+      // clay shrinks as it dries: a mosaic of plates a hand or two wide, and in places long fissures some forty metres apart, whose
+      // damp, darker margins show from the air
+      If(clay.greaterThan(0.01), () => {
+        const fp = max(length(dPx), length(dPy)).toVar();
+        const gap = (e: N, w: number) =>
+          saturate(e.sub(w).div(max(fp, w)))
+            .oneMinus()
+            .mul(min(float(1), float(w).div(fp)));
+        If(fp.lessThan(9), () => {
+          const bend = texture(noise, W.xz.mul(23 / T))
+              .level(3)
+              .rg.sub(0.5),
+            e = mosaic(noise, W.xz.div(40).add(bend.mul(1.1)), lattice(40))
+              .y.mul(40)
+              .toVar();
+          alb.mulAssign(
+            gap(e, 0.06)
+              .mul(0.5)
+              .add(
+                smoothstep(0.7, 0.05, e)
+                  .mul(smoothstep(1.2, 0.3, fp))
+                  .mul(0.13),
+              )
+              .add(
+                smoothstep(4.5, 0, e)
+                  .mul(smoothstep(9, 3, fp))
+                  .mul(0.1),
+              )
+              .mul(
+                smoothstep(
+                  -0.06,
+                  0.1,
+                  texture(noise, W.xz.mul(5 / T))
+                    .level(1)
+                    .g.sub(0.5),
+                ),
+              )
+              .mul(clay)
+              .oneMinus(),
+          );
+        });
+        If(fp.lessThan(0.12), () => {
+          alb.mulAssign(
+            gap(mosaic(noise, W.xz.div(0.32).add(d2.rg.sub(0.5).mul(0.5)), lattice(0.32)).x.mul(0.32), 0.009)
+              .mul(smoothstep(0.12, 0.03, fp))
+              .mul(clay)
+              .mul(-0.55)
+              .add(1),
+          );
+        });
+      });
       const stand = float(0).toVar(),
         lit = float(0).toVar(); // walls and crowns of a distant town
       if (this.urban) {
@@ -351,7 +456,8 @@ export class Terrain {
         .sub(1.0039)
         .mul(near)
         .mul(0.75)
-        .add(mix(b2.zw, b2.xy, rock).mul(2).sub(1.0039).mul(mid).mul(0.8));
+        .add(mix(b2.zw, b2.xy, rock).mul(2).sub(1.0039).mul(mid).mul(0.8))
+        .mul(clay.mul(-0.8).add(1));
       const tilt = mix(vec3(nd.x, 0, nd.y), mix(vec3(nd.x, nd.y, 0), vec3(0, nd.y, nd.x), xm), side);
       n.assign(normalize(N0.add(tilt.mul(0.75).mul(town.oneMinus()))));
       const sh = groundLight(this.d, P, N0).toVar(),
@@ -464,7 +570,8 @@ export class Terrain {
         const lawn = smoothstep(0.25, 0.5, alb.g.sub(alb.b).div(alb.g.add(1e-3))).mul(
             smoothstep(0.8, 0.95, alb.g.div(alb.r.add(1e-3))),
           ),
-          green = mix(sand.oneMinus().mul(rock.oneMinus()), lawn, town).toVar(),
+          // (the desert floor lies halfway between sand and plants, and its fine clay with it)
+          green = mix(max(sand.oneMinus(), basin.mul(0.5)).mul(rock.oneMinus()), lawn, town).toVar(),
           back = pow(saturate(lv), 6).mul(0.35).mul(sand.oneMinus()),
           low = mix(retro(lv, nl0, nv0), foliage(lv, nl0, nv0).mul(0.36), green);
         // against the light one looks at the shaded sides of the crowns, with it only at lit ones

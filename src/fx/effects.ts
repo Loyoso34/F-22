@@ -6,7 +6,7 @@ import type { Snapshot } from '../sim/snapshot';
 import type { SimEvent } from '../sim/aircraft';
 import type { Follower, Session } from '../app/session';
 import { hash01 } from '../world/noise';
-import { SURF } from '../sim/gear';
+import { SURF, dusty } from '../sim/gear';
 import { NIT } from '../render/units';
 import { moisture, newMoisture } from './moist';
 import { Plumes } from './plume';
@@ -183,8 +183,15 @@ export class Effects implements Follower {
     }
   }
   private kind(surf: number, wet: number): PuffKind {
-    const loose = surf >= SURF.GRASS && surf <= SURF.DIRT;
-    return surf === SURF.WATER ? 'spray' : loose ? (wet > 0.6 ? 'spray' : 'dust') : wet > 0.35 ? 'spray' : 'smoke';
+    return surf === SURF.WATER
+      ? 'spray'
+      : dusty(surf)
+        ? wet > 0.6
+          ? 'spray'
+          : 'dust'
+        : wet > 0.35
+          ? 'spray'
+          : 'smoke';
   }
   private wetness = 0;
   private tyre(v: Snapshot, p: V3, k: number, surf: number, n: number) {
@@ -215,7 +222,7 @@ export class Effects implements Follower {
 
   update(v: Snapshot, s: Session, dt: number) {
     const { ac, env } = s,
-      w = env.now,
+      w = env.sky,
       pos: V3 = [v[CH.x], v[CH.y], v[CH.z]];
     this.q.set(v[CH.qx], v[CH.qy], v[CH.qz], v[CH.qw]);
     this.wetness = w.wet;
@@ -361,7 +368,7 @@ export class Effects implements Follower {
     const h = v[CH.agl],
       thr = (v[CH.thrustL] + v[CH.thrustR]) / 300000,
       ground = v[CH.surf],
-      loose = ground === SURF.WATER || (ground >= SURF.GRASS && ground <= SURF.DIRT) || this.wetness > 0.5,
+      loose = ground === SURF.WATER || dusty(ground) || this.wetness > 0.5,
       fast = smooth(150, 330, v[CH.tas]) * smooth(26, 7, h),
       blast = smooth(14, 2, h) * sat(thr * 1.3),
       k = loose ? Math.max(fast * (ground === SURF.WATER ? 1 : 0.7), blast) : 0,

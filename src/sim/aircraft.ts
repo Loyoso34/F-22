@@ -615,7 +615,7 @@ export class Aircraft {
           this.crash('water');
           return;
         }
-        const paved = g.surf === SURF.CONCRETE || g.surf === SURF.ASPHALT;
+        const paved = g.surf === SURF.CONCRETE || g.surf === SURF.ASPHALT || g.surf === SURF.CLAY;
         if (vn < -5.2 || depth > 0.9 || (!paved && speed > 62)) {
           this.crash(paved && this.wheels[1].failed && this.wheels[2].failed ? 'hardlanding' : 'terrain');
           return;

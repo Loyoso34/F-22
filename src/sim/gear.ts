@@ -12,7 +12,11 @@ export const SURF = {
   ROCK: 6,
   SNOW: 7,
   STRUCTURE: 8,
+  /** dry lake: hard enough to land on */
+  CLAY: 9,
 } as const;
+/** Ground that rises as dust. */
+export const dusty = (s: number) => (s >= SURF.GRASS && s <= SURF.DIRT) || s === SURF.CLAY;
 export interface GroundHit {
   h: number;
   nx: number;
@@ -36,6 +40,7 @@ export const FRICTION: Record<number, { mu: number; roll: number; rough: number 
   [SURF.ROCK]: { mu: 0.55, roll: 0.05, rough: 0.05 },
   [SURF.SNOW]: { mu: 0.22, roll: 0.06, rough: 0.015 },
   [SURF.STRUCTURE]: { mu: 0.75, roll: 0.012, rough: 0.002 },
+  [SURF.CLAY]: { mu: 0.6, roll: 0.03, rough: 0.005 },
 };
 
 type Leg = (typeof GEAR)['nose'] | (typeof GEAR)['main'];

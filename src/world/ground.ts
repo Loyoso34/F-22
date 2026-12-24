@@ -47,9 +47,11 @@ export function simWorld(S: WorldShape, solids: readonly ((x: number, y: number,
               ? SURF.ROCK
               : h > 2900
                 ? SURF.SNOW
-                : S.biome.sample(x, z)[0] < 0.25
-                  ? SURF.DIRT
-                  : SURF.GRASS;
+                : S.clay(x, z) > 0
+                  ? SURF.CLAY
+                  : S.biome.sample(x, z)[0] < 0.25
+                    ? SURF.DIRT
+                    : SURF.GRASS;
       }
       return o;
     },

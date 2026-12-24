@@ -77,7 +77,7 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
   lighting(a, L, D, cl);
   lines(a, decals, D);
   signs(a, cl, D);
-  perimeter(a, cl, shape, D);
+  if (a.id !== 'mirage') perimeter(a, cl, shape, D); // no fence across the dry lake
   if (a.id === 'halcyon') {
     base(cluster);
     bulkhead(cl, shape, 'ramp', a.elev);

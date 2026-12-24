@@ -107,6 +107,8 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
       }
       if (airfields.some((f) => f.ground.sd(x, z) > -45)) continue;
       if (PORT.some((p) => p.near(x, z, 20) && p.sd(x, z) > -10)) continue;
+      const lake = S.clay(x, z);
+      if (lake > -25) continue; // nothing grows on the salty clay of the dry lake, but a belt of brush along its shore
       const bi = S.biome.sample(x, z),
         moist = bi[0],
         tree = bi[1],
@@ -125,7 +127,8 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
           woodland(tree, 0, 0, 0, big, mid, fine) * 0.92,
           0.012 +
             0.07 * moist * smooth(-0.1, 0.3, mid) +
-            (moist < 0.35 ? 0.1 * smooth(0.0, 0.42, -mid + fine * 0.35 + big * 0.2) + 0.02 : 0),
+            (moist < 0.35 ? 0.1 * smooth(0.0, 0.42, -mid + fine * 0.35 + big * 0.2) + 0.02 : 0) +
+            0.08 * smooth(-450, -60, lake),
         );
       if (u > p) continue;
       const h = S.at(x, z),

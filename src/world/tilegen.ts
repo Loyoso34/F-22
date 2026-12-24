@@ -42,7 +42,7 @@ export const ALB = {
   soil: C(0.155, 0.108, 0.068),
   desert: C(0.375, 0.272, 0.18),
   redSoil: C(0.335, 0.172, 0.096),
-  playa: C(0.585, 0.53, 0.445),
+  clay: C(0.545, 0.478, 0.378),
   rock: C(0.19, 0.172, 0.15),
   rockDark: C(0.105, 0.098, 0.09),
   redRock: C(0.3, 0.138, 0.076),
@@ -54,6 +54,8 @@ export const ALB = {
   mud: C(0.075, 0.062, 0.043),
   alpine: C(0.118, 0.112, 0.062),
 };
+/** Marks the clay of the dry lake in the tiles: between sand and desert floor. */
+export const CLAY = 0.09;
 /** Beer-Lambert attenuation of clear tropical and of silty water, per metre. */
 const CORAL_SAND = [0.6, 0.59, 0.52],
   K0 = [0.48, 0.071, 0.046],
@@ -428,6 +430,7 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
           t,
           far,
           sh.a.reduce((q, f) => Math.max(q, smooth(-60, -25, f.ground.sd(x, z))), 0),
+          S.clay(x, z),
         );
       }
     }
@@ -524,6 +527,7 @@ function ground(
   t: number,
   far: boolean,
   mown: number,
+  lake: number,
 ) {
   const big = fbm2(x / 1900, z / 1900, 3, 51),
     mid = cell < 200 ? fbm2(x / 260, z / 260, cell < 40 ? 4 : 2, 54) : 0,
@@ -546,11 +550,7 @@ function ground(
   set(ALB.redSoil, arid * smooth(0.1, 0.7, red), 0.22);
   // open ground: patches of bare soil and scrub
   set(ALB.soil, smooth(0.18, 0.5, mid + fine * 0.18) * (0.3 + 0.3 * dry) * (1 - arid), 0.25);
-  set(
-    ALB.scrub,
-    smooth(0.0, 0.42, -mid + fine * 0.35 + big * 0.2) * (0.16 + 0.5 * dry + 0.3 * arid * (1 - red * 0.4)),
-    0.42,
-  );
+  set(ALB.scrub, smooth(0.0, 0.42, -mid + fine * 0.35 + big * 0.2) * (0.16 + 0.5 * dry - 0.02 * arid), 0.42);
   set(ALB.marsh, wet * sat(0.75 + mid * 0.5), 0.55);
   set(ALB.mud, wet * smooth(0.12, 0.34, fbm2(x / 170, z / 170, cell < 30 ? 4 : 2, 63)) * 0.35, 0.1);
   // alpine meadow above the tree line
@@ -559,7 +559,21 @@ function ground(
   const wood = woodland(tree, river, h, slope, big, mid, fine) * (1 - mown);
   set(ALB.forest, wood * (far ? 0.88 : 0.82), 0.8);
   // airfields keep their grass short: even, paler and drier than the country around them
-  if (mown > 0) set([0.098 + 0.05 * dry, 0.108 + 0.02 * dry, 0.047], mown * (0.82 - 0.5 * arid), 0.5);
+  if (mown > 0) set([0.098 + 0.05 * dry, 0.108 + 0.02 * dry, 0.047], mown * 0.82 * (1 - arid), 0.5);
+  // the dry lake: pale clay, stained in bands where its last water stood, with small pans in the brush around it
+  if (lake > -1000) {
+    const pan =
+        smooth(0.2, 0.26, fbm2(x / 520, z / 520, cell < 60 ? 4 : 2, 84)) *
+        smooth(-1000, -600, lake) *
+        smooth(-70, -160, lake),
+      k = Math.max(smooth(-7, 7, lake), pan);
+    if (k > 0) {
+      const edge = smooth(900, 0, lake),
+        band = noise2(Math.max(lake, 0) / 85 + mid * 0.8, 4.2, 85) * edge,
+        v = 1 + 0.04 * big - 0.06 * mid - 0.06 * fine + 0.07 * band - 0.1 * edge;
+      set([ALB.clay[0] * v, ALB.clay[1] * v * (1 - 0.02 * edge), ALB.clay[2] * v * (1 - 0.09 * edge)], k, CLAY);
+    }
+  }
   // rock on steep ground, banded in the red country
   const rk = smooth(0.52, 0.86, slope + mid * 0.16 + fine * 0.06 + smooth(1700, 3000, h) * 0.16 - wood * 0.14);
   if (rk > 0) {

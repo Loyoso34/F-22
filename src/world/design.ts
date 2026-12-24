@@ -930,7 +930,24 @@ export const ROADS: Road[] = [
     bridges: [{ a: 0.52, b: 0.985, h: 9, type: 'girder' }],
   },
   { name: 'Sierra Highway', kind: 'rural', w: 12, lanes: 2, pts: SIERRA },
-  { name: 'Mirage Road', kind: 'rural', w: 11, lanes: 2, pts: MIRAGE },
+  {
+    name: 'Mirage Road',
+    kind: 'rural',
+    w: 11,
+    lanes: 2,
+    // the last stretch crosses the dry lake and rounds the end of the runway to the apron
+    pts: [
+      ...MIRAGE.slice(0, -2),
+      [-164.65, 48.75],
+      [-164.5, 50.2],
+      [-164.3, 52.2],
+      [-164.55, 53.35],
+      [-165.2, 53.85],
+      [-166.0, 53.42],
+      [-166.95, 52.85],
+      [-168.03, 52.35],
+    ],
+  },
   { name: 'Desolation Road', kind: 'rural', w: 11, lanes: 2, pts: DESOLATION },
 ];
 
@@ -1255,6 +1272,41 @@ export const TOWNS: {
   { name: 'Palmetto Cay', x: 29.5, z: 8, r: 0.8, kind: 'resort' },
   { name: 'Serrano Bay', x: 50.8, z: 18.9, r: 1.0, kind: 'resort' },
 ];
+/** Shore of the dry lake at Mirage Flats, in km, and the height of its floor. The airfield stands on the south-west shore, its runway on the clay. */
+export const PLAYA: { level: number; shore: Pt[] } = {
+  level: 842,
+  shore: [
+    [-172.9, 47.5],
+    [-171.7, 46.6],
+    [-170.2, 46.2],
+    [-168.6, 46.7],
+    [-167.2, 47.5],
+    [-165.6, 48.1],
+    [-164.2, 48.9],
+    [-162.6, 49.6],
+    [-161.5, 50.6],
+    [-160.9, 52.0],
+    [-160.6, 53.6],
+    [-160.5, 55.0],
+    [-161.0, 56.2],
+    [-162.2, 56.9],
+    [-163.9, 56.8],
+    [-165.2, 56.1],
+    [-165.9, 55.0],
+    [-165.6, 53.9],
+    [-166.2, 53.25],
+    [-167.3, 52.66],
+    [-168.2, 52.26],
+    [-169.2, 51.83],
+    [-170.4, 51.3],
+    [-171.5, 50.4],
+    [-172.6, 49.2],
+    [-173.3, 48.3],
+  ],
+};
+/** What is marked on its floor: a runway (centre, heading, length and width in metres) and the middle of the compass rose. */
+export const LAKE_RUNWAY = { x: -169200, z: 48700, hdg: 75, len: 4800, wid: 91 };
+export const ROSE = { x: -166400, z: 50200 };
 export const LAKES: { x: number; z: number; a: number; b: number; ang: number; level: number }[] = [
   { x: -41, z: -30, a: 5.2, b: 2.6, ang: 35, level: 16 },
   { x: -47.5, z: 16, a: 3.4, b: 1.9, ang: -20, level: 20 },

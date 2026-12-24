@@ -1,7 +1,7 @@
 import type { Rdt } from '../core/rdt';
 import { clamp, sat, smooth, hyp } from '../core/math';
 import { SURF } from '../sim/gear';
-import { AIRFIELDS, LAKES, SHAPES } from './design';
+import { AIRFIELDS, LAKES, PLAYA, SHAPES } from './design';
 import type { Pt } from './design';
 import { G, fbm2, gully, noise2 } from './noise';
 import { BiomeRaster, HeightRaster } from './raster';
@@ -132,6 +132,7 @@ export class WorldShape {
     s: Math.sin((l.ang * Math.PI) / 180),
     level: l.level,
   }));
+  private readonly playa = new Poly(PLAYA.shore);
   /** kinds of city blocks, for the street grids */
   readonly blocks: Uint8Array | null;
   constructor(d: WorldData) {
@@ -328,6 +329,11 @@ export class WorldShape {
     this.nearRiver(x, z, this.riversIn(x - reach, z - reach, x + reach, z + reach));
     return this.rb < b ? this.rl : level;
   }
+  /** Metres from the shore of the dry lake, positive on its floor; far below zero anywhere else. */
+  clay(x: number, z: number): number {
+    const p = this.playa;
+    return p.near(x, z, 1200) ? p.sd(x, z) + 340 * fbm2(x / 1500, z / 1500, 5, 83) : -1e9;
+  }
   private rb = 1e9;
   private rh = 0;
   private rl = 0;
@@ -510,6 +516,9 @@ export class WorldShape {
         }
       }
     }
+    // --- the dry lake, as level as the water has left it
+    const dry = this.clay(x, z);
+    if (dry > -170) h += (PLAYA.level - h) * smooth(-170, 10, dry);
     // --- rivers
     const lake = this.inland;
     this.bank = lake ? 1e9 : rb;

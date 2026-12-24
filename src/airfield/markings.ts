@@ -1,7 +1,7 @@
 /** Taxi lines, hold-short bars and road edges, painted as line decals. */
 import { DEG, hyp } from '../core/math';
 import { MeshBuf } from '../city/mesh';
-import { LINE, SPOTS } from '../world/design';
+import { LAKE_RUNWAY, LINE, ROSE, SPOTS } from '../world/design';
 import { supportLines } from './support';
 import type { Airfield } from '../world/design';
 import type { FieldBuild } from './build';
@@ -118,6 +118,57 @@ export function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: 
     line([LINE.x - LINE.pitch / 2, LINE.z + 16], [end + LINE.pitch / 2, LINE.z + 16], 0.2, 24, 12);
   }
   if (!b.empty) out.push({ x: ox, z: oz, m: b.done() });
+  if (a.id === 'mirage') lakeBed(out);
+}
+
+/** Strokes of the numbers on the lake bed, in a box one wide and 1.7 high. */
+const STROKES: Record<string, number[][]> = {
+  0: [[0, 0], [1, 0], [1, 1.7], [0, 1.7], [0, 0]],
+  2: [[0, 1.35], [0.3, 1.7], [0.7, 1.7], [1, 1.4], [1, 1.1], [0, 0], [1, 0]],
+  5: [[1, 1.7], [0, 1.7], [0, 0.95], [0.7, 0.95], [1, 0.7], [1, 0.25], [0.7, 0], [0, 0]],
+  7: [[0, 1.7], [1, 1.7], [0.35, 0]],
+}; // prettier-ignore
+/** A second runway and a compass rose on the dry lake, drawn with black oil in lines broad enough to be found from the air. */
+function lakeBed(out: FieldBuild['decals']) {
+  const BLACK = 30;
+  const draw = (x: number, z: number, f: (line: (p: number[], q: number[], w: number) => void) => void) => {
+    const b = new MeshBuf(8);
+    f((p, q, w) => {
+      const n = Math.ceil(hyp(q[0] - p[0], q[1] - p[1]) / 1000),
+        at = (t: number) => [p[0] + ((q[0] - p[0]) * t) / n, p[1] + ((q[1] - p[1]) * t) / n];
+      for (let i = 0; i < n; i++) decalLine(b, at(i), at(i + 1), w, BLACK);
+    });
+    out.push({ x, z, m: b.done() });
+  };
+  draw(LAKE_RUNWAY.x, LAKE_RUNWAY.z, (line) => {
+    const { hdg, len, wid } = LAKE_RUNWAY;
+    for (const [h, name] of [
+      [hdg, '07'],
+      [hdg + 180, '25'],
+    ] as const) {
+      const c = Math.cos(h * DEG),
+        s = Math.sin(h * DEG),
+        // metres to the right of the centre line and beyond the threshold
+        P = (r: number, u: number) => [c * r + s * (u - len / 2), s * r - c * (u - len / 2)];
+      line(P(-wid / 2, 0), P(-wid / 2, len), 2.4);
+      line(P(-wid / 2, 0), P(wid / 2, 0), 2.4);
+      [...name].forEach((d, k) => {
+        const q = STROKES[d].map(([u, v]) => P((u - 0.5) * 24 + (k ? 18 : -18), 110 + v * 24));
+        for (let i = 1; i < q.length; i++) line(q[i - 1], q[i], 2.4);
+      });
+    }
+  });
+  draw(ROSE.x, ROSE.z, (line) => {
+    const P = (r: number, deg: number) => [Math.sin(deg * DEG) * r, -Math.cos(deg * DEG) * r];
+    for (const [r, step] of [
+      [240, 5],
+      [150, 7.5],
+    ])
+      for (let d = 0; d < 360; d += step) line(P(r, d), P(r, d + step), 2.4);
+    for (let d = 0; d < 360; d += 10) line(P(d % 30 ? 240 : 150, d), P(d % 30 ? 262 : 285, d), 2.4);
+    for (const s of [-1, 1]) line(P(330, 0), P(292, s * 4.5), 3);
+    line(P(292, -4.5), P(292, 4.5), 3);
+  });
 }
 
 /** A painted line of constant width; the material widens it to at least a pixel. Coordinates relative to the buffer origin. */

@@ -16,6 +16,7 @@ const ALBEDO: Record<number, V3> = {
   [SURF.ROCK]: [0.21, 0.17, 0.13],
   [SURF.SNOW]: [0.75, 0.78, 0.82],
   [SURF.STRUCTURE]: [0.2, 0.2, 0.2],
+  [SURF.CLAY]: [0.45, 0.39, 0.3],
 };
 const SHALLOW: V3 = [0.14, 0.29, 0.27],
   DEEP: V3 = [0.03, 0.055, 0.075];
