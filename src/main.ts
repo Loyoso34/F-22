@@ -70,9 +70,9 @@ async function main() {
     const menu = game.toMenu(true);
     game.hold = true;
     game.run();
-    if (!game.blind || query.has('warm')) await session.warmup((f) => boot.set('shaders', f * 0.98));
+    if (!game.blind || query.has('warm')) await session.warmup((f) => boot.set('shaders', f * 0.95));
     await menu;
-    await game.firstFrames();
+    await game.firstFrames((f) => boot.set('shaders', 0.95 + f * 0.04));
     if (trial && !game.blind) {
       const lit = await session.e.lit();
       if (faults.length || lit < 0.5) return leave(faults[0] ?? `empty picture (${lit.toFixed(2)})`);

@@ -109,7 +109,7 @@ for (const cx of [-1, 0, 1])
         z = c.pos[i + 2] + z0 - sz,
         k = c.pos[i + 3];
       if (Math.hypot(x, z) > 260) continue;
-      const g = geo[c.aux[i]],
+      const g = geo[c.aux[i] & 7],
         a = (c.aux[i + 1] / 255) * Math.PI * 2,
         C = Math.cos(a),
         D = Math.sin(a),

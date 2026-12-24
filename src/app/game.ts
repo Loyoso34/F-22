@@ -55,7 +55,6 @@ export class Game {
   /** ms the page has spent in the background, where neither drawing nor loading goes on; and since when, while it is there */
   private away = 0;
   private awaySince = 0;
-  private drawn = 0;
   private onDrawn: (() => void) | null = null;
   /** external clock for automated tests; the display loop stands still while it is set */
   manual = false;
@@ -546,8 +545,8 @@ export class Game {
     dt = clamp(dt, 0.001, 0.1);
     const t0 = performance.now();
     this.step(dt, !this.blind && !this.hold);
-    if (this.onDrawn && !this.hold && ++this.drawn > 2) {
-      this.onDrawn();
+    if (!this.hold) {
+      this.onDrawn?.();
       this.onDrawn = null;
     }
     const cpu = performance.now() - t0;
@@ -557,16 +556,20 @@ export class Game {
     this.measureGpu();
     this.overlay.update(dt);
   }
-  /** Resolves once a few complete frames have been drawn and the GPU has finished them. */
-  async firstFrames() {
+  /** Draws a few complete frames one by one and reports each of them when the GPU has finished it. */
+  async firstFrames(progress: (f: number) => void) {
+    const n = this.blind ? 0 : 3,
+      gpu = (this.s.e.renderer.backend as unknown as { device?: GPUDevice }).device;
+    for (let i = 1; i <= n; i++) {
+      this.hold = false;
+      this.resize();
+      await new Promise<void>((r) => (this.onDrawn = r));
+      this.hold = true;
+      await gpu?.queue.onSubmittedWorkDone();
+      progress(i / n);
+    }
     this.hold = false;
     this.resize();
-    if (this.blind) return;
-    await new Promise<void>((r) => {
-      this.drawn = 0;
-      this.onDrawn = r;
-    });
-    await (this.s.e.renderer.backend as unknown as { device?: GPUDevice }).device?.queue.onSubmittedWorkDone();
   }
   private gpuBusy = false;
   private gpuN = 0;

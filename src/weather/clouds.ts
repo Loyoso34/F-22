@@ -348,7 +348,9 @@ export class Clouds {
 
   /** Integrate along a ray from the camera. Everything returned is a shader variable. */
   private march(dir: N, jitter: N, steps: N | number, lightSteps: number, fine: boolean) {
-    const { light, atm } = this.e,
+    // weights of the steps towards the light in the slope of the surface: scattering blurs small bumps, so wide ones count as well
+    const lean = lightSteps > 3 ? [0.4, 0.1, 0.3, 0.2] : [0.4, 0.6],
+      { light, atm } = this.e,
       F = light.frame,
       alt0 = F.camAlt,
       b = dir.y,
@@ -396,7 +398,8 @@ export class Clouds {
       hg = (g: number, c: N) =>
         float((1 - g * g) / (4 * Math.PI)).div(pow(max(float(1 + g * g).sub(c.mul(2 * g)), 1e-3), 1.5));
     const P0 = hg(0.82, cs).mul(0.5).add(hg(0.4, cs).mul(0.28)).add(hg(-0.25, cs).mul(0.22)).toVar(),
-      P1 = hg(0.42, cs).mul(0.7).add(hg(-0.1, cs).mul(0.3)).toVar();
+      P1 = hg(0.42, cs).mul(0.14).add(hg(-0.1, cs).mul(0.06)).toVar(),
+      high = smoothstep(0.04, 1.2, sun.y).toVar();
     const skyT = light
         .skyDiffuse(vec3(0, 1, 0))
         .mul(light.cloudK)
@@ -469,8 +472,8 @@ export class Clouds {
               const c = this.column(q.xz).toVar(),
                 g = this.depth(q.xz, q.y, c, fine && i < 3).d.toVar();
               tau.addAssign(this.dense(g, q.y, EDGE * 2).mul(l));
-              // how fast the surface comes nearer on the way to the light: the cosine of its angle, at two scales
-              if (i < 2) face.addAssign(clampN(under.sub(g).mul(slope).div(far), -1, 1.2).mul(i ? 0.45 : 0.55));
+              // how fast the surface comes nearer on the way to the light: the cosine of its angle
+              if (lean[i]) face.addAssign(clampN(under.sub(g).mul(slope).div(far), -1, 1.2).mul(lean[i]));
               // the cloud goes on behind the last step: sideways to its rim or up to its top, whichever comes first
               if (i === lightSteps - 1)
                 tau.addAssign(
@@ -486,27 +489,32 @@ export class Clouds {
             const mu = sun.y.add(dot(h, sun.xz).div(EARTH)),
               E = light.E.mul(atm.lightT(max(alt, 0).div(1000), mu)).mul(atm.under(alt.div(1000), mu)),
               rel = alt.sub(this.base).div(this.top.sub(this.base)),
-              cap = max(col.y.sub(alt.sub(this.base)), 0)
-                .mul(this.sigma)
-                .mul(saturate(col.x.div(col.y.mul(0.8))));
-            // direct light: single scattering, light scattered a few times, and light that diffuses through the cloud, which fades with one over the depth
-            const S = E.mul(
+              thick = col.y.mul(this.sigma),
+              lit = saturate(face.add(0.105)).toVar(),
+              // Light scattered once, light scattered a few times, and light that has lost its direction: with a low sun it leaks out on all sides
+              // on its way through the cloud, from a high one it comes down through the whole of it. There is more of it inside than at the surface.
+              S = E.mul(
                 P0.mul(exp(tau.negate()))
-                  .add(P1.mul(0.6).mul(exp(tau.mul(-0.27))))
+                  .add(P1.mul(exp(tau.mul(-0.27))))
                   .add(
-                    float(1)
-                      .div(tau.mul(0.06).add(1))
-                      .mul(saturate(face.mul(0.8).add(0.2)).mul(0.17).add(0.045)),
+                    mix(exp(tau.div(col.y).mul(-33)), float(1).div(tau.mul(0.045).add(1)), high).mul(
+                      lit
+                        .mul(lit.mul(0.16).add(0.11))
+                        .mul(thick.div(thick.add(57)))
+                        .add(min(under, 300).mul(0.00048))
+                        .add(0.0096),
+                    ),
                   ),
-              )
-                .mul(crease.mul(-0.34).add(1.06))
-                .toVar(),
-              open = crease.mul(-0.55).add(1);
+              ).toVar();
+            // light from sky and country together: nothing is lost in a cloud, so the two shares add up to one
             S.addAssign(
-              skyT
-                .mul(exp(cap.mul(-0.05)).mul(0.4).add(0.12))
-                .add(skyB.mul(exp(max(rel, 0).mul(-3)).mul(0.3).add(0.1)))
-                .mul(open),
+              mix(
+                skyT,
+                skyB,
+                pow(saturate(alt.sub(this.base).div(col.y)).oneMinus(), 1.6)
+                  .mul(0.68)
+                  .add(0.145),
+              ).mul(crease.mul(-0.25).add(1.08)),
             );
             // light that has filtered through a closed deck: its underside then is as bright as the light it gives to the ground, darker where it is thick
             S.addAssign(
@@ -514,8 +522,8 @@ export class Clouds {
                 .mul(atm.under(alt.div(1000), float(1)).oneMinus())
                 .mul(
                   mix(
-                    float(1.25),
-                    float(0.55),
+                    float(1.12),
+                    float(0.42),
                     saturate(col.y.sub(alt.sub(this.base)).div(1400)).mul(
                       saturate(col.x.div(col.y.mul(0.8)))
                         .mul(0.8)
