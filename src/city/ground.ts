@@ -283,7 +283,7 @@ export class UrbanGround {
             .grad(dx.mul(per), dy.mul(per))
             .sub(0.5)
             .toVar();
-        plain.mulAssign(vec3(0.25, 0, -0.35).mul(grain.g).add(grain.a.mul(2.5).add(1)));
+        plain.mulAssign(vec3(0.25, 0, -0.35).mul(grain.g).add(grain.a.mul(2.5).add(1)).max(0.1));
         plain.assign(mix(plain, vec3(0.12, 0.12, 0.125), clamp(share.x.add(share.y), -0.3, 0.95)));
       });
       // Street lighting in lux: as much as `lampRow` below puts on the ground, so that one runs into the other.
