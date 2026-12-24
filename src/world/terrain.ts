@@ -536,7 +536,9 @@ export class Terrain {
             return t.r.mul(0.55).add(t.b.mul(0.45));
           };
           const pat = mix(lay(ph, 0), lay(fract(ph.add(0.5)), 0.37), abs(ph.mul(2).sub(1))).toVar(),
-            amount = smoothstep(0.015, 0.34, fall).toVar(),
+            amount = smoothstep(0.015, 0.34, fall)
+              .mul(smoothstep(0.1, 0.8, P.y))
+              .toVar(), // none at the level of the sea
             th = amount.oneMinus().mul(0.62).add(0.16),
             fp = max(length(dPx), length(dPy));
           const foam = mix(smoothstep(th, th.add(0.24), pat), amount.mul(0.8), smoothstep(2, 9, fp))

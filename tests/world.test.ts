@@ -7,7 +7,7 @@ import { buildRoad } from '../src/city/roadmesh';
 import { AIRFIELDS } from '../src/world/design';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import { WorldShape } from '../src/world/shape';
-import { BORDER, QUADS, TN, makeTile } from '../src/world/tilegen';
+import { BORDER, HN, QUADS, TN, makeTile } from '../src/world/tilegen';
 
 let S: WorldShape;
 beforeAll(async () => {
@@ -66,6 +66,36 @@ describe('terrain', () => {
     }
     expect(low).toBeGreaterThan(2);
     expect(high).toBeGreaterThan(20);
+  });
+  it('draws the waterline of marsh banks where the mesh rises out of the sea', () => {
+    // map cells of 4 m, mesh cells of 8 m: at a step in the bank the two used to disagree, which left strips of sea on the land
+    let checked = 0,
+      apart = 0;
+    for (const [X, Z] of [
+      [-37376, 53248],
+      [-36864, 53248],
+      [-36352, 53248],
+      [-36864, 53760],
+    ]) {
+      const { heights, maps } = makeTile(S, X, Z, 512),
+        st = QUADS / (HN - 1);
+      for (let j = 0; j < QUADS; j++)
+        for (let i = 0; i < QUADS; i++) {
+          const a = Math.floor(i / st),
+            b = Math.floor(j / st),
+            at = (p: number, q: number) => heights[((b + q) * HN + a + p) * 2],
+            c = [at(0, 0), at(1, 0), at(0, 1), at(1, 1)];
+          if (c.some((h) => h > 1.2 || h < -4)) continue;
+          const u = ((i % st) + 0.5) / st,
+            v = ((j % st) + 0.5) / st,
+            m = (c[0] * (1 - u) + c[1] * u) * (1 - v) + (c[2] * (1 - u) + c[3] * u) * v;
+          if (Math.abs(m) < 0.02) continue;
+          checked++;
+          if (maps[((j + BORDER) * TN + i + BORDER) * 4 + 2] < 127 !== m < 0) apart++;
+        }
+    }
+    expect(checked).toBeGreaterThan(5000);
+    expect(apart).toBe(0);
   });
 });
 describe('roads', () => {

@@ -77,6 +77,8 @@ const RB = new Float32Array(CN * CN),
   RL = new Float32Array(CN * CN);
 /** How far the terrain lies below airfield pavement, in metres. */
 export const SUNK = 0.25;
+/** A corner of a low shore, whose waterline comes from the mesh. Quays and cliffs stand higher and keep their own. */
+const low = (k: number) => !IN[k] && H[k] < 1.2 && H[k] > -4;
 const PV = new Uint8Array((HN + 4) ** 2);
 const rgb = new Float32Array(TN * TN * 3),
   mat = new Float32Array(TN * TN),
@@ -357,9 +359,9 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
         b = H[k + 1],
         c = H[k + CN],
         d = H[k + CN + 1],
-        h = (a + b + c + d) / 4,
         x = x0 + (i - BORDER + 0.5) * cell,
         z = z0 + (j - BORDER + 0.5) * cell;
+      let h = (a + b + c + d) / 4;
       let sx = (b + d - a - c) / (2 * cell),
         sz = (c + d - a - b) / (2 * cell);
       const slope = hyp(sx, sz),
@@ -369,6 +371,17 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
         i3 = IN[k + CN + 1],
         inl = i0 | i1 | i2 | i3,
         wl = inl ? Math.max(W[k], W[k + 1], W[k + CN], W[k + CN + 1]) : 0;
+      // The sea ends where the mesh rises out of it, and the mesh knows only every second corner. On low shores the map follows it:
+      // at the step of a marsh bank the two disagree by metres, and a strip of water would lie on the land
+      if (!inl && Math.abs(h) < 2) {
+        const q = (j - (j % st)) * CN + i - (i % st),
+          r = q + st * CN;
+        if (low(q) && low(q + st) && low(r) && low(r + st)) {
+          const u = ((i % st) + 0.5) / st,
+            m = lerp(lerp(H[q], H[q + st], u), lerp(H[r], H[r + st], u), ((j % st) + 0.5) / st);
+          h = m * h > 0 ? lerp(m, h, smooth(0.1, 0.6, Math.min(Math.abs(m), Math.abs(h)))) : m;
+        }
+      }
       // depth below the water of each corner, so that a stream may fall steeply inside one cell; its normal is that of the water
       const under = (q: number, i: number) => (i ? H[q] - W[q] : Math.max(H[q] - wl, 0.45)),
         dep = inl ? (under(k, i0) + under(k + 1, i1) + under(k + CN, i2) + under(k + CN + 1, i3)) / 4 : h;
