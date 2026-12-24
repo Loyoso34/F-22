@@ -89,7 +89,11 @@ export const SUPPORT_TREES: [number, number, number, number][] = (() => {
   for (let i = 0; i < 5; i++) shade(13938 + i * 11, -13581, 0.8);
   return o;
 })();
+/** Main gate of the air base, where the Cape Highway ends, in km; the fence runs north and south of it. */
+export const GATE = { x: 10.32, z: -13.315 };
 const supportPaving = [
+  [10390, -13320.5, 12235, -13309.5],
+  [10336, -13344, 10342, -13286],
   [12225, -13324.5, 12660, -13305.5],
   [12650, -13318.7, 12903.7, -13311.3],
   [12896.3, -13880, 12903.7, -13311.3],
@@ -113,6 +117,22 @@ export function capsule(a: Pt, b: Pt, r: number, n = 9): Pt[] {
   for (let i = 0; i < n; i++) {
     const q = t + Math.PI / 2 + (Math.PI * i) / (n - 1);
     o.push([a[0] + r * Math.cos(q), a[1] + r * Math.sin(q)]);
+  }
+  return o;
+}
+/** Closed smooth outline through some points, with k corners from one to the next. */
+export function outline(p: Pt[], k = 4): Pt[] {
+  const n = p.length,
+    o: Pt[] = [];
+  for (let i = 0; i < n; i++) {
+    const [a, b, c, d] = [n - 1, 0, 1, 2].map((q) => p[(i + q) % n]);
+    for (let j = 0; j < k; j++) {
+      const t = j / k,
+        f = (u: 0 | 1) =>
+          b[u] +
+          (t / 2) * (c[u] - a[u] + t * (2 * a[u] - 5 * b[u] + 4 * c[u] - d[u] + t * (3 * (b[u] - c[u]) + d[u] - a[u])));
+      o.push([f(0), f(1)]);
+    }
   }
   return o;
 }
@@ -374,7 +394,35 @@ export const SHAPES: Shape[] = [
     2.5,
     'anchor',
   ),
+  // yacht harbour in Bayfront Park behind a mole, open to the bay at its southern end
   C(rect(1.44, -0.92, 1.6, -0.62), 3.5, 2.5, 'marina'),
+  C(rect(1.594, -0.6716, 1.78, -0.6211), 3.5, 2.5, 'marina'),
+  // harbour basin south of the Solano Causeway with a breakwater in front
+  C(rect(-0.5, 5.5, -0.24, 5.84), 3, 2.5, 'marina'),
+  C(
+    ribbon(
+      [
+        [-0.3, 5.79],
+        [0.12, 5.87],
+      ],
+      0.07,
+    ),
+    3,
+    16,
+  ),
+  F(
+    ribbon(
+      [
+        [-0.215, 5.475],
+        [-0.2, 5.6],
+        [-0.21, 5.735],
+      ],
+      0.014,
+    ),
+    1.6,
+    5,
+    'jetty',
+  ),
   // port of Solana
   F(
     [
@@ -432,15 +480,28 @@ export const SHAPES: Shape[] = [
     'dorada',
   ),
   F(
-    [
-      [3.1, 6.25],
-      [4.0, 6.5],
-      [4.25, 7.1],
-      [3.6, 7.25],
-      [2.95, 6.7],
-    ],
+    outline([
+      [3.0, 6.56],
+      [3.06, 6.33],
+      [3.27, 6.21],
+      [3.53, 6.31],
+      [3.79, 6.35],
+      [4.0, 6.46],
+      [4.13, 6.66],
+      [4.21, 6.87],
+      [4.31, 7.08],
+      [4.25, 7.25],
+      [4.04, 7.24],
+      [3.87, 7.13],
+      [3.71, 7.2],
+      [3.54, 7.29],
+      [3.38, 7.19],
+      [3.3, 7.0],
+      [3.13, 6.9],
+      [2.99, 6.77],
+    ]),
     2.2,
-    14,
+    22,
     'virginia',
   ),
   // meridian causeway embankments
@@ -466,18 +527,64 @@ export const SHAPES: Shape[] = [
     2.4,
     6,
   ),
-  // barrier island yacht basins
-  C(rect(6.6, 3.05, 6.9, 3.42), 3.4, 2.5, 'marina'),
-  C(rect(6.98, -4.45, 7.25, -4.2), 3.2, 2.5, 'marina'),
+  // yacht basins on the bay side of the barrier island: one dug into the shore, one dredged beside the causeway, one long inlet
+  C(rect(6.2, 3.05, 6.5, 3.42), 3.4, 2.5, 'marina'),
+  C(
+    ribbon(
+      [
+        [6.3, 3.235],
+        [5.8, 3.225],
+        [4.95, 3.19],
+      ],
+      0.07,
+    ),
+    3.3,
+    16,
+  ),
+  C(rect(6.98, -4.39, 7.3, -4.08), 3.2, 14),
+  C(rect(1.67, -2.99, 1.8, -2.68), 3, 14),
+  F(rect(7.244, -4.395, 7.33, -4.075), 2.3, 2.5, 'marina'),
+  C(
+    ribbon(
+      [
+        [7.05, -5.96],
+        [7.66, -6.077],
+      ],
+      0.1,
+    ),
+    3,
+    20,
+  ),
   C(
     [
-      [7.45, -6.1],
+      [7.62, -6.127],
       [7.95, -6.18],
       [7.95, -6.08],
-      [7.45, -5.98],
+      [7.62, -6.014],
     ],
     3,
     2.5,
+  ),
+  // headland with its lighthouse at the southern end of the long peninsula
+  F(
+    outline([
+      [1.74, 20.1],
+      [1.5, 20.44],
+      [1.52, 20.71],
+      [1.66, 20.93],
+      [1.9, 21.06],
+      [2.12, 21.09],
+      [2.32, 21.2],
+      [2.55, 21.31],
+      [2.79, 21.3],
+      [2.98, 21.17],
+      [3.08, 20.96],
+      [3.2, 20.76],
+      [3.21, 20.5],
+      [3.02, 20.2],
+    ]),
+    1.9,
+    110,
   ),
   // jetties of the main inlet
   F(
@@ -507,11 +614,18 @@ export const SHAPES: Shape[] = [
   // cove and made ground of the Raptor ramp on the bay side of the air base
   C(
     [
-      [8.75, -10.55],
-      [9.35, -10.95],
-      [9.78, -11.36],
-      [10.08, -11.7],
-      [10.5, -11.75],
+      [8.7, -10.5],
+      [8.93, -10.69],
+      [9.14, -10.76],
+      [9.31, -10.9],
+      [9.44, -11.05],
+      [9.62, -11.12],
+      [9.73, -11.26],
+      [9.8, -11.42],
+      [9.95, -11.51],
+      [10.03, -11.65],
+      [10.16, -11.77],
+      [10.5, -11.8],
       [10.7, -11.3],
       [11.3, -10.93],
       [11.95, -10.88],
@@ -542,6 +656,20 @@ export const SHAPES: Shape[] = [
   ]),
 ];
 
+/** Yacht harbours: the foot of the first pier on its quay and the step to the next one, in km, how many there are, the way they run out, metres. */
+export const PIERS: { foot: Pt; step: Pt; n: number; hdg: number; len: number }[] = [
+  { foot: [1.442, -0.89], step: [0, 0.058], n: 4, hdg: 90, len: 112 },
+  { foot: [1.6413, -2.95], step: [-0.0045, 0.0585], n: 5, hdg: 90, len: 100 },
+  { foot: [-0.498, 5.545], step: [0, 0.0625], n: 5, hdg: 90, len: 150 },
+  { foot: [6.498, 3.087], step: [0, 0.0592], n: 6, hdg: 270, len: 200 },
+  { foot: [7.242, -4.355], step: [0, 0.0585], n: 5, hdg: 270, len: 180 },
+];
+/** Yachts moored alongside a quay: middle of the first and the last one in km, how many, their lengths in metres from and to. */
+export const BERTHS: { a: Pt; b: Pt; n: number; len: [number, number] }[] = [
+  { a: [7.676, -6.0339], b: [7.916, -6.0818], n: 5, len: [40, 56] },
+  { a: [7.692, -6.1328], b: [7.922, -6.1698], n: 9, len: [18, 25] },
+];
+
 // ------------------------------------------------------------------ airfields
 /** Point `along` metres down a heading and `right` metres to its right, from c in km. */
 const off = (c: Pt, hdg: number, along: number, right: number): Pt => {
@@ -564,7 +692,8 @@ export const AIRFIELDS: Airfield[] = [
       { id: 'north', x: 13.2, z: -15.55, hdg: 90, len: 3050, wid: 46, names: ['09L', '27R'], surface: 'asphalt' },
     ],
     ground: [
-      [10.1, -13.3],
+      [GATE.x, GATE.z + 0.35],
+      [GATE.x, GATE.z - 0.35],
       [11.6, -16.1],
       [15.2, -16.1],
       [16.4, -15.1],
@@ -597,6 +726,17 @@ export const AIRFIELDS: Airfield[] = [
       { pts: rect(12.12, -14.72, 12.3, -14.41), kind: 'asphalt' },
       { pts: rect(15.96, -14.72, 16.14, -14.41), kind: 'asphalt' },
       ...supportPaving,
+      {
+        pts: [
+          [10.316, -13.3295],
+          [10.352, -13.3295],
+          [10.4, -13.3205],
+          [10.4, -13.3095],
+          [10.352, -13.3005],
+          [10.316, -13.3005],
+        ],
+        kind: 'asphalt',
+      },
     ],
     taxiways: [
       {
@@ -832,6 +972,8 @@ export interface Road {
   from?: string;
   /** crossings with lanes, km: no barriers there */
   open?: Pt[];
+  /** ends on the ground at the gate of the air base */
+  gate?: boolean;
   /** share of the usual traffic */
   flow?: number;
 }
@@ -906,8 +1048,11 @@ export const ROADS: Road[] = [
       [3.4, -12.6],
       [6.2, -12.75],
       [7.9, -12.7],
-      [9.6, -13.1],
+      [9.55, -13.08],
+      [10.08, -13.3],
+      [GATE.x, GATE.z],
     ],
+    gate: true,
   },
   {
     name: 'Harbor Causeway',
@@ -1379,7 +1524,8 @@ export const DISTRICTS: District[] = [
       [4.6, 14.0],
     ],
   },
-  { name: 'Virginia', kind: 'park', pts: rect(2.9, 6.2, 4.3, 7.3) },
+  { name: 'Virginia', kind: 'park', pts: rect(2.9, 6.2, 4.35, 7.35) },
+  { name: 'Lighthouse Point', kind: 'park', pts: rect(1.3, 20.42, 3.4, 21.5) },
   {
     name: 'Airport West',
     kind: 'industrial',
@@ -1502,7 +1648,56 @@ export const LAKES: { x: number; z: number; a: number; b: number; ang: number; l
   { x: -47.5, z: 16, a: 3.4, b: 1.9, ang: -20, level: 20 },
   { x: -62, z: -112, a: 4.6, b: 2.2, ang: 60, level: 960 },
 ];
-/** Places the presets and menu refer to. */
+/**
+ * Lakes that lime pits have left in the suburbs: the lines of the street grid west, north, east and south of each. Two
+ * boxes make one lake with an arm. No arterial road crosses them, the streets between those lines end at the water.
+ */
+export const PITS: [number, number, number, number][][] = [
+  [[-111, -207, -106, -203]],
+  [
+    [-102, -190, -97, -187],
+    [-102, -190, -100, -185],
+  ],
+  [[-103, -215, -97, -210]],
+  [[-87, -198, -81, -195]],
+  [[-62, -223, -58, -217]],
+  [
+    [-53, -207, -49, -204],
+    [-53, -207, -51, -201],
+  ],
+  [[-46, -157, -41, -154]],
+  [[-111, -141, -105, -137]],
+  [[-102, -127, -98, -121]],
+  [
+    [-95, -143, -90, -140],
+    [-95, -143, -93, -137],
+  ],
+  [[-111, -103, -107, -97]],
+  [[-103, -93, -99, -89]],
+  [[-62, -94, -59, -89]],
+  [[-52, -71, -49, -67]],
+  [[-79, -87, -76, -81]],
+  [[-28, -159, -25, -153]],
+  [[-23, -126, -19, -123]],
+  [[-100, 66, -97, 71]],
+  [[-94, 81, -89, 87]],
+  [[-92, 97, -89, 103]],
+  [[-103, 107, -99, 111]],
+  [[-111, 121, -108, 127]],
+  [[-87, 137, -82, 143]],
+  [[-103, 146, -98, 149]],
+  [[-94, 163, -89, 167]],
+  [
+    [-71, 155, -65, 158],
+    [-68, 153, -65, 158],
+  ],
+  [[-79, 177, -75, 182]],
+  [[-61, 50, -57, 55]],
+  [[-46, 82, -41, 87]],
+  [[-39, 130, -33, 133]],
+  [[-31, 154, -27, 157]],
+  [[-55, 97, -50, 103]],
+];
 /** Palms planted on the air base, where nothing grows by itself: x and z in metres, size, 1 for a royal palm. */
 export const PALMS: [number, number, number, number][] = [
   [10429.5, -11167, 1.06, 0],
@@ -1522,6 +1717,7 @@ export const PALMS: [number, number, number, number][] = [
       ],
   ),
 ];
+/** Places the presets and menu refer to. */
 export const SPOTS = {
   /** where the aircraft stands behind the menu */
   stage: { x: 10.528, z: -11.195, hdg: 90 },
@@ -1532,6 +1728,16 @@ export const SPOTS = {
 };
 /** First stand of the flight line on the bay ramp, distance between stands and how many there are; noses point south. Shades cover the stands from `shade` on. */
 export const LINE = { x: 11588, z: -12172, pitch: 24, n: 10, shade: 4 };
+/** Tankers and transports on the main apron: middle of the aircraft in metres, all with their noses to the taxi lane in the north. */
+export const HEAVIES = {
+  lane: -14238,
+  /** nose wheels */
+  stop: -14172,
+  transports: [13030, 13100, 13240, 13890, 14030, 14540, 14610],
+  tankers: [13520, 13578, 13694, 13752, 14136, 14194, 14734],
+  /** stands that are free today */
+  free: [13170, 13636, 13960, 14676],
+};
 /** Aircraft standing on the air base: metres east and south, heading. */
 export const FLEET: { x: number; z: number; hdg: number; indoor?: boolean }[] = [
   ...[0, 1, 3, 4, 6, 7, 9].map((i) => ({

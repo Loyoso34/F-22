@@ -17,7 +17,8 @@ export type LandmarkKind =
   | 'arena'
   | 'stadium'
   | 'wheel'
-  | 'museum';
+  | 'museum'
+  | 'lighthouse';
 /** Position in metres, heading in radians, radius cleared of other buildings, paved square. */
 export const LANDMARKS: { kind: LandmarkKind; x: number; z: number; a: number; r: number; p: [number, number] }[] = [
   { kind: 'halcyon', x: 712, z: -380, a: 0, r: 46, p: [72, 72] },
@@ -31,7 +32,9 @@ export const LANDMARKS: { kind: LandmarkKind; x: number; z: number; a: number; r
   { kind: 'arena', x: 1540, z: -190, a: 0.15, r: 95, p: [180, 150] },
   { kind: 'stadium', x: -3990, z: -4037.5, a: 0, r: 190, p: [363, 268] },
   { kind: 'wheel', x: 1585, z: 140, a: 1.35, r: 60, p: [64, 26] },
-  { kind: 'museum', x: 1605, z: -1010, a: 0.1, r: 60, p: [100, 80] },
+  { kind: 'museum', x: 1586, z: -1010, a: 0.1, r: 60, p: [100, 80] },
+  { kind: 'lighthouse', x: 2650, z: 21130, a: 0.3, r: 34, p: [0, 0] },
+  { kind: 'lighthouse', x: 5945, z: 13310, a: -0.4, r: 34, p: [0, 0] },
 ];
 /** Is there a landmark's paved square within `m` metres? */
 export function onPlaza(x: number, z: number, m: number): boolean {
@@ -499,6 +502,62 @@ export function landmark(q: Build, kind: LandmarkKind, seed: number): void {
     }
     q.solid(0, 0, R, 3, 2, H + R);
     q.light(0, H + R + 2, 0, 'beacon', 300);
+  } else if (kind === 'lighthouse') {
+    // whitewashed brick tower on a point, black lantern room, the keeper's house at its foot
+    const H = 34,
+      n = far ? 10 : near ? 28 : 16,
+      shaft = (y: number) => 4.4 - (1.7 * y) / H;
+    b.use(MAT.CONCRETE, 1, s);
+    b.cyl(0, 0, 5.6, 5.4, -0.6, 0.9, n);
+    b.use(MAT.CONCRETE, 0, s);
+    b.cyl(0, 0, shaft(0.9), shaft(H - 1.4), 0.9, H - 1.4, n, false);
+    b.use(MAT.GLOSS, 30, s);
+    b.cyl(0, 0, shaft(H - 1.4), 3.9, H - 1.4, H, n, false);
+    b.cyl(0, 0, 3.95, 3.95, H, H + 0.22, n);
+    b.cyl(0, 0, 1.95, 1.95, H + 0.2, H + 1.2, n, false);
+    b.use(MAT.GLASS, 23, s, 200);
+    b.cyl(0, 0, 1.85, 1.85, H + 1.2, H + 3.3, far ? 8 : 12, false);
+    b.use(MAT.GLOSS, 30, s);
+    b.cyl(0, 0, 2.35, 0.3, H + 3.3, H + 4.9, n);
+    b.cyl(0, 0, 0.32, 0.05, H + 4.8, H + 6.6, 6);
+    if (near) {
+      for (let i = 0; i < 24; i++) {
+        const a = (i / 24) * 2 * Math.PI,
+          e = ((i + 1) / 24) * 2 * Math.PI,
+          A = [Math.cos(a) * 3.8, Math.sin(a) * 3.8],
+          E = [Math.cos(e) * 3.8, Math.sin(e) * 3.8];
+        b.beam([A[0], H + 0.2, A[1]], [A[0], H + 1.3, A[1]], 0.05);
+        for (const y of [0.75, 1.3]) b.beam([A[0], H + y, A[1]], [E[0], H + y, E[1]], 0.05);
+        if (i % 2 === 0) b.beam([A[0] * 0.49, H + 1.2, A[1] * 0.49], [A[0] * 0.49, H + 3.3, A[1] * 0.49], 0.07);
+      }
+      // stair windows climbing around the shaft, and the door
+      for (let i = 0; i < 5; i++) {
+        const a = 0.5 + i * 1.9,
+          y = 6 + i * 5.2,
+          R = shaft(y) + 0.02,
+          t = [-Math.sin(a) * 0.42, Math.cos(a) * 0.42],
+          c = [Math.cos(a) * R, Math.sin(a) * R];
+        b.use(MAT.GLASS, 22, s, 60);
+        b.quad(
+          [c[0] + t[0], y, c[1] + t[1]],
+          [c[0] - t[0], y, c[1] - t[1]],
+          [c[0] - t[0], y + 1.5, c[1] - t[1]],
+          [c[0] + t[0], y + 1.5, c[1] + t[1]],
+        );
+      }
+      b.use(MAT.WOOD, 36, s);
+      b.box(4.3, 0, 0.5, 1.5, 0.9, 3.3);
+    }
+    // the house, a store and a fence of white pickets
+    b.use(MAT.HOUSE, 0, 40);
+    b.walls(17, 5, 13, 8.4, -0.5, 3.5);
+    b.walls(16, -9, 5.5, 4.6, -0.5, 2.7);
+    b.use(MAT.TILE, 13, 5);
+    b.hip(17, 5, 13, 8.4, 3.5, 0.5, 0.7);
+    b.hip(16, -9, 5.5, 4.6, 2.7, 0.5, 0.4);
+    q.solid(0, 0, 4.4, 4.4, 0, H + 5);
+    q.solid(17, 5, 6.5, 4.2, 0, 5.5);
+    q.light(0, H + 2.2, 0, 'sweep', 900000);
   } else {
     // waterfront museum: stacked trays under a wide canopy
     plaza();

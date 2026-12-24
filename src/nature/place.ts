@@ -3,6 +3,7 @@ import { smooth, hyp } from '../core/math';
 import { Rng } from '../core/rng';
 import { corridor, roadside } from '../city/corridor';
 import { footprints } from '../city/chunk';
+import { courses, golfWood, openGround } from '../city/golf';
 import { TURN, hoods } from '../city/hoods';
 import type { VLot } from '../city/hoods';
 import { LANDMARKS, onPlaza } from '../city/landmarks';
@@ -88,7 +89,8 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
   };
   // ---- open country, parks and golf courses: jittered grid thinned by cover
   const n = 60,
-    urban = gridAt(cx, cz) || gridAt(x0, z0) || gridAt(x0 + 512, z0 + 512);
+    urban = gridAt(cx, cz) || gridAt(x0, z0) || gridAt(x0 + 512, z0 + 512),
+    golf = urban ? courses(S, map).filter((c) => c.p.overlaps(x0, z0, x0 + 512, z0 + 512, 0)) : [];
   for (let j = 0; j < n; j++)
     for (let i = 0; i < n; i++) {
       const u = r.next(),
@@ -125,8 +127,12 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
         fine = noise2(x / 13, z / 13, 58);
       let p: number;
       if (park === K.PARK) p = 0.1 + 0.75 * smooth(-0.02, 0.12, grove(x, z));
-      else if (park === K.GOLF) p = 0.03 + 0.7 * smooth(0.05, 0.2, grove(x, z));
-      else if (park) p = 0.42;
+      else if (park === K.GOLF) {
+        // rows of trees between the fairways, woods where nobody plays
+        const free = openGround(golf, x, z);
+        if (free < 9) continue;
+        p = smooth(9, 20, free) * (0.06 + 0.64 * golfWood(grove(x, z), free));
+      } else if (park) p = 0.42;
       else if (lots.length || lanes.length) p = taken(x, z) ? 0 : 0.4;
       else
         p = Math.max(

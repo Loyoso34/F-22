@@ -1,6 +1,7 @@
 import { DEG, hyp } from '../core/math';
 import { MAT, MeshBuf } from '../city/mesh';
 import { buildWall, seawalls } from '../city/seawall';
+import { GATE } from '../world/design';
 import type { Airfield } from '../world/design';
 import type { WorldShape } from '../world/shape';
 
@@ -471,25 +472,33 @@ export function perimeter(a: Airfield, c: Clutter, S: WorldShape, D: (x: number,
         out = S.at(m[0] - o[0] * 26, m[1] - o[1] * 26);
       if (out < 0.8 || Math.abs(S.at(m[0], m[1]) - y) > 0.6) continue;
       // chain link seen edge-on is a veil: one wide translucent ribbon, rails, three strands of wire and a post every 4 m
-      W.push(p[0], y + 1.22, p[1], q[0], y + 1.22, q[1], 1.18, 10.62);
-      W.push(p[0], y + 2.42, p[1], q[0], y + 2.42, q[1], 0.024, 0.9);
-      for (const e of [0, 1, 2])
-        W.push(
-          p[0] - o[0] * e * 0.12,
-          y + 2.55 + e * 0.13,
-          p[1] - o[1] * e * 0.12,
-          q[0] - o[0] * e * 0.12,
-          y + 2.55 + e * 0.13,
-          q[1] - o[1] * e * 0.12,
-          0.004,
-          0.7,
-        );
-      const np = 12;
-      for (let e = 0; e < np; e++) {
-        const t = f(e / np, p, q);
-        W.push(t[0], y - 0.1, t[1], t[0], y + 2.45, t[1], 0.035, 0.85);
-        W.push(t[0], y + 2.45, t[1], t[0] - o[0] * 0.3, y + 2.84, t[1] - o[1] * 0.3, 0.02, 0.85);
-      }
+      const fence = (p: number[], q: number[]) => {
+        W.push(p[0], y + 1.22, p[1], q[0], y + 1.22, q[1], 1.18, 10.62);
+        W.push(p[0], y + 2.42, p[1], q[0], y + 2.42, q[1], 0.024, 0.9);
+        for (const e of [0, 1, 2])
+          W.push(
+            p[0] - o[0] * e * 0.12,
+            y + 2.55 + e * 0.13,
+            p[1] - o[1] * e * 0.12,
+            q[0] - o[0] * e * 0.12,
+            y + 2.55 + e * 0.13,
+            q[1] - o[1] * e * 0.12,
+            0.004,
+            0.7,
+          );
+        const np = Math.max(1, Math.round(hyp(q[0] - p[0], q[1] - p[1]) / 4));
+        for (let e = 0; e < np; e++) {
+          const t = f(e / np, p, q);
+          W.push(t[0], y - 0.1, t[1], t[0], y + 2.45, t[1], 0.035, 0.85);
+          W.push(t[0], y + 2.45, t[1], t[0] - o[0] * 0.3, y + 2.84, t[1] - o[1] * 0.3, 0.02, 0.85);
+        }
+      };
+      if (a.id === 'halcyon' && hyp(m[0] - GATE.x * 1000, m[1] - GATE.z * 1000) < 20) {
+        // the main gate stands in the middle of this stretch
+        const w = 16.3 / hyp(q[0] - p[0], q[1] - p[1]);
+        fence(p, f(0.5 - w, p, q));
+        fence(f(0.5 + w, p, q), q);
+      } else fence(p, q);
       const r = f(s / k, R0, R1),
         v = f((s + 1) / k, R0, R1),
         rm = f((s + 0.5) / k, R0, R1);

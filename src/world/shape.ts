@@ -1,12 +1,12 @@
 import type { Rdt } from '../core/rdt';
-import { clamp, sat, smooth, hyp } from '../core/math';
+import { clamp, lerp, sat, smooth, hyp } from '../core/math';
 import { SURF } from '../sim/gear';
-import { AIRFIELDS, LAKES, PLAYA, SHAPES } from './design';
+import { AIRFIELDS, LAKES, PITS, PLAYA, SHAPES } from './design';
 import type { Pt } from './design';
 import { G, fbm2, gully, noise2 } from './noise';
 import { BiomeRaster, HeightRaster } from './raster';
 import type { RasterMeta } from './raster';
-import { BlockMap, gridAt, toGrid } from '../city/lattice';
+import { BlockMap, GRIDS, gridAt, toGrid, toWorld } from '../city/lattice';
 import { RoadNet } from './roads';
 
 export interface WorldData {
@@ -73,7 +73,8 @@ export class Poly {
 }
 export interface Fill {
   p: Poly;
-  kind: 'fill' | 'cut';
+  kind: 'fill' | 'cut' | 'pit';
+  /** height of the ground, of the bed, or of the water in a pit */
   h: number;
   edge: number;
   name?: string;
@@ -101,12 +102,34 @@ export interface AirfieldGeo {
 
 /** River segments: ax az dx dz halfwidth0 halfwidth1 level0 level1 */
 const RS = 10,
-  CELL = 1024;
+  CELL = 1024,
+  /** the sea takes over where a river stands lower than this, in metres */
+  TIDE = 0.35;
 /** Water level a share t along a segment, following the slopes at both of its ends. */
 const riverLevel = (R: Float64Array, i: number, t: number) => {
   const u = 1 - t;
   return u * u * ((1 + 2 * t) * R[i + 6] + t * R[i + 8]) + t * t * ((3 - 2 * t) * R[i + 7] - u * R[i + 9]);
 };
+
+/** Shore of a flooded pit between four lines of the street grid: straight sides, round corners, edges worn by the years. */
+function shoreline([i0, j0, i1, j1]: readonly number[]): Poly {
+  const g = GRIDS[0],
+    n = 48,
+    o = [0, 0],
+    hu = ((i1 - i0) * g.cu) / 2 - 28,
+    hv = ((j1 - j0) * g.cv) / 2 - 58;
+  return new Poly(
+    Array.from({ length: n }, (_, k) => {
+      const a = (k / n) * 2 * Math.PI,
+        c = Math.cos(a),
+        s = Math.sin(a),
+        m = (0.95 + 0.09 * noise2(c * 1.7 + i0 * 5.3, s * 1.7 + j0 * 3.7, 87)) / (c ** 6 + s ** 6) ** (1 / 6);
+      toWorld(g, ((i0 + i1) / 2) * g.cu + c * m * hu, ((j0 + j1) / 2) * g.cv + s * m * hv, o);
+      return [o[0], o[1]] as Pt;
+    }),
+    1,
+  );
+}
 
 /** Everything needed to know the ground anywhere. One instance per thread. */
 export class WorldShape {
@@ -117,6 +140,8 @@ export class WorldShape {
   readonly fills: Fill[];
   readonly fields: AirfieldGeo[];
   readonly river: Float64Array;
+  /** share of river water at both ends of every segment that the sea reaches; none where the river stands above it */
+  private readonly brown: Float32Array;
   private readonly hash = new Map<number, number[]>();
   /** outputs of the last at() / finish() call */
   h = 0;
@@ -142,6 +167,12 @@ export class WorldShape {
     this.canyon = new HeightRaster(d.canyon as never, d.meta.canyon);
     this.biome = new BiomeRaster(d.biome, d.meta.biome);
     this.fills = SHAPES.map((s) => ({ p: new Poly(s.pts), kind: s.kind, h: s.h, edge: s.edge, name: s.name }));
+    for (const boxes of PITS) {
+      const p = boxes.map(shoreline);
+      let low = 1e9;
+      for (const { s } of p) for (let i = 0; i < s.length; i += 4) low = Math.min(low, this.base(s[i], s[i + 1]));
+      for (const q of p) this.fills.push({ p: q, kind: 'pit', h: low - 1.2, edge: 16, name: 'lake' });
+    }
     this.fields = AIRFIELDS.map((a) => {
       const strip = (p: Pt, q: Pt, w: number, surf: number, ext = 0): Strip => {
         const dx = q[0] - p[0],
@@ -193,7 +224,26 @@ export class WorldShape {
       off = Array.from({ length: n + 1 }, (_, i) => v.getUint32(8 + i * 4, true)),
       b = 8 + (n + 1) * 4;
     const at = (i: number, k: number) => v.getFloat32(b + (i * 4 + k) * 4, true),
-      out: number[] = [];
+      out: number[] = [],
+      brown: number[] = [],
+      half = Float64Array.from({ length: off[n] }, (_, i) => at(i, 2) / 2);
+    // a river that ends in another one must not bulge out of its far bank
+    for (let r = 0; r < n; r++)
+      for (let e = off[r + 1] - 1; e > off[r] + 1; e--) {
+        let room = 0;
+        for (let q = 0; q < n; q++)
+          for (let i = q === r ? off[n] : off[q]; i < off[q + 1] - 1; i++) {
+            const ex = at(i + 1, 0) - at(i, 0),
+              ez = at(i + 1, 1) - at(i, 1),
+              px = at(e, 0) - at(i, 0),
+              pz = at(e, 1) - at(i, 1);
+            if (Math.abs(px) > 1500 || Math.abs(pz) > 1500) continue;
+            const t = sat((px * ex + pz * ez) / (ex * ex + ez * ez));
+            room = Math.max(room, lerp(at(i, 2), at(i + 1, 2), t) / 2 - hyp(px - ex * t, pz - ez * t));
+          }
+        if (room <= 0) break;
+        half[e] = Math.min(half[e], Math.max(3, room));
+      }
     // levels run through the given points as a smooth curve that never rises: a kink in the surface would show as a line across the water
     const len = (i: number) => hyp(at(i + 1, 0) - at(i, 0), at(i + 1, 1) - at(i, 1)) || 1,
       fall = (i: number) => (at(i + 1, 3) - at(i, 3)) / len(i);
@@ -207,20 +257,27 @@ export class WorldShape {
       return p * q <= 0 ? 0 : (3 * (a + c)) / ((2 * c + a) / p + (c + 2 * a) / q);
     };
     for (let r = 0; r < n; r++)
-      for (let i = off[r]; i < off[r + 1] - 1; i++)
+      for (let i = off[r], tidal = 0; i < off[r + 1] - 1; i++) {
+        // where the tide comes up a river, its brown water thins out on the way to the sea
+        const share = () => 1 - 0.65 * smooth(0, 3000, tidal);
+        brown.push(share());
+        if (at(i + 1, 3) <= TIDE) tidal += len(i);
+        brown.push(share());
         out.push(
           at(i, 0),
           at(i, 1),
           at(i + 1, 0) - at(i, 0),
           at(i + 1, 1) - at(i, 1),
-          at(i, 2) / 2,
-          at(i + 1, 2) / 2,
+          half[i],
+          half[i + 1],
           at(i, 3),
           at(i + 1, 3),
           slope(i, r) * len(i),
           slope(i + 1, r) * len(i),
         );
+      }
     this.river = new Float64Array(out);
+    this.brown = new Float32Array(brown);
     for (let i = 0; i < out.length; i += RS) {
       const M = 420,
         x0 = Math.min(out[i], out[i] + out[i + 2]) - M,
@@ -326,6 +383,14 @@ export class WorldShape {
         level = l.level;
       }
     }
+    for (const f of this.fills)
+      if (f.kind === 'pit' && f.p.near(x, z, b)) {
+        const d = -f.p.sd(x, z);
+        if (d < b) {
+          b = d;
+          level = f.h;
+        }
+      }
     this.nearRiver(x, z, this.riversIn(x - reach, z - reach, x + reach, z + reach));
     return this.rb < b ? this.rl : level;
   }
@@ -357,9 +422,22 @@ export class WorldShape {
     }
     this.rb = b;
   }
-  /** Rasterise river distance, half width and level onto a grid; far cheaper than per-sample searches on large tiles. */
-  riverGrid(x0: number, z0: number, cell: number, n: number, rb: Float32Array, rh: Float32Array, rl: Float32Array) {
+  /**
+   * Rasterise river distance, half width, level and the share of river water in the sea onto a grid; far cheaper than
+   * per-sample searches on large tiles.
+   */
+  riverGrid(
+    x0: number,
+    z0: number,
+    cell: number,
+    n: number,
+    rb: Float32Array,
+    rh: Float32Array,
+    rl: Float32Array,
+    rf: Float32Array,
+  ) {
     rb.fill(1e9);
+    rf.fill(0);
     const x1 = x0 + n * cell,
       z1 = z0 + n * cell,
       R = this.river,
@@ -392,6 +470,7 @@ export class WorldShape {
             rb[o] = d;
             rh[o] = w;
             rl[o] = riverLevel(R, i, t);
+            rf[o] = rl[o] > TIDE ? 0 : lerp(this.brown[(i / RS) * 2], this.brown[(i / RS) * 2 + 1], t);
           }
         }
     }
@@ -532,14 +611,25 @@ export class WorldShape {
       }
       // where the ground beside it is lower than the water, a river runs between banks of its own
       const lip = clamp(spacing * 1.5, 12, 40);
-      if (!lake && b >= 0 && b < lip && rl > 0.35) h = Math.max(h, rl + 0.45);
-      if (rl > 0.35 && b < Math.max(30, spacing) && (b < lip || h > rl)) {
+      if (!lake && b >= 0 && b < lip && rl > TIDE) h = Math.max(h, rl + 0.45);
+      if (rl > TIDE && b < Math.max(30, spacing) && (b < lip || h > rl)) {
         this.water = rl;
         this.inland = true;
       }
     }
     // --- artificial land and basins
     for (const f of fills) {
+      if (f.kind === 'pit') {
+        const lip = clamp(spacing * 1.5, 12, 40);
+        if (!f.p.near(x, z, lip)) continue;
+        const d = f.p.sd(x, z);
+        if (d < -lip) continue;
+        if (d >= 0) h = Math.min(h, f.h - 0.5 - 5 * smooth(0, 40, d));
+        else if (h > f.h) h += (f.h + 0.6 - h) * smooth(-lip, 0, d);
+        this.water = f.h;
+        this.inland = true;
+        continue;
+      }
       const e = Math.max(f.edge, spacing * 0.6),
         m = f.kind === 'fill' && h > 0.8 ? 30 : e;
       if (!f.p.near(x, z, m)) continue;

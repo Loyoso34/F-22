@@ -3,7 +3,7 @@
  * grading, painting, planting, traffic and landing on decks. Deterministic, built once per thread.
  */
 import { clamp, lerp, sat, smooth, hyp } from '../core/math';
-import { ROADS } from './design';
+import { AIRFIELDS, ROADS } from './design';
 
 export type PathKind = 'freeway' | 'causeway' | 'rural' | 'ramp';
 export interface Bridge {
@@ -115,11 +115,11 @@ function foot(p: Path, x: number, z: number) {
   }
   return o;
 }
-/** Leads one end of a profile to a given height, over a stretch long enough to stay easy to drive. */
-function settle(p: Path, end: 0 | 1, y: number) {
+/** Leads one end of a profile to a given height, over a stretch long enough to stay easy to drive: `rate` metres a sample. */
+function settle(p: Path, end: 0 | 1, y: number, rate = 0.45) {
   const e = end ? p.n - 1 : 0,
     d = y - p.y[e],
-    k = Math.min(p.n - 1, Math.max(5, Math.ceil(Math.abs(d) / 0.45)));
+    k = Math.min(p.n - 1, Math.max(5, Math.ceil(Math.abs(d) / rate)));
   for (let i = 0; i < k; i++) p.y[end ? e - i : i] += d * smooth(k, 0, i);
 }
 
@@ -161,7 +161,8 @@ export class RoadNet {
   y = 0;
   constructor(ground: Ground) {
     const joins: { p: Path; main: Path }[] = [],
-      crossings: { p: Path; at: readonly (readonly number[])[] }[] = [];
+      crossings: { p: Path; at: readonly (readonly number[])[] }[] = [],
+      gates: Path[] = [];
     for (const r of ROADS) {
       if (r.grid) continue;
       const main = r.from ? this.paths.find((q) => q.name === r.from) : undefined,
@@ -170,6 +171,7 @@ export class RoadNet {
       p.flow = r.flow ?? 1;
       if (main) joins.push({ p, main });
       if (r.open) crossings.push({ p, at: r.open });
+      if (r.gate) gates.push(p);
       for (const b of r.bridges ?? [])
         p.bridges.push({
           i0: Math.round(b.a * (p.n - 1)),
@@ -190,6 +192,7 @@ export class RoadNet {
       settle(p, 1, p.g[p.n - 1] + 0.14);
       main.gaps.push([f.s - p.w / 2, f.s + p.w / 2, side]);
     }
+    for (const p of gates) settle(p, 1, AIRFIELDS.find((a) => a.id === 'halcyon')!.elev + 0.03, 0.3);
     for (const { p, at } of crossings) {
       const f = at.map((q) => foot(p, q[0] * 1000, q[1] * 1000));
       land(p, f);

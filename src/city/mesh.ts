@@ -185,6 +185,10 @@ export class MeshBuf {
     this.d[a + 3] = this.ext;
     return k;
   }
+  /** Set the share of open sky at a vertex already added. */
+  shade(k: number, ao: number) {
+    this.n[k * 4 + 3] = ao * 127;
+  }
   tri(a: number, b: number, c: number) {
     if (this.ni + 6 > this.i.length) this.grow();
     this.i[this.ni++] = a;

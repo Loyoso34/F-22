@@ -74,7 +74,8 @@ const base = new Float32Array(B * B),
   IN = new Uint8Array(CN * CN);
 const RB = new Float32Array(CN * CN),
   RH = new Float32Array(CN * CN),
-  RL = new Float32Array(CN * CN);
+  RL = new Float32Array(CN * CN),
+  RF = new Float32Array(CN * CN);
 /** How far the terrain lies below airfield pavement, in metres. */
 export const SUNK = 0.25;
 /** A corner of a low shore, whose waterline comes from the mesh. Quays and cliffs stand higher and keep their own. */
@@ -228,6 +229,17 @@ class Shoreline {
   }
 }
 const shore = new Shoreline();
+/** Is there sea within reach of a low tile that has none itself? */
+const coastal = (S: WorldShape, x0: number, z0: number, size: number) => {
+  const n = Math.ceil((size + 2 * SURF) / 64);
+  for (let j = 0; j <= n; j++)
+    for (let i = 0; i <= n; i++) {
+      const x = x0 - SURF + i * 64,
+        z = z0 - SURF + j * 64;
+      if ((x < x0 || x > x0 + size || z < z0 || z > z0 + size) && S.at(x, z) < 0 && !S.inland) return true;
+    }
+  return false;
+};
 
 /** Build one terrain tile: corner heights (own detail level, parent's level) and two packed surface maps. */
 export function makeTile(S: WorldShape, x0: number, z0: number, size: number, painter?: Painter): Tile {
@@ -249,7 +261,7 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
       }
   }
   // --- full heights at the cell corners
-  S.riverGrid(x0 - BORDER * cell, z0 - BORDER * cell, cell, CN, RB, RH, RL);
+  S.riverGrid(x0 - BORDER * cell, z0 - BORDER * cell, cell, CN, RB, RH, RL, RF);
   const sh = S.shapesIn(x0, z0, x1, z1, Math.max(220, 3 * cell)),
     g = clamp(Math.round(24 / cell), 1, M);
   let lo = 1e9,
@@ -347,7 +359,17 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
     }
 
   shore.on = false;
-  if (sea && cell < 40 && hi > -9) shore.build(S, x0, z0, size, cell);
+  if (cell < 40 && hi > -9 && (sea || (lo < 2.4 && coastal(S, x0, z0, size)))) shore.build(S, x0, z0, size, cell);
+  // a beach is a strip along the water, wide where the swell comes in, however far the low ground behind it may reach
+  const strand = (x: number, z: number, i: number, j: number, swell: number) => {
+    if (cell < 40) return shore.on ? smooth(-60 - 100 * swell, -26 - 46 * swell, shore.at(x, z)) : 0;
+    const r = cell < 100 ? 1 : 0;
+    for (let b = Math.max(0, j - r); b <= Math.min(CN - 1, j + 1 + r); b++)
+      for (let a = Math.max(0, i - r); a <= Math.min(CN - 1, i + 1 + r); a++)
+        if (H[b * CN + a] < 0 && !IN[b * CN + a]) return Math.min(1, (42 + 70 * swell) / cell);
+    return 0;
+  };
+  const jetties = sh.f.filter((f) => f.name === 'jetty');
   // --- surface maps at cell centres
   const maps = new Uint8Array(TN * TN * 8),
     n = TN,
@@ -423,10 +445,32 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
         // the bank reads this too, between here and the next cell of land; near the sea the ocean takes it for the swell
         maps[t * 4 + 3] = (wl > 3 ? ao : e) * 255 + 0.5;
         if (inl) fresh(x, z, -dep, smooth(30, -10, BK[k]), moist, cell, t);
-        else seabed(x, z, -dep, murk * smooth(70, 18, -dep), e, wet, cell, t);
+        else {
+          seabed(x, z, -dep, murk * smooth(70, 18, -dep), e, wet, cell, t);
+          if (RF[k] > 0) {
+            // river water keeps its colour in the estuary and spreads in front of the mouth in ragged tongues
+            const R = Math.min(420, 8 * RH[k]),
+              f =
+                RF[k] *
+                smooth(
+                  R,
+                  0,
+                  RB[k] + (cell < 60 ? 0.3 * R * fbm2(x / 210, z / 210, 3, 98) * smooth(0, 0.3 * R, RB[k]) : 0),
+                );
+            if (f > 0.004) {
+              const o = t * 3,
+                [r, g, b] = [rgb[o], rgb[o + 1], rgb[o + 2]];
+              fresh(x, z, -dep, 1, moist, cell, t);
+              rgb[o] = lerp(r, rgb[o], f);
+              rgb[o + 1] = lerp(g, rgb[o + 1], f);
+              rgb[o + 2] = lerp(b, rgb[o + 2], f);
+            }
+          }
+        }
         mat[t] = inl ? 0 : shore.on ? Math.sqrt(clamp(shore.at(x, z) / SURF, 0, 1)) : 1;
       } else {
         maps[t * 4 + 3] = ao * 255 + 0.5;
+        const swell = inl ? 0 : ex.at(x, z);
         ground(
           x,
           z,
@@ -440,12 +484,21 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
           BK[k],
           cell,
           S.metro.inside(x, z),
-          inl ? 0 : ex.at(x, z),
+          swell,
           t,
           far,
           sh.a.reduce((q, f) => Math.max(q, smooth(-60, -25, f.ground.sd(x, z))), 0),
           S.clay(x, z),
+          dep < 2.4 && !inl ? strand(x, z, i, j, swell) : 0,
         );
+        for (const f of jetties) {
+          // rubble mounds: the stones between the ones that are modelled
+          const q = smooth(7, 3, f.p.sd(x, z)),
+            v = 0.8 + 0.35 * noise2(x / 9, z / 9, 57);
+          if (!q) continue;
+          for (let c = 0; c < 3; c++) rgb[t * 3 + c] += ([0.21, 0.195, 0.168][c] * v - rgb[t * 3 + c]) * q;
+          mat[t] += (0.25 - mat[t]) * q;
+        }
       }
     }
   if (painter) {
@@ -542,6 +595,7 @@ function ground(
   far: boolean,
   mown: number,
   lake: number,
+  strand: number,
 ) {
   const big = fbm2(x / 1900, z / 1900, 3, 51),
     mid = cell < 200 ? fbm2(x / 260, z / 260, cell < 40 ? 4 : 2, 54) : 0,
@@ -614,9 +668,13 @@ function ground(
   const rv = smooth(48, 32, bank) * smooth(0.95, 0.4, slope),
     top = 0.85 + 0.75 * exp + 0.3 * mid,
     bch =
-      smooth(top + 0.5, top - 0.1, dep) * (1 - rv) * smooth(0.32, 0.14, slope) * (met > 0 ? 1 : sat(0.55 + exp + big));
+      strand *
+      smooth(top + 0.5, top - 0.1, dep) *
+      (1 - rv) *
+      smooth(0.32, 0.14, slope) *
+      lerp(sat(0.45 + 1.2 * exp + big), 1, smooth(0, 1400, met));
   set(ALB.sand, bch * (1 - wet), 0.0);
-  set(ALB.wetSand, smooth(0.42, 0.1, dep) * 0.9 * (1 - wet) * (1 - rv), 0.0);
+  set(ALB.wetSand, strand * smooth(0.42, 0.1, dep) * 0.9 * (1 - wet) * (1 - rv), 0.0);
   set(ALB.mud, smooth(0.16, 0.02, dep) * 0.8 * wet, 0.3);
   if (rv > 0) {
     const bar = smooth(0.12, 0.36, noise2(x / 410, z / 410, 64) + 0.3 * mid) * (1 - wet),

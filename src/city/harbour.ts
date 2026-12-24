@@ -1,5 +1,6 @@
 /** The port of Solana and the marinas: quays, container yards, cranes, moored ships, tanks and piers. */
-import { SHAPES } from '../world/design';
+import { DEG } from '../core/math';
+import { BERTHS, PIERS } from '../world/design';
 import type { Build } from './buildings';
 import { NAME, board } from './parts';
 import { midrise, warehouse } from './buildings';
@@ -21,7 +22,8 @@ type Kind =
   | 'trailers'
   | 'office'
   | 'mast'
-  | 'pier';
+  | 'pier'
+  | 'yacht';
 export interface Site {
   kind: Kind;
   x: number;
@@ -134,26 +136,24 @@ const H = 2.9,
         n = Math.floor(((62 - EAST_LINE.c - y * EAST_LINE.m) / EAST_LINE.k - 1074) / 3.5);
       add('trailers', on(B, 1074 + n * 1.75, y), B.a, { n });
     }
-  // marinas: finger piers with moored boats
-  for (const m of SHAPES.filter((s) => s.kind === 'cut' && s.name === 'marina')) {
-    const xs = m.pts.map((p) => p[0] * 1000),
-      zs = m.pts.map((p) => p[1] * 1000),
-      x0 = Math.min(...xs),
-      x1 = Math.max(...xs),
-      z0 = Math.min(...zs),
-      z1 = Math.max(...zs),
-      c = Math.max(1, Math.round((z1 - z0 - 30) / 62));
-    for (let i = 0; i < c; i++)
-      add('pier', { x: x0, z: z0 + ((i + 0.5) * (z1 - z0)) / c }, Math.PI / 2, { h: 0, n: Math.floor(x1 - x0 - 34) });
-  }
-  for (const [x, z, a, l] of [
-    [3520, -5710, 0.4, 90],
-    [2210, -3180, 1.6, 110],
-    [6680, 2600, 1.55, 150],
-    [6470, -1400, 1.45, 130],
-    [5890, 5870, 3.1, 90],
-  ])
-    add('pier', { x, z }, a, { h: 0, n: l });
+  // yacht harbours: piers with moored boats, and larger yachts alongside the quays
+  for (const p of PIERS)
+    for (let i = 0; i < p.n; i++)
+      add('pier', { x: (p.foot[0] + p.step[0] * i) * 1000, z: (p.foot[1] + p.step[1] * i) * 1000 }, p.hdg * DEG, {
+        h: 0,
+        n: p.len,
+      });
+  for (const { a, b, n: count, len } of BERTHS)
+    for (let i = 0; i < count; i++) {
+      const t = i / (count - 1),
+        l = len[0] + (len[1] - len[0]) * ((i * 0.618) % 1);
+      add(
+        'yacht',
+        { x: (a[0] + (b[0] - a[0]) * t) * 1000, z: (a[1] + (b[1] - a[1]) * t) * 1000 },
+        Math.atan2(b[0] - a[0], a[1] - b[1]) + (i % 3 === 1 ? Math.PI : 0),
+        { h: 0, n: l },
+      );
+    }
 }
 export const SITES: readonly Site[] = sites;
 
@@ -259,35 +259,64 @@ export function harbour(q: Build, s: Site) {
     q.solid(0, 0, 16, 100, -2, 34);
     q.light(0, 40, -82, 'flood', 1500);
   } else if (s.kind === 'pier') {
-    // main walkway along local -z with boats on both sides
-    if (lod > 1) return;
-    const L = s.n!;
+    // floating walkway along local -z, boats on both sides, a large yacht across its end, a sloping bridge down from the quay
+    if (lod > 2) return;
+    const L = s.n!,
+      SLOT = 6.5,
+      hd = b.heading,
+      o = [b.ox, b.oy, b.oz],
+      c = Math.cos(hd),
+      t = Math.sin(hd),
+      moor = (lx: number, lz: number, a: number, len: number, d: Dice) => {
+        b.frame(o[0] + lx * c - lz * t, 0, o[2] + lx * t + lz * c, hd + a);
+        const sail = len < 20 && d.chance(0.4),
+          k = d.int(255);
+        if (lod > 1) {
+          // seen from afar a boat is its deck
+          const w = len * (sail ? 0.13 : 0.15);
+          b.use(MAT.GLOSS, sail || k % 5 ? 0 : 25, k);
+          b.quad([w, 1.2, len / 2], [w, 1.2, -len * 0.15], [-w, 1.2, -len * 0.15], [-w, 1.2, len / 2]);
+          b.quad([w, 1.2, -len * 0.15], [0.05, 1.3, -len / 2], [-0.05, 1.3, -len / 2], [-w, 1.2, -len * 0.15]);
+        } else if (sail) sailboat(b, len, k, lod, false);
+        else boat(b, 0, 0, 0, len, k, lod);
+        b.frame(o[0], o[1], o[2], hd);
+      };
     b.use(MAT.WOOD, 37, s.seed);
-    b.box(0, -L / 2, 3, L, 0.7, 1.0, true, true);
-    for (let z = 8; z < L - 6; z += lod ? 13 : 6.5)
+    b.box(0, -(L + 6) / 2, 3, L - 6, 0.7, 1.0, true, lod < 2);
+    b.box(0, -L - 1.6, 32, 3.2, 0.7, 1.0, true, lod < 2);
+    if (lod < 2) {
+      b.use(MAT.STEEL, 0, 2);
+      b.beam([0, 2.72, 3.2], [0, 1.06, -9], 1.5, 0.12);
+      if (!lod)
+        for (const e of [-0.74, 0.74]) {
+          b.beam([e, 3.7, 3.2], [e, 2.05, -9], 0.06);
+          for (let i = 0; i <= 6; i++) {
+            const y = 2.72 - (1.66 * i) / 6,
+              z = 3.2 - (12.2 * i) / 6;
+            b.beam([e, y, z], [e, y + 0.98, z], 0.05);
+          }
+        }
+    }
+    for (let k = 1; k * SLOT < L - 18; k++)
       for (const e of [-1, 1]) {
-        const k = Math.round(z / 6.5);
+        const z = 9 + k * SLOT,
+          d = new Dice(s.seed * 64 + k * 2 + (e > 0 ? 1 : 0), 71);
         if ((k & 1) === 0 && !lod) {
           b.use(MAT.WOOD, 37, k);
           b.box(e * 7.4, -z, 12, 0.9, 0.7, 0.95, true, true);
           b.use(MAT.CONCRETE, 0, 1);
           b.cyl(e * 13.2, -z, 0.17, 0.17, -2, 2.4, 6);
         }
-        if (r.chance(0.8)) {
-          const len = r.range(7.5, 12.8),
-            sail = r.chance(0.4),
-            hd = b.heading,
-            o = [b.ox, b.oy, b.oz];
-          const lx = e * (2.6 + len / 2),
-            lz = -z - 3.2,
-            c = Math.cos(hd),
-            t = Math.sin(hd);
-          b.frame(o[0] + lx * c - lz * t, 0, o[2] + lx * t + lz * c, hd + (e * Math.PI) / 2);
-          if (sail) sailboat(b, len, r.int(255), Math.max(lod, 0), false);
-          else boat(b, 0, 0, 0, len, r.int(255), lod);
-          b.frame(o[0], o[1], o[2], hd);
+        if (d.chance(0.82)) {
+          const len = d.range(8, 13.5);
+          moor(e * (2.4 + len / 2), -z - 3.2, (e * Math.PI) / 2, len, d);
         }
       }
-    if (lod === 0) for (let z = 10; z < L; z += 24) q.light(0, 3.4, -z, 'lamp', 220);
+    const d = new Dice(s.seed, 72),
+      len = d.range(24, 31);
+    moor(d.range(-2, 2), -L - 4 - len * 0.12, d.chance(0.5) ? Math.PI / 2 : -Math.PI / 2, len, d);
+    for (let z = 10; z < L; z += lod ? 48 : 24) q.light(0, 3.4, -z, 'lamp', lod ? 440 : 220);
+  } else if (s.kind === 'yacht') {
+    if (lod < 3) boat(b, 0, 0, 0, s.n!, s.seed & 255, Math.min(lod, 1));
   }
 }

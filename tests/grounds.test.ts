@@ -1,0 +1,182 @@
+/// <reference types="node" />
+import { readFileSync } from 'node:fs';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { corridor, useRoads } from '../src/city/corridor';
+import { courses, foot } from '../src/city/golf';
+import type { Course } from '../src/city/golf';
+import { BlockMap, FLAG, GRIDS, K, gridAt, inStreet, toGrid, toWorld } from '../src/city/lattice';
+import { AIRFIELDS, GATE, PIERS, PITS } from '../src/world/design';
+import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
+import type { WorldData } from '../src/world/shape';
+import { WorldShape } from '../src/world/shape';
+
+let D: WorldData, S: WorldShape, map: BlockMap, golf: Course[];
+beforeAll(async () => {
+  const f: Record<string, Uint8Array> = {};
+  for (const n of WORLD_FILES)
+    f[n] = new Uint8Array(readFileSync(new URL('../public/assets/world/' + n, import.meta.url)));
+  D = await decodeWorld(f);
+  S = new WorldShape(D);
+  useRoads(S.roads);
+  map = BlockMap.from(D.blocks!);
+  golf = courses(S, map);
+});
+const w = [0, 0];
+/** Can a boat get `far` metres away from a point, over water at least `deep` metres deep? */
+function sails(x: number, z: number, far: number, deep = 0.5): boolean {
+  const C = 14,
+    seen = new Set([0]),
+    q = [[0, 0]];
+  while (q.length) {
+    const [i, j] = q.pop()!;
+    if (Math.hypot(i, j) * C > far) return true;
+    for (const [a, b] of [
+      [i + 1, j],
+      [i - 1, j],
+      [i, j + 1],
+      [i, j - 1],
+    ]) {
+      const k = b * 4096 + a;
+      if (seen.has(k) || S.at(x + a * C, z + b * C) > -deep || S.inland) continue;
+      seen.add(k);
+      q.push([a, b]);
+    }
+  }
+  return false;
+}
+
+describe('golf courses', () => {
+  it('have a club house and enough holes, all on their own dry grass', () => {
+    for (const { p, route } of golf) {
+      expect(route.club).not.toBeNull();
+      expect(route.holes.length).toBeGreaterThanOrEqual(7);
+      for (const h of route.holes)
+        for (let i = 0; i < h.line.length; i += 2) {
+          const [x, z] = [h.line[i], h.line[i + 1]],
+            g = gridAt(x, z)!;
+          expect(p.sd(x, z)).toBeGreaterThan(30);
+          expect(S.at(x, z)).toBeGreaterThan(1);
+          expect(S.inland).toBeFalsy();
+          expect(corridor(x, z)).toBeGreaterThan(20);
+          toGrid(g, x, z, w);
+          const a = Math.floor(w[0] / g.cu),
+            b = Math.floor(w[1] / g.cv),
+            k = map.index(g, a, b);
+          expect(map.d[k]).toBe(K.GOLF);
+          expect(inStreet(g, a, b, w[0] - a * g.cu, w[1] - b * g.cv, map.d[k + 1], 10)).toBeFalsy();
+        }
+    }
+  });
+  it('never cross two fairways, nor lead one over the club house', () => {
+    for (const { route } of golf)
+      route.holes.forEach((h, n) => {
+        for (let i = 0; i < h.line.length; i += 2) {
+          const [x, z] = [h.line[i], h.line[i + 1]];
+          expect(Math.hypot(x - route.club!.x, z - route.club!.z)).toBeGreaterThan(55);
+          route.holes.forEach((o, m) => {
+            if (m !== n) expect(foot(o, x, z).d, `holes ${n + 1} and ${m + 1}`).toBeGreaterThan(35);
+          });
+        }
+      });
+  });
+});
+
+describe('lakes in the suburbs', () => {
+  it('lie a little below the gardens around them, far from the main roads', () => {
+    const lakes = S.fills.filter((f) => f.kind === 'pit');
+    expect(lakes.length).toBe(PITS.flat().length);
+    for (const { p, h } of lakes) {
+      expect(S.at((p.x0 + p.x1) / 2, (p.z0 + p.z1) / 2)).toBeLessThan(h - 3);
+      expect(S.inland).toBeTruthy();
+      expect(S.water).toBe(h);
+      for (let i = 0; i < p.s.length; i += 4) {
+        const [x, z, ex, ez] = p.s.subarray(i, i + 4),
+          l = Math.hypot(ex, ez),
+          X = x + (ez / l) * 18,
+          Z = z - (ex / l) * 18;
+        expect(corridor(x, z)).toBeGreaterThan(60);
+        if (lakes.some((f) => f.p.sd(X, Z) > -14)) continue; // the arm of the lake begins here
+        expect(S.at(X, Z)).toBeGreaterThan(h + 0.5);
+        expect(S.at(X, Z)).toBeLessThan(h + 3.5);
+      }
+    }
+  });
+  it('are left alone by every street', () => {
+    const g = GRIDS[0];
+    let n = 0;
+    for (const box of PITS.flat())
+      for (let i = box[0] - 1; i <= box[2]; i++)
+        for (let j = box[1] - 1; j <= box[3]; j++) {
+          const f = map.d[map.index(g, i, j) + 1];
+          for (const [flag, u, v, du, dv] of [
+            [FLAG.N, i, j, 1, 0],
+            [FLAG.S, i, j + 1, 1, 0],
+            [FLAG.W, i, j, 0, 1],
+            [FLAG.E, i + 1, j, 0, 1],
+          ]) {
+            if (!(f & flag)) continue;
+            n++;
+            for (let t = 0; t <= 1; t += 0.05) {
+              toWorld(g, (u + du * t) * g.cu, (v + dv * t) * g.cv, w);
+              const y = S.at(w[0], w[1]);
+              expect(!S.inland || y > S.water, `street at ${w.map(Math.round)}`).toBeTruthy();
+            }
+          }
+        }
+    expect(n).toBeGreaterThan(300);
+  });
+});
+
+describe('harbours, gate and river mouths', () => {
+  it('has every pier start at a quay and its boats in deep water', () => {
+    for (const { foot: f, step, n, hdg, len } of PIERS)
+      for (let i = 0; i < n; i++) {
+        const x = (f[0] + step[0] * i) * 1000,
+          z = (f[1] + step[1] * i) * 1000,
+          s = Math.sin((hdg * Math.PI) / 180),
+          c = -Math.cos((hdg * Math.PI) / 180);
+        expect(S.at(x - s * 6, z - c * 6), `pier at ${x}, ${z}`).toBeGreaterThan(1);
+        for (let d = 20; d <= len; d += 8)
+          for (const o of [-20, 0, 20])
+            expect(S.at(x + s * d + c * o, z + c * d - s * o), `pier at ${x}, ${z}: ${d}, ${o}`).toBeLessThan(-1.2);
+      }
+  });
+  it('has every marina open to the sea', () => {
+    for (const f of S.fills.filter((q) => q.name === 'marina' && q.kind === 'cut')) {
+      let wet = 0;
+      for (let x = f.p.x0 + 12; x < f.p.x1; x += 40)
+        for (let z = f.p.z0 + 12; z < f.p.z1; z += 40) {
+          if (f.p.sd(x, z) < 10 || S.at(x, z) > -1.8) continue;
+          wet++;
+          expect(sails(x, z, 1500, 1.8), `marina at ${x}, ${z}`).toBeTruthy();
+        }
+      expect(wet).toBeGreaterThan(0);
+    }
+  });
+  it('brings the highway down to the ground at the gate of the air base', () => {
+    const base = AIRFIELDS.find((a) => a.id === 'halcyon')!,
+      ends = S.roads.paths.map((r) => ({
+        d: Math.hypot(r.x[r.n - 1] - GATE.x * 1000, r.z[r.n - 1] - GATE.z * 1000),
+        r,
+      })),
+      { d, r } = ends.reduce((a, b) => (b.d < a.d ? b : a));
+    expect(d).toBeLessThan(2);
+    expect(Math.abs(r.y[r.n - 1] - base.elev)).toBeLessThan(0.15);
+  });
+  it('lets every river reach the open sea or another river', () => {
+    const d = D.rivers,
+      v = new DataView(d.buffer, d.byteOffset),
+      n = v.getUint32(0, true),
+      off = Array.from({ length: n + 1 }, (_, i) => v.getUint32(8 + i * 4, true)),
+      at = (i: number, k: number) => v.getFloat32(8 + (n + 1) * 4 + (i * 4 + k) * 4, true);
+    let shut = 0;
+    for (let r = 0; r < n; r++) {
+      const e = off[r + 1] - 1;
+      if (at(e, 3) > 0.35) continue;
+      const [x, z] = [at(e, 0), at(e, 1)];
+      // straight on from the mouth, not back up the river
+      if (!sails(x, z, 700)) shut++;
+    }
+    expect(shut).toBeLessThanOrEqual(1);
+  });
+});

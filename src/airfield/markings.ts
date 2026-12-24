@@ -1,7 +1,7 @@
 /** Taxi lines, hold-short bars and road edges, painted as line decals. */
 import { DEG, hyp } from '../core/math';
 import { MeshBuf } from '../city/mesh';
-import { LAKE_RUNWAY, LINE, ROSE, SPOTS } from '../world/design';
+import { HEAVIES, LAKE_RUNWAY, LINE, ROSE, SPOTS } from '../world/design';
 import { supportLines } from './support';
 import type { Airfield } from '../world/design';
 import type { FieldBuild } from './build';
@@ -110,6 +110,29 @@ export function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: 
         line([sx - 1, stop], [sx + 1, stop], w, c);
       }
     }
+    // main apron: a lane for the heavy aircraft between its two entrances, a curved lead to every stand, a bar for the nose wheel
+    const H = HEAVIES,
+      stands = [...H.transports, ...H.tankers, ...H.free].sort((p, q) => p - q),
+      r = 30;
+    for (const [w, c] of [
+      [0.44, 30],
+      [0.22, 28],
+    ]) {
+      line([stands[0] + r, H.lane], [stands[stands.length - 1] + 60, H.lane], w, c);
+      for (const x of [13400, 14400]) line([x, -14250], [x, H.lane], w, c);
+      for (const x of stands) {
+        line([x, H.lane + r], [x, H.stop + 2], w, c);
+        line([x - 3, H.stop], [x + 3, H.stop], w, c);
+        for (let k = 0; k < 10; k++) {
+          const at = (t: number) => [x + r * (1 - Math.cos(t)), H.lane + r * (1 - Math.sin(t))];
+          line(at((k / 20) * Math.PI), at(((k + 1) / 20) * Math.PI), w, c);
+        }
+      }
+    }
+    // red line that machines stay behind, white road for them along the tails
+    line([stands[0] - 34, -14103], [stands[stands.length - 1] + 34, -14103], 0.2, 24);
+    for (const z of [-14099, -14091.5]) line([12965, z], [14835, z], 0.15, 0);
+    line([12965, -14095.2], [14835, -14095.2], 0.12, 0, 6);
     supportLines(line);
     for (let i = 0; i <= LINE.n; i++) {
       const sx = LINE.x + (i - 0.5) * LINE.pitch;

@@ -98,6 +98,44 @@ export function panel(b: MeshBuf, r: number[], t: number[]) {
       else b.quad(a, e, d, c);
     }
 }
+/** Cockpit glazing: three panes a side that follow the curve of the nose between two heights. */
+export function windscreen(b: MeshBuf, rows: number[][], z0: number, y0: number, y1: number, n: number) {
+  const end = rows.find((r) => r[0] > 6)![0];
+  const on = (t: number, y: number, o: number): number[] => {
+    let lo = 0,
+      hi = end,
+      q = rows[0];
+    for (let i = 0; i < 18; i++) {
+      const m = (lo + hi) / 2;
+      let j = 1;
+      while (rows[j][0] < m) j++;
+      const f = (m - rows[j - 1][0]) / (rows[j][0] - rows[j - 1][0]);
+      q = rows[j].map((v, c) => rows[j - 1][c] + (v - rows[j - 1][c]) * f);
+      if (q[3] + q[2] * Math.cos(t) < y) lo = m;
+      else hi = m;
+    }
+    return [(q[1] + o) * Math.sin(t), q[3] + (q[2] + o) * Math.cos(t), z0 + q[0] - o * 0.6];
+  };
+  b.use(MAT.GLASS, 30, 3);
+  for (const s of [-1, 1])
+    for (const [t0, t1, top] of [
+      [0.03, 0.5, 1],
+      [0.56, 0.86, 0.94],
+      [0.91, 1.1, 0.8],
+    ])
+      for (let i = 0; i < n; i++)
+        for (let j = 0; j < n; j++) {
+          const T = (k: number) => s * (t0 + ((t1 - t0) * k) / n),
+            Y = (k: number) => y0 + ((y1 - y0) * top * k) / n,
+            o = 0.035,
+            A = on(T(i), Y(j), o),
+            B = on(T(i + 1), Y(j), o),
+            C = on(T(i + 1), Y(j + 1), o),
+            D = on(T(i), Y(j + 1), o);
+          if (s > 0) b.quad(B, A, D, C);
+          else b.quad(A, B, C, D);
+        }
+}
 /** Narrow- or wide-body jet standing on its gear, nose towards local -z. Level 2 is a shape of some 80 triangles for distances beyond 2 km. */
 export function airliner(
   b: MeshBuf,
@@ -161,46 +199,7 @@ export function airliner(
     return;
   }
   fuselage(b, rows, z0, seg);
-  // cockpit glazing: three panes a side that follow the curve of the nose between two heights
-  if (lod < 2) {
-    const on = (t: number, y: number, o: number): number[] => {
-      let lo = 0,
-        hi = 5.2,
-        q = rows[0];
-      for (let i = 0; i < 18; i++) {
-        const m = (lo + hi) / 2;
-        let j = 1;
-        while (rows[j][0] < m) j++;
-        const f = (m - rows[j - 1][0]) / (rows[j][0] - rows[j - 1][0]);
-        q = rows[j].map((v, c) => rows[j - 1][c] + (v - rows[j - 1][c]) * f);
-        if (q[3] + q[2] * Math.cos(t) < y) lo = m;
-        else hi = m;
-      }
-      return [(q[1] + o) * Math.sin(t), q[3] + (q[2] + o) * Math.cos(t), z0 + q[0] - o * 0.6];
-    };
-    b.use(MAT.GLASS, 30, 3);
-    const y0 = H + 0.34,
-      y1 = H + 0.94,
-      n = lod ? 1 : 2;
-    for (const s of [-1, 1])
-      for (const [t0, t1, top] of [
-        [0.03, 0.5, 1],
-        [0.56, 0.86, 0.94],
-        [0.91, 1.1, 0.8],
-      ])
-        for (let i = 0; i < n; i++)
-          for (let j = 0; j < n; j++) {
-            const T = (k: number) => s * (t0 + ((t1 - t0) * k) / n),
-              Y = (k: number) => y0 + ((y0 + (y1 - y0) * top - y0) * k) / n,
-              o = 0.035,
-              A = on(T(i), Y(j), o),
-              B = on(T(i + 1), Y(j), o),
-              C = on(T(i + 1), Y(j + 1), o),
-              D = on(T(i), Y(j + 1), o);
-            if (s > 0) b.quad(B, A, D, C);
-            else b.quad(A, B, C, D);
-          }
-  }
+  windscreen(b, rows, z0, H + 0.34, H + 0.94, lod ? 1 : 2);
   // cabin windows as a dark band of small panes
   b.use(MAT.GLASS, 30, 3);
   for (const s of [-1, 1]) {
@@ -294,7 +293,8 @@ export function airliner(
     for (const o of [-0.42, 0.42]) wheel(b, gx + o, 0.55, gz, 0.55, 0.32);
   }
 }
-function shiftFuse(b: MeshBuf, x: number, y: number, rows: number[][], z0: number, seg: number) {
+/** The same around any axis: rows of [distance, radius x, radius y, unused]. */
+export function shiftFuse(b: MeshBuf, x: number, y: number, rows: number[][], z0: number, seg: number) {
   const R: number[] = [];
   rows.forEach((r, i) => {
     R.push(b.nv);

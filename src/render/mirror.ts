@@ -149,6 +149,10 @@ export class Mirror {
   private aroundNode(): N {
     return Fn(() => {
       const dir = this.smear().toVar(),
+        // the nearest water in this cell: whatever stands in front of it cannot be reflected there
+        shore = this.along(this.ray(uv().sub(dir.mul(3).div(this.size))), float(0))
+          .mul(0.9)
+          .toVar(),
         sum = vec2(0).toVar();
       Loop({ start: int(-10), end: int(30), type: 'int', condition: '<' }, ({ i }: { i: N }) => {
         // three rows between two steps, so that a bridge deck of one line of pixels is not missed
@@ -171,7 +175,7 @@ export class Mirror {
             d = this.depthAt(q).toVar();
           sum.addAssign(
             vec2(log(max(d, 1e-3)), 1).mul(
-              exp(t.mul(t).mul(-34)).mul(step(1e-6, d)).mul(step(0, q.y)).mul(step(q.y, 1)),
+              exp(t.mul(t).mul(-34)).mul(step(shore, d)).mul(step(0, q.y)).mul(step(q.y, 1)),
             ),
           );
         }
@@ -179,23 +183,34 @@ export class Mirror {
       return vec4(sum.div(40), 0, 1);
     })();
   }
-  /** Distance in km to what the mirror shows at a screen position, 0 for sky. `ray` has unit depth along the view axis. */
-  private depthAt(suv: N): N {
-    const d = textureLoad(
-        this.depth,
-        ivec2(vec2(suv.x, suv.y.oneMinus()).mul(this.size).clamp(vec2(0), this.size.sub(1))),
-      ).r.toVar(),
-      F = this.e.frame,
-      ray = this.e.atm.viewRay(vec2(suv.x.mul(2).sub(1), suv.y.mul(-2).add(1))).toVar();
-    const q = depthMode.reversed ? d.oneMinus().mul(2) : d.mul(2),
-      g = dot(ray.xz, ray.xz).div(2 * R_EARTH),
-      b = q.add(ray.y).negate();
-    const H = F.camAlt.sub(mirrorY),
-      w = H.mul(2)
+  /** Ray through a screen position, with unit depth along the view axis. */
+  private ray(suv: N): N {
+    return this.e.atm.viewRay(vec2(suv.x.mul(2).sub(1), suv.y.mul(-2).add(1))).toVar();
+  }
+  /** Distance in km along such a ray to a place that is `q` above the water per unit of depth. */
+  private along(ray: N, q: N): N {
+    const g = dot(ray.xz, ray.xz).div(2 * R_EARTH),
+      b = q.add(ray.y).negate(),
+      H = this.e.frame.camAlt.sub(mirrorY);
+    return min(
+      H.mul(2)
         .div(max(b.add(sqrt(max(b.mul(b).sub(g.mul(H).mul(4)), 0))), 1e-6))
         .mul(length(ray))
-        .div(1000);
-    return select(depthMode.reversed ? d.lessThanEqual(1e-6) : d.greaterThanEqual(1 - 1e-6), float(0), min(w, 400));
+        .div(1000),
+      400,
+    );
+  }
+  /** Distance in km to what the mirror shows at a screen position, 0 for sky. */
+  private depthAt(suv: N): N {
+    const d = textureLoad(
+      this.depth,
+      ivec2(vec2(suv.x, suv.y.oneMinus()).mul(this.size).clamp(vec2(0), this.size.sub(1))),
+    ).r.toVar();
+    return select(
+      depthMode.reversed ? d.lessThanEqual(1e-6) : d.greaterThanEqual(1 - 1e-6),
+      float(0),
+      this.along(this.ray(suv), depthMode.reversed ? d.oneMinus().mul(2) : d.mul(2)),
+    );
   }
   /** The same, extended beyond the outline of things so that waves near it are displaced alike on both sides. */
   distance(suv: N): N {
@@ -211,7 +226,7 @@ export class Mirror {
     const F = this.e.frame,
       s = this.smear().toVar(),
       at = vec2(suv.x, suv.y.oneMinus()).toVar(),
-      ray = this.e.atm.viewRay(vec2(suv.x.mul(2).sub(1), suv.y.mul(-2).add(1))).toVar();
+      ray = this.ray(suv);
     const away = F.camAlt.sub(mirrorY).mul(length(ray)).div(max(ray.y.negate(), 1e-4)),
       gap = smoothstep(60, 1500, away)
         .mul(0.13 * SPREAD)
@@ -239,10 +254,10 @@ export class Mirror {
       const P = makeCurve(F)(p).toVar(),
         t = max(d0.mul(1000).sub(dist), 8).toVar(),
         sum = vec4(0).toVar(),
-        N2 = 4,
+        behind = float(0).toVar(),
         step = sig.mul(SPREAD).toVar();
       // a ray that would go down meets the next wave and leaves upwards; piling such rays up at the horizon would make a dark band of any low coast there
-      for (let i = -N2; i <= N2; i++) {
+      for (const i of [0, -2, -1, -4, -3, 2, 1, 4, 3]) {
         const q = normalize(vec3(r.x, max(abs(r.y.add(step.mul(i))), 0.0015), r.z)),
           c = cameraProjectionMatrix
             .mul(cameraViewMatrix.mul(vec4(P.add(vec3(q.x, q.y.negate(), q.z).mul(t)), 1)))
@@ -252,7 +267,9 @@ export class Mirror {
           .mul(smoothstep(1, 0.97, u.x))
           .mul(smoothstep(1.02, 0.98, u.y))
           .mul(smoothstep(-0.02, 0.02, u.y));
-        sum.addAssign(this.read!(saturate(u), 2).mul(edge.mul(GAUSS[Math.abs(i)])));
+        // things between the camera and this water may lie close by on the screen, but no ray from here reaches them
+        if (!(i & 1)) behind.assign(smoothstep(0.75, 0.95, this.read!(saturate(u), 1).a.mul(1000).div(dist)));
+        sum.addAssign(this.read!(saturate(u), 2).mul(edge.mul(GAUSS[Math.abs(i)]).mul(behind)));
       }
       sum.mulAssign(this.on.mul(level));
       out.assign(out.mul(saturate(sum.a).oneMinus()).add(sum.rgb));

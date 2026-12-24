@@ -15,7 +15,7 @@ export interface Build {
   solid(x: number, z: number, hw: number, hd: number, y0: number, y1: number): void;
   /** ground that has to stay clear of parked cars */
   keep?(x: number, z: number, hw: number, hd: number): void;
-  light(x: number, y: number, z: number, kind: 'beacon' | 'flood' | 'lamp', cd?: number): void;
+  light(x: number, y: number, z: number, kind: 'beacon' | 'flood' | 'lamp' | 'sweep', cd?: number): void;
 }
 
 const area = (p: P2[]) => {
@@ -421,6 +421,8 @@ export function midrise(
     st = r.int(o.deco ? 3 : 5),
     col = o.deco ? r.pick([0, 6, 8, 9, 10, 11, 12, 0, 6]) : r.pick([0, 6, 4, 1, 5, 8, 0, 46, 9]),
     mat = o.office ? MAT.OFFICE : floors > 5 && r.chance(0.6) ? MAT.BALCONY : MAT.STUCCO;
+  /** columns of balconies: middle, plane of the wall they hang on, floors behind them */
+  let hang = [-0.32, 0.02, 0.34].map((k) => [w * k, -d / 2, floors]);
   const part = (p: P2[], h: number, c = col) => {
     b.use(mat, c, s);
     b.prism(p, -0.4, h, 0);
@@ -450,13 +452,17 @@ export function midrise(
       }
     part(p, H);
   } else {
+    const low = Math.max(1, floors - 1 - r.int(2));
     part(rectPts(-w * 0.2, 0, w * 0.6, d), H);
-    part(
-      rectPts(w * 0.3, d * 0.06, w * 0.4, d * 0.8),
-      Math.max(fh * 1.0, H - fh * (1 + r.int(2))),
-      r.chance(0.5) ? col : r.pick([0, 1, 5]),
-    );
+    part(rectPts(w * 0.3, d * 0.06, w * 0.4, d * 0.8), low * fh, r.chance(0.5) ? col : r.pick([0, 1, 5]));
+    hang = [
+      [-w * 0.34, -d / 2, floors],
+      [-w * 0.06, -d / 2, floors],
+      [w * 0.3, -d * 0.34, low],
+    ];
   }
+  if (st === 2 && w >= 16) hang = hang.slice(1, 2);
+  if (st === 1 && w >= 16) for (const c of hang) c[1] = -d * 0.49;
   if (near) {
     b.use(MAT.CONCRETE, 0, s);
     if (o.deco) {
@@ -489,20 +495,19 @@ export function midrise(
         1,
       );
     } else {
-      const f0 = 1.4;
-      for (let f = 1; f < floors; f++)
-        for (const k of [-0.32, 0.02, 0.34]) {
-          if (mat !== MAT.STUCCO) break;
-          b.box(w * k, -d / 2 - f0 / 2, 4.6, f0, f * fh - 0.1, f * fh + 0.1, true, true);
-          b.use(MAT.GLASS, 23, s);
-          b.quad(
-            [w * k + 2.3, f * fh + 0.1, -d / 2 - f0],
-            [w * k - 2.3, f * fh + 0.1, -d / 2 - f0],
-            [w * k - 2.3, f * fh + 1.1, -d / 2 - f0],
-            [w * k + 2.3, f * fh + 1.1, -d / 2 - f0],
-          );
-          b.use(MAT.CONCRETE, 0, s);
-        }
+      const f0 = 1.4,
+        hw = Math.min(2.3, w * 0.09);
+      if (mat === MAT.STUCCO)
+        for (const [x, z, n] of hang)
+          for (let f = 1; f < n; f++) {
+            const y = f * fh + 0.1,
+              a = z - f0;
+            b.use(MAT.CONCRETE, 0, s);
+            b.box(x, z - f0 / 2, 2 * hw, f0, y - 0.2, y, true, true);
+            b.use(MAT.GLASS, 23, s);
+            b.quad([x + hw, y, a], [x - hw, y, a], [x - hw, y + 1, a], [x + hw, y + 1, a]);
+            for (const e of [-hw, hw]) b.box(x + e, z - f0 / 2, 0.06, f0, y, y + 1);
+          }
     }
   }
   q.solid(0, 0, w / 2, d / 2, 0, H + 2);

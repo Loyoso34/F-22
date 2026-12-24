@@ -387,8 +387,9 @@ export class Ocean {
             .add(light.skyOn(N0, float(0))),
         );
       out.assign(mix(out, lit, foam));
-      // the last centimetres fade to wet sand as the terrain draws it, so the water's edge needs no blending and the sea can be drawn first
-      out.assign(mix(under.mul(0.6).add(sky.mul(0.02)), out, edge));
+      // the last centimetres fade to wet sand as the terrain draws it, so the water's edge needs no blending and the sea can be drawn
+      // first; far away the mesh is too coarse to end at the true waterline, and where the map still shows deep water nothing fades
+      out.assign(mix(under.mul(0.6).add(sky.mul(0.02)), out, max(edge, smoothstep(0.12, 0.5, dep))));
       return toned(atm.aerial(out, dist, screenUV));
     })();
     return rawMaterial('ocean', vertex, fragment);

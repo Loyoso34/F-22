@@ -1,13 +1,14 @@
 /** Paints built-up land into terrain tiles: block averages, golf courses, parks and the villa islands. */
 import { clamp, lerp, smooth, hyp } from '../core/math';
-import { DISTRICTS } from '../world/design';
 import { fbm2, hash01, noise2 } from '../world/noise';
-import { Poly } from '../world/shape';
 import type { WorldShape } from '../world/shape';
 import type { Painter } from '../world/tilegen';
 import { TURN, hoods } from './hoods';
 import type { Hood } from './hoods';
 import { corridor } from './corridor';
+import { CLUB } from './clubhouse';
+import { courses, foot, golfWood, openGround } from './golf';
+import type { Course } from './golf';
 import { FLAG, K, gridAt, toGrid } from './lattice';
 import type { BlockMap, Grid } from './lattice';
 import { LOTS, blockAt, grove, isHouses, place } from './lots';
@@ -59,49 +60,13 @@ const LAWN: C3 = [0.062, 0.098, 0.033],
   SAND: C3 = [0.62, 0.55, 0.43],
   ROAD: C3 = [0.12, 0.12, 0.12],
   PAVE: C3 = [0.38, 0.35, 0.31],
-  WATER: C3 = [0.06, 0.3, 0.36];
-
-interface Hole {
-  x0: number;
-  z0: number;
-  x1: number;
-  z1: number;
-  b: number[];
-}
-const golf = DISTRICTS.filter((d) => d.kind === 'golf').map((d, n) => {
-  const p = new Poly(d.pts),
-    holes: Hole[] = [];
-  for (let t = 0; t < 400 && holes.length < Math.min(18, ((p.x1 - p.x0) * (p.z1 - p.z0)) / 110000); t++) {
-    const R = (k: number) => hash01(t, k, 700 + n),
-      x = p.x0 + R(1) * (p.x1 - p.x0),
-      z = p.z0 + R(2) * (p.z1 - p.z0),
-      a = R(3) * 6.283,
-      l = 170 + 300 * R(4),
-      x1 = x + Math.cos(a) * l,
-      z1 = z + Math.sin(a) * l;
-    if (p.sd(x, z) < 45 || p.sd(x1, z1) < 45) continue;
-    if (holes.some((h) => segd(x, z, h) < 62 || segd(x1, z1, h) < 62 || segd((x + x1) / 2, (z + z1) / 2, h) < 58))
-      continue;
-    holes.push({
-      x0: x,
-      z0: z,
-      x1,
-      z1,
-      b: [0, 1, 2].flatMap((k) => {
-        const q = a + 1.2 + k * 2.1 + R(5 + k),
-          r = 19 + 6 * R(8 + k);
-        return [x1 + Math.cos(q) * r, z1 + Math.sin(q) * r, 5 + 4 * R(11 + k)];
-      }),
-    });
-  }
-  return { p, holes };
-});
-function segd(x: number, z: number, h: Hole) {
-  const ex = h.x1 - h.x0,
-    ez = h.z1 - h.z0,
-    t = clamp(((x - h.x0) * ex + (z - h.z0) * ez) / (ex * ex + ez * ez), 0, 1);
-  return hyp(x - h.x0 - ex * t, z - h.z0 - ez * t);
-}
+  WATER: C3 = [0.06, 0.3, 0.36],
+  /** tees of a hole: metres in front of the first one, half length */
+  TEES = [
+    [0, 4.5],
+    [15, 3.6],
+    [31, 3.6],
+  ];
 
 /** Material coordinate of lots that carry no house: still town, but the ground shader leaves out pool, drive and roof. */
 export const VACANT = 0.93;
@@ -299,20 +264,77 @@ export class CityPainter implements Painter {
       }
       return;
     } // walks of even width: share of the texel they cover
-    set(t, TREE, smooth(0.05, 0.2, wood) * 0.8, 0.8);
-    if (cell > 30) return;
-    for (const g of golf) {
-      if (!g.p.near(x, z, 0)) continue;
-      for (const q of g.holes) {
-        if (Math.abs(x - q.x0) > 520 || Math.abs(z - q.z0) > 520) continue;
-        const d = segd(x, z, q) + 4 * noise2(x / 31, z / 31, 164),
-          e = hyp(x - q.x1, z - q.z1);
-        set(t, [0.105, 0.155, 0.045], smooth(24, 19, d) * (hyp(x - q.x0, z - q.z0) > 45 ? 1 : 0), 0.6);
-        set(t, [0.085, 0.165, 0.055], smooth(13.5, 11, e), 0.6);
-        for (let i = 0; i < 9; i += 3)
-          set(t, SAND, smooth(q.b[i + 2] + 1.5, q.b[i + 2] - 1, hyp(x - q.b[i], (z - q.b[i + 1]) * 1.3)), 0);
+    if (cell >= 70) set(t, TREE, smooth(0.05, 0.2, wood) * 0.6, 0.8);
+    else for (const c of courses(this.S, this.map)) if (c.p.near(x, z, 0)) this.golf(c, wood, x, z, cell, t, set);
+  }
+  /** Mown grass, sand and paths of a golf course at one texel. */
+  private golf(
+    c: Course,
+    wood: number,
+    x: number,
+    z: number,
+    cell: number,
+    t: number,
+    set: (t: number, c: C3, k: number, m: number) => void,
+  ) {
+    const e = Math.max(cell / 2, 0.5),
+      edge = Math.max(e, 2),
+      // what is narrower than a texel covers a part of it
+      band = (d: number, w: number) => Math.max(0, Math.min(d + e, w) - Math.max(d - e, -w)) / (2 * e),
+      ragged = 3.2 * noise2(x / 31, z / 31, 164),
+      { holes, club } = c.route,
+      free = openGround([c], x, z);
+    set(t, TREE, smooth(9, 18, free) * golfWood(wood, free) * 0.8, 0.8);
+    for (const h of holes) {
+      if (x < h.box[0] - 48 || x > h.box[2] + 48 || z < h.box[1] - 48 || z > h.box[3] + 48) continue;
+      const { d, s, side } = foot(h, x, z);
+      if (d > 48) continue;
+      const end = hyp(x - h.line[h.line.length - 2], z - h.line[h.line.length - 1]),
+        go = h.len > 230 ? 0.17 * h.len : h.len - 42;
+      set(t, [0.074, 0.096, 0.036], smooth(38, 26, d + 2 * ragged) * 0.7, 0.55);
+      if (cell < 14 && s > 2 && end > 16)
+        set(t, PAVE, band(Math.abs(side * h.side - h.w - 8 - 2.2 * ragged), 1.3) * 0.8, 0.95);
+      // fairway: narrower and wider along its way, mown in stripes
+      const w = h.w * (0.94 + 0.2 * noise2(s / 64, h.len, 168)),
+        mown = Math.floor((side + 300) / 9) & 1 && cell < 10 ? 1.09 : 0.97;
+      set(
+        t,
+        [0.082 * mown, 0.137 * mown, 0.04 * mown],
+        smooth(w + edge, w - edge, d + ragged) * smooth(go - 9, go + 9, s) * Math.min(1, (2 * w) / cell),
+        0.6,
+      );
+      if (cell > 14) continue;
+      if (s < 40) {
+        const lat = Math.abs(side + 0.5);
+        for (const [q, l] of h.len > 230 ? TEES : TEES.slice(0, 2))
+          set(t, [0.078, 0.15, 0.048], smooth(4.6 + e, 4.6 - e, lat) * smooth(l + e, l - e, Math.abs(s - q)), 0.6);
+      }
+      if (end < 34) {
+        const px = x - h.line[h.line.length - 2],
+          pz = z - h.line[h.line.length - 1],
+          sn = Math.sin(h.a1),
+          cs = Math.cos(h.a1),
+          r = hyp((px * sn - pz * cs) / h.g[0], (px * cs + pz * sn) / h.g[1]) * h.g[1] - h.g[1] + 0.6 * ragged;
+        set(t, [0.07, 0.115, 0.036], smooth(4.5 + e, 4.5 - e, r), 0.6);
+        set(t, [0.085, 0.172, 0.058], smooth(e, -e, r), 0.6);
+      }
+      for (let i = 0; i < h.sand.length; i += 3) {
+        const r = h.sand[i + 2] * (1 + 0.32 * noise2(x / 7, z / 7, 169));
+        set(t, SAND, smooth(r + e, r - e, hyp(x - h.sand[i], (z - h.sand[i + 1]) * 1.25)), 0);
       }
     }
+    if (!club || hyp(x - club.x, z - club.z) > 150) return;
+    const cs = Math.cos(club.a),
+      sn = Math.sin(club.a),
+      px = (x - club.x) * cs + (z - club.z) * sn,
+      pz = -(x - club.x) * sn + (z - club.z) * cs,
+      rect = ([hw, z0, z1]: readonly number[]) =>
+        smooth(hw + e, hw - e, Math.abs(px)) * smooth(z0 - e, z0 + e, pz) * smooth(z1 + e, z1 - e, pz);
+    set(t, LAWN, smooth(62, 52, hyp(px, pz)), 0.6);
+    set(t, ROAD, rect(CLUB.drive), 0.97);
+    set(t, ROAD, rect(CLUB.lot), 0.97);
+    set(t, PAVE, rect(CLUB.court), 0.97);
+    set(t, [0.34, 0.12, 0.065], rect([36, -4, 18]), 0.97);
   }
   /** Rasterise lots and lanes of a villa district. */
   private hood(

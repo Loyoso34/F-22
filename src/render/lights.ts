@@ -5,6 +5,7 @@ import {
   attribute,
   cameraProjectionMatrix,
   clamp,
+  cos,
   dot,
   exp,
   float,
@@ -36,8 +37,20 @@ import { makeCurve, mirrored, toClipNear } from './space';
 import type { N } from './tsl';
 
 /** Behaviour of a light over time. */
-export const LM = { STEADY: 0, RED_BLINK: 1, STROBE: 2, SEQUENCE: 3, FLICKER: 4, PAPI: 5, SIGNAL: 6 } as const;
-/** x y z, r g b, candela, mode + phase (integer part mode, fraction phase), beam direction xz, elevation centre (rad), beam half width (rad, 0 = omnidirectional) */
+export const LM = {
+  STEADY: 0,
+  RED_BLINK: 1,
+  STROBE: 2,
+  SEQUENCE: 3,
+  FLICKER: 4,
+  PAPI: 5,
+  SIGNAL: 6,
+  SWEEP: 7,
+} as const;
+/**
+ * x y z, r g b, candela, mode + phase (integer part mode, fraction phase), beam direction xz, elevation centre (rad), beam half width (rad, 0 = omnidirectional).
+ * A sweeping beam turns about the vertical: its elevation holds the seconds one turn takes, its phase the share of a turn it is ahead.
+ */
 export const LIGHT_STRIDE = 12;
 export class LightList {
   d: number[] = [];
@@ -144,7 +157,9 @@ export class LightSprites {
       // directional fixtures: a soft lobe in heading and elevation
       const to = dv.div(d.negate()),
         hz = normalize(to.xz.add(1e-5)),
-        ca = dot(hz, c.xy),
+        sweep = m.equal(7),
+        turn = fract(t.div(max(c.z, 0.5)).add(ph)).mul(2 * Math.PI),
+        ca = dot(hz, select(sweep, vec2(sin(turn), cos(turn)), c.xy)),
         be = c.w,
         lobe = select(
           be.greaterThan(0),
@@ -152,8 +167,8 @@ export class LightSprites {
             exp(
               to.y
                 .asin()
-                .sub(select(m.equal(5), float(0.06), c.z))
-                .div(max(be, 0.02))
+                .sub(select(m.equal(5), float(0.06), select(sweep, float(0.03), c.z)))
+                .div(max(be, select(sweep, float(0.09), float(0.02))))
                 .pow(2)
                 .negate(),
             ),

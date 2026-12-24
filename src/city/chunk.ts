@@ -17,7 +17,9 @@ import { vacant } from './vacant';
 import type { Block, House } from './lots';
 import { MAT, MeshBuf, baseFor } from './mesh';
 import { parkedCars } from './parking';
-import { buildWall, seawalls } from './seawall';
+import { buildWall, rubble, seawalls } from './seawall';
+import { cart, clubhouse, pin } from './clubhouse';
+import { courses } from './golf';
 import { CLS, CYCLE, Slots } from './slots';
 import type { MeshData } from './mesh';
 
@@ -110,9 +112,21 @@ class Out implements Build {
     }
     return false;
   }
-  light(x: number, y: number, z: number, kind: 'beacon' | 'flood' | 'lamp', cd = 700) {
+  light(x: number, y: number, z: number, kind: 'beacon' | 'flood' | 'lamp' | 'sweep', cd = 700) {
     if (this.lod > 2 && cd < 1000) return;
     this.at(x, z);
+    if (kind === 'sweep') {
+      // a lighthouse: two opposite beams that turn once in fifteen seconds
+      const phase = hash01(Math.round(A[0]), Math.round(A[1]), 4) / 2;
+      for (const o of [0, 0.5])
+        this.lights.add(A[0], this.b.oy + y, A[1], LC.white, cd, {
+          mode: LM.SWEEP,
+          phase: phase + o,
+          elev: 15,
+          beam: 0.05,
+        });
+      return;
+    }
     this.lights.add(
       A[0],
       this.b.oy + y,
@@ -172,12 +186,40 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
       for (const l of h.lots)
         if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(q, S, l, cx, cz);
   if (level < 2) lanes(q, S, x0, z0, size, cx, cz);
+  if (level < 2) rubble(b, cx, cz, size, level === 0);
   if (level < 2)
     for (const w of seawalls(S)) {
       const x = (w.ax + w.bx) / 2,
         z = (w.az + w.bz) / 2;
       if (x >= x0 && x < x0 + size && z >= z0 && z < z0 + size && w.name !== 'ramp')
         buildWall(b, w, cx, cz, level === 0);
+    }
+  const here = (x: number, z: number) => x >= x0 && x < x0 + size && z >= z0 && z < z0 + size;
+  if (level < 3)
+    for (const c of courses(S, map)) {
+      if (!c.p.overlaps(x0, z0, x0 + size, z0 + size, 0)) continue;
+      const { holes, club } = c.route;
+      if (club && here(club.x, club.z)) {
+        b.frame(club.x - cx, S.at(club.x, club.z), club.z - cz, club.a);
+        clubhouse(q, Math.round(Math.abs(club.x)));
+        if (!level) for (let i = 0; i < 7; i++) cart(q, 25 + i * 1.9, -14.4, i);
+      }
+      if (level) continue;
+      holes.forEach((h, i) => {
+        const n = h.line.length,
+          x = h.line[n - 2],
+          z = h.line[n - 1],
+          at = 2 * (2 + (i % 5)),
+          X = h.line[at],
+          Z = h.line[at + 1];
+        if (here(x, z)) {
+          b.frame(x - cx + 2 * hash01(i, 1, 90), S.at(x, z), z - cz, 0.4);
+          pin(q, i);
+        }
+        if (i % 2 || !here(X, Z)) return;
+        b.frame(X - cx, S.at(X, Z), Z - cz, (h.a0 + h.a1) / 2);
+        cart(q, h.side * (h.w - 3), 0, i);
+      });
     }
   for (const l of LANDMARKS)
     if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) {

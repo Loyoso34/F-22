@@ -3,10 +3,11 @@ import { DEG } from '../core/math';
 import { MAT, MeshBuf } from '../city/mesh';
 import { disc, lattice, powerCart, wheel } from '../city/parts';
 import { LC, LM } from '../render/lights';
-import { FLEET, LINE, SPOTS } from '../world/design';
+import { FLEET, GATE, HEAVIES, LINE, SPOTS } from '../world/design';
 import { block, floodMast, vehicle } from './kit';
 import { support } from './support';
 import { hangar, tower, shelter, plane } from './hangars';
+import { heavy } from './transport';
 import type { Vehicle } from '../city/parts';
 import type { Ctx } from './kit';
 
@@ -55,7 +56,8 @@ export function fireBottle(b: MeshBuf) {
 }
 
 // ---------------------------------------------------------------- Cape Halcyon Air Force Base
-export function base(cl: (x: number, z: number, f: (c: Ctx) => void) => void) {
+type Cluster = (x: number, z: number, f: (c: Ctx) => void) => void;
+export function base(cl: Cluster) {
   // bay-side ramp with two sheltered hangars: the menu scene
   cl(11300, -11900, (c) => {
     hangar(c, 11020, -12330, 0, 46, 38, 14.5, 1, 6);
@@ -282,6 +284,8 @@ export function base(cl: (x: number, z: number, f: (c: Ctx) => void) => void) {
       floodMast(c, x + 100, -13852, 26, Math.PI);
       vehicle(c.b, i % 2 ? 'van' : 'fuel', x + 40 - c.ox, 0.02, -13850 - c.oz, 1.57, i % 2 ? 0 : 47, i);
     });
+  apron(cl);
+  gate(cl);
   cl(13900, -13620, (c) => {
     tower(c, 13900, -13620, 42, false);
     block(c, 13960, -13600, 0, 48, 18, 3, MAT.OFFICE, 4, 55);
@@ -311,5 +315,134 @@ export function base(cl: (x: number, z: number, f: (c: Ctx) => void) => void) {
       };
     for (let i = 0; i < N; i++) for (let j = 0; j < M; j++) b.quad(P(i + 1, j + 1), P(i + 1, j), P(i, j), P(i, j + 1));
     c.L.add(16050, c.y + 32, -13650, LC.red, 40, { mode: LM.RED_BLINK });
+  });
+}
+
+/** Transports and tankers in a row on the main apron, noses to the taxi lane, and the machines that serve them. */
+function apron(cl: Cluster) {
+  const row = [...HEAVIES.transports.map((x) => [x, 1]), ...HEAVIES.tankers.map((x) => [x, 0])].sort(
+    (a, b) => a[0] - b[0],
+  );
+  for (let g = 0; g < row.length; g += 3) {
+    const part = row.slice(g, g + 3);
+    cl(Math.round((part[0][0] + part[part.length - 1][0]) / 2), HEAVIES.stop + 20, (c) => {
+      const { b } = c;
+      part.forEach(([x, cargo], k) => {
+        const n = g + k,
+          z = HEAVIES.stop + (cargo ? 18.4 : 16.9),
+          X = x - c.ox,
+          Z = z - c.oz;
+        if (cargo) heavy(c, x, z, 0);
+        else {
+          plane(c, X, Z, 0, 1.3, 29, 0, true);
+          c.S.push(
+            { x, z, hw: 3, hd: 24, hdg: 0, y0: c.y, y1: c.y + 8 },
+            { x, z: z - 1, hw: 21, hd: 6, hdg: 0, y0: c.y + 2.5, y1: c.y + 6 },
+          );
+        }
+        b.frame(X + 5.6, 0, Z - 21, 0.3 * (n % 3));
+        fireBottle(b);
+        powerCart(b, X - 6.2, 0, Z - 17, 1.5 + 0.2 * (n % 3), n % 2 ? 28 : 47, n);
+        if (n % 3 !== 1) vehicle(b, 'tug', X + (n % 2 ? 0.4 : -9), 0.02, Z - 31, n % 2 ? Math.PI : 0.9, 28, n);
+        if (n % 3 === 0) vehicle(b, 'fuel', X + 13, 0.02, Z + 15, 0.15, 47, n + 3);
+        if (n % 4 === 1) vehicle(b, 'van', X - 12, 0.02, Z - 25, 2.2, 0, n);
+        if (cargo && n % 2 === 0) {
+          // pallets under nets behind the ramp, a lorry that brought them
+          for (let i = 0; i < 6; i++) {
+            const px = X - 7 + (i % 3) * 3.3,
+              pz = Z + 41 + Math.floor(i / 3) * 3.4,
+              h = 1.2 + ((i * 7 + n) % 4) * 0.22;
+            b.frame(px, 0, pz, 0.03 * ((i % 3) - 1));
+            b.use(MAT.WOOD, 36, i);
+            b.box(0, 0, 2.74, 2.24, 0, 0.14, true);
+            b.use(MAT.CONTAINER, [47, 5, 27, 29][(i + n) % 4], i);
+            b.box(0, 0, 2.5, 2.0, 0.14, h, true);
+          }
+          vehicle(b, 'truck', X + 6, 0.02, Z + 44, -0.35, 47, n);
+        } else if (!cargo) stairs(b, X - 3.1, Z - 15.2, 3.9);
+      });
+    });
+  }
+  for (const x of [13310, 13460, 13820, 14290, 14465]) cl(x, -14096, (c) => floodMast(c, x, -14096, 28, Math.PI));
+}
+
+/** Boarding stairs on wheels, their top step at the origin, leading down towards local -x. */
+function stairs(b: MeshBuf, x: number, z: number, h: number) {
+  const n = Math.round(h / 0.24),
+    run = 0.27;
+  b.frame(x, 0, z, 0);
+  b.use(MAT.STEEL, 0, 3);
+  b.box(-0.7, 0, 1.4, 1.5, h - 0.12, h, true, true);
+  for (let i = 0; i < n; i++)
+    b.box(-1.4 - (i + 0.5) * run, 0, run + 0.03, 1.2, h - (i + 1.4) * (h / n), h - (i + 1) * (h / n), true, true);
+  for (const s of [-0.66, 0.66]) {
+    const e = [-1.4 - n * run, 0.2, s];
+    b.beam([-1.4, h - 0.1, s], e, 0.08, 0.26);
+    b.beam([-1.4, h + 0.95, s], [e[0], 1.15, s], 0.05);
+    b.beam([0, h + 0.95, s], [-1.4, h + 0.95, s], 0.05);
+    for (let i = 0; i <= 5; i++) {
+      const t = i / 5,
+        px = -1.4 + (e[0] + 1.4) * t,
+        py = h - 0.1 + (0.2 - h + 0.1) * t;
+      b.beam([px, py, s], [px, py + 1.02, s], 0.05);
+    }
+    for (const px of [-0.2, -2.2]) b.beam([px, 0.3, s], [px, h - (px < -1 ? 0.9 : 0.1), s], 0.09);
+  }
+  b.use(MAT.STEEL, 7, 3);
+  for (const px of [-0.2, -4.4]) for (const s of [-0.8, 0.8]) b.box(px, s, 0.6, 0.2, 0, 0.6, true);
+}
+
+/** Main gate where the highway ends: a roof over the lanes, booths on islands, barrier arms, the visitors' office. */
+function gate(cl: Cluster) {
+  const x = GATE.x * 1000 + 17,
+    z = GATE.z * 1000;
+  cl(x, z, (c) => {
+    const { b } = c,
+      y = 5.3;
+    // local x runs south across the lanes, local z west against the traffic coming in
+    b.frame(x - c.ox, 0, z - c.oz, Math.PI / 2);
+    b.use(MAT.METAL, 0, 7);
+    b.box(0, 0, 32, 10, y, y + 0.2, false, true);
+    b.use(MAT.GLOSS, 0, 7);
+    b.walls(0, 0, 32.2, 10.2, y - 0.1, y + 1.0);
+    b.use(MAT.GLOSS, 25, 7);
+    b.walls(0, 0, 32.3, 10.3, y + 0.14, y + 0.42);
+    b.use(MAT.FLAT, 1, 7);
+    b.flat(-16, -5, 16, 5, y + 0.9);
+    b.use(MAT.LAMP, 0, 1, 80);
+    for (const u of [-10.5, -4.8, 4.8, 10.5]) b.box(u, 0, 0.5, 5, y - 0.12, y - 0.02, false, true);
+    for (const u of [-14.6, -8, 0, 8, 14.6]) {
+      b.use(MAT.STEEL, 0, 7);
+      for (const v of [-3.8, 3.8]) b.box(u, v, 0.36, 0.36, 0, y, false);
+      if (Math.abs(u) > 14) continue;
+      b.use(MAT.CONCRETE, 1, 7);
+      b.box(u, 0, 2.2, 13, 0, 0.18, true);
+      b.use(MAT.GLASS, 23, 7, 110);
+      b.box(u, 0, 1.5, 3, 1.15, 2.45, false);
+      b.use(MAT.FLAT, 0, 7);
+      b.box(u, 0, 1.6, 3.1, 0.18, 1.15, false);
+      b.box(u, 0, 1.9, 3.5, 2.45, 2.65, true, true);
+      // yellow bollards in front of the booth
+      b.use(MAT.GLOSS, 28, 7);
+      for (const v of [-5.9, 5.9]) b.cyl(u, v, 0.14, 0.14, 0.18, 1.2, 8);
+    }
+    b.use(MAT.GLOSS, 24, 7);
+    for (const [u, w] of [
+      [-13.6, 4.4],
+      [-6.8, 5.6],
+      [1.2, 5.6],
+      [9.2, 4.4],
+    ])
+      b.beam([u, 1.0, -4.6], [u + w, 1.0, -4.6], 0.1);
+    c.M.push(x, z, 6, 0.5);
+    c.L.add(x - 6, c.y + y - 0.2, z, LC.white, 500);
+    c.S.push({ x, z, hw: 16, hd: 5, hdg: Math.PI / 2, y0: c.y + y - 0.2, y1: c.y + y + 1 });
+    for (const u of [-8, 0, 8]) c.S.push({ x, z: z + u, hw: 1, hd: 1.8, hdg: Math.PI / 2, y0: c.y, y1: c.y + 2.7 });
+    block(c, x + 30, z + 30, 0, 24, 12, 1, MAT.STUCCO, 6, 73);
+    block(c, x + 26, z - 27, 0, 10, 7, 1, MAT.OFFICE, 6, 74);
+    vehicle(b, 'pickup', x + 24 - c.ox, 0.02, z - 18 - c.oz, 1.4, 0, 5);
+    vehicle(b, 'suv', x + 34 - c.ox, 0.02, z + 19 - c.oz, 1.6, 7, 6);
+    floodMast(c, x + 6, z + 21, 14, Math.PI * 0.75);
+    floodMast(c, x + 6, z - 21, 14, Math.PI * 0.25);
   });
 }

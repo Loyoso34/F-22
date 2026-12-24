@@ -164,7 +164,14 @@ export function tower(c: Ctx, x: number, z: number, h: number, civil: boolean) {
   b.use(MAT.GLOSS, 0, 2);
   b.beam([-1.8, h + 2.2, -1.2], [1.8, h + 2.2, -1.2], 0.35, 1.1);
   c.L.add(x, c.y + h + 8.1, z, LC.red, 60, { mode: LM.RED_BLINK });
-  c.L.add(x, c.y + h + 3, z, civil ? LC.green : LC.white, 9000, { mode: LM.STROBE, phase: 0.3 });
+  // aerodrome beacon: turning lamps, white and green; two white flashes in quick succession mark a military field
+  for (const [col, phase] of [[LC.white, 0], ...(civil ? [] : [[LC.white, 0.05]]), [LC.green, 0.5]] as const)
+    c.L.add(x, c.y + h + 3, z, col as typeof LC.white, 120000, {
+      mode: LM.SWEEP,
+      phase: phase as number,
+      elev: civil ? 5 : 6,
+      beam: 0.08,
+    });
   c.S.push(
     { x, z, hw: 4, hd: 4, hdg: 0.3, y0: c.y, y1: c.y + h + 1 },
     { x: x - 2.7, z: z + 8.6, hw: 9, hd: 7, hdg: 0.3, y0: c.y, y1: c.y + 7 },
