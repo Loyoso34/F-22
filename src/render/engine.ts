@@ -308,10 +308,14 @@ export class RenderEngine {
       g = (x: number) => Math.min(1.5, ((x + 0.02) / L) ** -k);
     p.balance.value.set(g(T[0]), g(T[1]), g(T[2]));
   }
-  /** Skip temporal exposure adaptation for a few frames, after a cut or teleport. */
+  /** After a cut or a jump to another place or time: for a few frames everything that adapts slowly takes its new value at once. */
   cut() {
     this.exposureInstant = 6;
     this.lastAmb.set(9, 9, 9, 9);
+  }
+  /** The picture has just been cut. */
+  get fresh() {
+    return this.exposureInstant > 0;
   }
 
   /** Send off the passes recorded so far, before one of them is drawn again with other values. */

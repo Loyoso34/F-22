@@ -84,11 +84,11 @@ export class Mirror {
     c.matrixWorldAutoUpdate = false;
   }
 
-  /** Keep to the level of the water around the camera. Another body of water takes over with a short fade. */
-  follow(h: number, dt: number) {
-    if (Math.abs(h - this.plane) < 5) {
+  /** Keep to the level of the water around the camera. Another body of water takes over with a short fade, or at once after a cut. */
+  follow(h: number, dt: number, cut = false) {
+    if (cut || Math.abs(h - this.plane) < 5) {
       this.plane = h;
-      this.fade = Math.min(1, this.fade + dt * 3);
+      this.fade = cut ? 1 : Math.min(1, this.fade + dt * 3);
     } else if ((this.fade -= dt * 3) <= 0) {
       this.fade = 0;
       this.plane = h;

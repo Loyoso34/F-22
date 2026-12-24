@@ -376,8 +376,8 @@ export class Session {
     ac.selectLod(rig.inside ? 1000 : scale / Math.max(1, dist), rig.inside);
     ac.seal(scale);
     const pool = this.puddles(rig.pos);
-    if (this.frames++ % 15 === 0) this.level = this.w.shape.freshWater(rig.pos[0], rig.pos[2], 3000);
-    e.mirror.follow(pool || this.level, dt);
+    if (this.frames++ % 15 === 0 || e.fresh) this.level = this.w.shape.freshWater(rig.pos[0], rig.pos[2], 3000);
+    e.mirror.follow(pool || this.level, dt, e.fresh);
     ac.reflect((v[CH.agl] < 110 && v[CH.surf] === 0) || (pool > 0 && v[CH.agl] < 60));
     this.lights(v, dt);
     this.lamps.update(v, this.acPos, this.acQ, fdt);
@@ -476,7 +476,7 @@ export class Session {
     );
     // sun visibility at the aircraft: terrain, buildings and cloud between it and the sun
     this.visT -= dt;
-    if (this.visT <= 0) {
+    if (this.visT <= 0 || e.fresh) {
       this.visT = 0.1;
       const d = e.light.dir.value as THREE.Vector3,
         p: V3 = [v[CH.x], v[CH.y], v[CH.z]];
@@ -489,7 +489,7 @@ export class Session {
           }
       this.sunVis = s * (this.cloudShade?.(p) ?? 1);
     }
-    ac.sunVis.value = damp(ac.sunVis.value as number, this.sunVis, 7, dt);
+    ac.sunVis.value = e.fresh ? this.sunVis : damp(ac.sunVis.value as number, this.sunVis, 7, dt);
   }
   cloudShade?: (p: V3) => number;
   city?: City;

@@ -343,6 +343,8 @@ export class Game {
       this.panels.travelProgress(best, this.s.stage);
       this.onStream?.(best);
       calm = f >= 1 ? calm + 1 : 0;
+      // the light of the place is complete only now, with the shadows of its mountains
+      if (calm === 1) this.s.e.cut();
     }
     w.uploadsPerFrame = keep;
     this.panels.travelProgress(1, null);
