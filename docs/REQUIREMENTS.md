@@ -79,13 +79,13 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 ## 12 Metropolis
 - [x] Glass towers, landmarks, hotels, offices, balconies, rooftop pools, helipads, roof equipment, cranes, car parks, parks
 - [x] Individually lit rooms with depth, neon, signs, obstruction lights
-- [x] Villas, contemporary houses, pools, gardens, palm streets, docks, canals, resorts, suburbs
+- [x] Villas, contemporary houses, pools, gardens, palm streets, docks, canals, resorts, suburbs with lakes and golf courses
 - [x] Spiral, star and natural islands, lagoons, sandbars, shallows, marinas, causeways, long bridges
 
 ## 13 Infrastructure
 - [x] Motorways, interchanges, ramps, coastal roads, suspension and cable-stayed bridges, tunnels, markings, gantries
 - [x] Moving traffic with signals, street lights
-- [x] Container port with cranes, car terminal, cruise ships, freighters, yachts, sailing boats, speedboats, wakes
+- [x] Container port with cranes, car terminal, cruise ships, freighters, yachts, sailing boats, speedboats, wakes, breakwaters, two lighthouses
 
 ## 14 Nature
 - [x] Palms, broadleaf trees, conifers, shrubs, saguaro, mesquite; density by moisture and height
@@ -98,7 +98,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 - [x] Continuous change from shallows to deep water, visible sea bed
 
 ## 16 Airfields
-- [x] Cape Halcyon air base: two runways, taxiways, holding positions, PAPI, approach and taxi lights, hangars, shelters, aprons, tower, windsocks, vehicles, fence, patrol road
+- [x] Cape Halcyon air base: two runways, taxiways, holding positions, PAPI, approach and taxi lights, hangars, shelters, aprons with transports, tower with turning beacon, windsocks, vehicles, main gate, fence, patrol road
 - [x] Solana International: two runways, terminals, jet bridges, stands, remote stands, tower, garages, maintenance hangars
 - [x] Mirage Flats: concrete runway on the dry lake, a second one drawn on the clay in oil, compass rose
 - [x] All five runways usable in both directions for take-off and landing

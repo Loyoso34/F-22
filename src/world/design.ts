@@ -30,6 +30,8 @@ export interface Airfield {
   elev: number;
   runways: Runway[];
   ground: Pt[];
+  /** where slabs, stains and puddles are counted from. Without it that is the corner of the ground, and all of them move with its outline. */
+  joints?: Pt;
   aprons: { pts: Pt[]; kind: 'concrete' | 'asphalt' }[];
   taxiways: { pts: Pt[]; w: number }[];
   tower: Pt;
@@ -687,6 +689,7 @@ export const AIRFIELDS: Airfield[] = [
     name: 'Cape Halcyon AFB',
     icao: 'KHLC',
     elev: 3.4,
+    joints: [10.04, -16.16],
     runways: [
       { id: 'main', x: 14.13, z: -14.6, hdg: 90, len: 3660, wid: 46, names: ['09R', '27L'], surface: 'concrete' },
       { id: 'north', x: 13.2, z: -15.55, hdg: 90, len: 3050, wid: 46, names: ['09L', '27R'], surface: 'asphalt' },

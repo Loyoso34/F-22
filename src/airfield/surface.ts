@@ -214,8 +214,10 @@ export class AirfieldSurface {
   private readonly centers: [N, Runway][];
   /** first stand of the flight line */
   private readonly line: N = uniform(new THREE.Vector2());
-  /** north-west corner of the field: joints and stains stay put when the origin moves */
+  /** the point `from` in shader coordinates: joints and stains stay put when the origin moves */
   readonly corner: N = uniform(new THREE.Vector2());
+  /** where slabs, stains and puddles are counted from, in metres */
+  private readonly from: readonly [number, number];
   constructor(
     readonly d: SurfaceDeps,
     readonly field: Airfield,
@@ -228,7 +230,9 @@ export class AirfieldSurface {
       aniso: 8,
     });
     const f = (this.frame = fieldFrame(field)),
+      j = field.joints,
       tex = dataTexture(sdf, f.nx, f.nz, THREE.RGFormat, THREE.UnsignedByteType, { aniso: 8 });
+    this.from = j ? [j[0] * 1000, j[1] * 1000] : [f.x0, f.z0];
     (tex as THREE.Texture).unpackAlignment = 1;
     const gw = Math.ceil((f.nx * SDF_CELL) / 16),
       gt = dataTexture(glow, gw, glow.length / gw, THREE.RedFormat, THREE.UnsignedByteType, {});
@@ -245,7 +249,7 @@ export class AirfieldSurface {
   }
   place(o: readonly number[]) {
     this.mesh.position.set(this.frame.x0 - o[0], this.frame.elev, this.frame.z0 - o[2]);
-    this.corner.value.set(this.frame.x0 - o[0], this.frame.z0 - o[2]);
+    this.corner.value.set(this.from[0] - o[0], this.from[1] - o[2]);
     const m = (v: number) => (((v % 4096) + 4096) % 4096) - v,
       b = SPOTS.basin;
     basin.value.set(b.x * 1000 + m(o[0]), b.z * 1000 + m(o[2]), 1 / (b.r * b.r), b.depth);
@@ -615,10 +619,10 @@ export class AirfieldSurface {
           .mul(step(s.g, 1))
           .toVar();
       if (this.field.id === 'halcyon') {
-        const f = this.frame;
+        const f = this.from;
         el.mulAssign(
-          step(SUPPORT.x - f.x0, W.x)
-            .mul(step(SUPPORT.z - f.z0, W.y))
+          step(SUPPORT.x - f[0], W.x)
+            .mul(step(SUPPORT.z - f[1], W.y))
             .oneMinus(),
         );
       } // not on roads

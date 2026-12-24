@@ -152,7 +152,7 @@ export class StructureKit {
   readonly material: THREE.NodeMaterial;
   readonly shadow: THREE.NodeMaterial;
   readonly paint: THREE.NodeMaterial;
-  /** corner of the airfield near the camera: its painted lines go under in the same puddles as the pavement they lie on */
+  /** where slabs and puddles of the airfield near the camera are counted from: its painted lines go under in the same puddles as the pavement they lie on */
   readonly paved = uniform(new THREE.Vector2());
   constructor(readonly d: SurfaceDeps) {
     this.material = this.build();
