@@ -124,6 +124,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 
 ## 21 Cameras
 - [x] Cockpit, chase, close, far, wing, tail, orbit, runway, flyby; replay with time bar and cameras
+- [x] Every new flight starts with the free camera (`tests/camera.test.ts`)
 - [x] Springs, inertia, zoom, touch rotation, clearance to ground and buildings
 
 ## 22 Sound

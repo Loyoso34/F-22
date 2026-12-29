@@ -16,7 +16,7 @@
 
 These are pictures of the running simulator at the resolution of the phone, drawn by a software GPU.
 
-> **Status:** everything above has been tested automatically and inspected in a headless browser with a software GPU. It has **not** been run on a physical iPhone yet, so no frame rate is claimed. See [Device test](#device-test).
+> **Status:** everything above has been tested automatically and inspected in a headless browser with a software GPU. Nothing has been **measured** on a physical iPhone yet, so no frame rate is claimed. See [Device test](#device-test).
 
 ## Fly
 
@@ -28,7 +28,7 @@ Open the published page in Safari, turn the phone sideways and tap once to start
 | Stick | Right thumb. Pull down to raise the nose. Floating or fixed, adjustable sensitivity, dead zone and curve, or tilt control |
 | Rudder, wheel brakes, air brake, gear | Slider and buttons near the thumbs |
 | Look around | Drag on the free part of the screen, pinch to zoom, double-tap to re-centre |
-| Cameras | The camera button steps through all nine |
+| Cameras | A flight starts with the free camera: drag to go around the aircraft. The camera button steps through all nine |
 | Cockpit switches | Tap them in the cockpit view; the systems panel offers the same functions |
 
 ## Run it locally

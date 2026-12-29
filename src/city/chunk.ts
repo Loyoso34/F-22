@@ -87,8 +87,7 @@ class Out implements Build {
     return { nv: b.nv, ni: b.ni, s: this.solids.length, t: this.taken.length, l: this.lights.d.length };
   }
   undo(m: ReturnType<Out['mark']>) {
-    this.b.nv = m.nv;
-    this.b.ni = m.ni;
+    this.b.back(m.nv, m.ni);
     this.solids.length = m.s;
     this.taken.length = m.t;
     this.lights.d.length = m.l;
@@ -185,16 +184,21 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
     for (const h of hoods(S))
       for (const l of h.lots)
         if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(q, S, l, cx, cz);
-  if (level < 2) lanes(q, S, x0, z0, size, cx, cz);
-  else estateLights(q, S, x0, z0, size, cx, cz);
-  if (level < 2) rubble(b, cx, cz, size, level === 0);
-  if (level < 2)
-    for (const w of seawalls(S)) {
-      const x = (w.ax + w.bx) / 2,
-        z = (w.az + w.bz) / 2;
-      if (x >= x0 && x < x0 + size && z >= z0 && z < z0 + size && w.name !== 'ramp')
-        buildWall(b, w, cx, cz, level === 0);
-    }
+  if (level < 2) {
+    // the next coarser mesh has none of this
+    const shores = () => {
+      lanes(q, S, x0, z0, size, cx, cz);
+      b.always(() => rubble(b, cx, cz, size, level === 0));
+      for (const w of seawalls(S)) {
+        const x = (w.ax + w.bx) / 2,
+          z = (w.az + w.bz) / 2;
+        if (x >= x0 && x < x0 + size && z >= z0 && z < z0 + size && w.name !== 'ramp')
+          buildWall(b, w, cx, cz, level === 0);
+      }
+    };
+    if (level) b.more(shores);
+    else shores();
+  } else estateLights(q, S, x0, z0, size, cx, cz);
   const here = (x: number, z: number) => x >= x0 && x < x0 + size && z >= z0 && z < z0 + size;
   if (level < 3)
     for (const c of courses(S, map)) {
@@ -233,7 +237,7 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
       harbour(q, l);
     }
   return {
-    m: b.empty ? null : b.done(),
+    m: b.empty ? null : b.done((['size', 'chance', 'far', 'far'] as const)[level]),
     solids: new Float32Array(q.solids),
     lights: q.lights.done(),
     cars: q.cars.done(),
@@ -286,7 +290,7 @@ function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
           const c = Math.cos(a),
             t = Math.sin(a);
           b.frame(W[0] - cx + (LW / 2) * c, h, W[1] - cz + (LW / 2) * t, a);
-          villa(b, LW - 1, D, s & 65535, lod, { water: false, big: false });
+          estate(b, LW - 1, D, s & 65535, lod, { water: false, big: false });
           q.solid(0, D * 0.42, 10, 7, 0, 7);
           continue;
         }
@@ -461,6 +465,15 @@ function lot(
     midrise(q, s, 46 * r.range(0.7, 1), 22, 2 + r.int(4), { office: true });
   }
 }
+/** A villa; houses stand only in the two finest meshes, so in the plainer one it is an extra as a whole. */
+function estate(...a: Parameters<typeof villa>): number {
+  let h = 0;
+  const [b, , , , lod] = a,
+    make = () => void (h = villa(...a));
+  if (lod) b.more(() => b.whole(make));
+  else make();
+  return h;
+}
 function villaLot(
   q: Out,
   S: WorldShape,
@@ -471,7 +484,7 @@ function villaLot(
   const { b } = q,
     y = S.at(l.x, l.z);
   b.frame(l.x - cx, y, l.z - cz, l.hdg);
-  const h = villa(b, l.w, l.d, l.seed, q.lod, l);
+  const h = estate(b, l.w, l.d, l.seed, q.lod, l);
   q.solid(0, l.d * 0.45, Math.min(l.w - 7, l.big ? 30 : 20) / 2, l.d * 0.17, 0, h + 1);
   if (l.water && hash01(l.seed, 3, 9) < 0.8) {
     const e = l.d + 4.5,
@@ -532,14 +545,17 @@ export function lampPost(
 ) {
   const { b } = q;
   b.frame(x - cx, y, z - cz, dir);
-  if (q.lod === 0) {
-    b.use(MAT.STEEL, 29, 1);
-    b.beam([0, 0, 0], [0, h, 0], 0.16);
-    b.beam([0, h, 0], [1.8, h + 0.25, 0], 0.1);
-    b.flat(1.45, -0.13, 2.15, 0.13, h + 0.22);
-    b.use(MAT.LAMP, white ? 0 : 10, 1, 60);
-    b.box(1.8, 0, 0.7, 0.26, h + 0.12, h + 0.22, false, true);
-  }
+  if (q.lod === 0)
+    b.more(() =>
+      b.whole(() => {
+        b.use(MAT.STEEL, 29, 1);
+        b.beam([0, 0, 0], [0, h, 0], 0.16);
+        b.beam([0, h, 0], [1.8, h + 0.25, 0], 0.1);
+        b.flat(1.45, -0.13, 2.15, 0.13, h + 0.22);
+        b.use(MAT.LAMP, white ? 0 : 10, 1, 60);
+        b.box(1.8, 0, 0.7, 0.26, h + 0.12, h + 0.22, false, true);
+      }),
+    );
   const c = Math.cos(dir),
     s = Math.sin(dir);
   q.lights.add(x - cx + 1.8 * c, y + h, z - cz + 1.8 * s, white ? LC.white : LC.sodium, cd);
@@ -663,13 +679,16 @@ function traffic(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
       arm = R * 0.72 + 1.2,
       H = 6.4;
     b.frame(p[0], y, p[2], dir);
-    if (q.lod === 0) {
-      b.use(MAT.STEEL, 29, 1);
-      b.beam([0, 0, 0], [0, H + 0.3, 0], 0.24);
-      b.beam([0, H, 0], [arm, H + 0.25, 0], 0.14);
-      b.use(MAT.STEEL, 7, 1);
-      for (const x of [arm - 0.2, arm - 3.4]) if (x > 1.5) b.box(x, 0, 0.42, 0.3, H - 0.85, H + 0.35, false, true);
-    }
+    if (q.lod === 0)
+      b.more(() =>
+        b.whole(() => {
+          b.use(MAT.STEEL, 29, 1);
+          b.beam([0, 0, 0], [0, H + 0.3, 0], 0.24);
+          b.beam([0, H, 0], [arm, H + 0.25, 0], 0.14);
+          b.use(MAT.STEEL, 7, 1);
+          for (const x of [arm - 0.2, arm - 3.4]) if (x > 1.5) b.box(x, 0, 0.42, 0.3, H - 0.85, H + 0.35, false, true);
+        }),
+      );
     const c = Math.cos(dir),
       t = Math.sin(dir),
       hd = Math.atan2(along ? -du * g.c : dv * g.s, along ? du * g.s : dv * g.c),

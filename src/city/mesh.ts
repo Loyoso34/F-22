@@ -1,4 +1,4 @@
-import { hyp, hyp3 } from '../core/math';
+import { clamp, hyp, hyp3 } from '../core/math';
 /** Compact geometry builder shared by every man-made object. Runs in workers and on the main thread. */
 
 /** Surface types understood by the structure material. */
@@ -89,6 +89,16 @@ export const PALETTE: [number, number, number][] = [
   [0.085, 0.1, 0.075], // 40 asphalt new, old, concrete, light concrete, coral stone, aqua, sage, olive drab
 ];
 const N0 = 4096;
+/**
+ * How the pieces of a mesh are put in order, and below how many square metres of surface one counts as an extra even if the next coarser
+ * mesh shows it, too. By `size` extras follow from large to small, by `chance` in no order at all, and with `far` everything goes by size.
+ */
+const SMALL = { size: 8, chance: 64, far: Infinity };
+export type Order = keyof typeof SMALL;
+/** Kinds of pieces: those of the main shape, extras that the next coarser mesh lacks, and those that belong to it however small they are. */
+const MAIN = 0,
+  EXTRA = 1,
+  FIXED = 2;
 export interface MeshData {
   pos: Int16Array;
   nrm: Int8Array;
@@ -101,7 +111,12 @@ export interface MeshData {
   y: number;
   /** no vertex lies further from the origin of the mesh, in metres */
   rad: number;
+  /** how many of the indices to draw at each of STEPS degrees of fullness, 0 the least and the last one everything; see `MeshBuf.done` */
+  cuts?: Uint32Array;
 }
+export const STEPS = 34;
+/** Degree at which pieces with a surface of `m2` square metres and more are drawn: from 1 for 1024 m² on two for every halving. */
+export const degree = (m2: number) => clamp(Math.ceil(21 - 2 * Math.log2(m2 + 1e-9)), 1, STEPS - 1);
 const reach = (pos: Int16Array, n: number, scale: number) => {
   let r = 0;
   for (let i = 0; i < n * 4; i += 4)
@@ -120,6 +135,13 @@ export class MeshBuf {
   private i = new Uint32Array(N0 * 2);
   nv = 0;
   ni = 0;
+  /** where the indices of each piece begin (a box, a beam, a roof), and which kind it is of; how many calls deep the current one is made */
+  private readonly pieces: number[] = [];
+  private readonly kinds: number[] = [];
+  private depth = 0;
+  /** triangles on their own, up to the next piece, make up one as well */
+  private loose = false;
+  private kind = MAIN;
   /** Heights are stored from here on: 16 bits only reach 512 m up and down at scale 1. */
   base = 0;
   /** metres per unit of the stored positions: 1 for city chunks, larger for wide objects */
@@ -152,6 +174,47 @@ export class MeshBuf {
     this.seed = seed & 255;
     this.ext = ext & 255;
     return this;
+  }
+  private open() {
+    if (this.depth++) return;
+    this.mark();
+    this.loose = false;
+  }
+  private mark() {
+    this.pieces.push(this.ni);
+    this.kinds.push(this.kind);
+  }
+  /** Take back everything added since there were `nv` vertices and `ni` indices. */
+  back(nv: number, ni: number) {
+    this.nv = nv;
+    this.ni = ni;
+    while (this.pieces.length && this.pieces[this.pieces.length - 1] >= ni) {
+      this.pieces.pop();
+      this.kinds.pop();
+    }
+    this.loose = false;
+  }
+  /** What `make` adds is missing in the next coarser mesh: from far away it can be left out. */
+  more(make: () => void) {
+    this.as(EXTRA, make);
+  }
+  /** What `make` adds is a large thing made of many small pieces: none of them may be missing, unless all of it is an extra. */
+  always(make: () => void) {
+    this.as(this.kind === EXTRA ? EXTRA : FIXED, make);
+  }
+  private as(kind: number, make: () => void) {
+    const was = this.kind;
+    this.kind = kind;
+    this.loose = false;
+    make();
+    this.kind = was;
+    this.loose = false;
+  }
+  /** Everything that `make` adds comes and goes together. */
+  whole(make: () => void) {
+    this.open();
+    make();
+    this.depth--;
   }
   private grow() {
     const g = <T extends Int16Array | Int8Array | Uint16Array | Uint8Array>(a: T) => {
@@ -198,6 +261,10 @@ export class MeshBuf {
     this.n[k * 4 + 3] = ao * 127;
   }
   tri(a: number, b: number, c: number) {
+    if (!this.depth && !this.loose) {
+      this.mark();
+      this.loose = true;
+    }
     if (this.ni + 6 > this.i.length) this.grow();
     this.i[this.ni++] = a;
     this.i[this.ni++] = b;
@@ -213,6 +280,7 @@ export class MeshBuf {
   }
   /** Planar quad, counter-clockwise seen from its front, with texture coordinates in metres measured from the first corner. */
   quad(a: number[], b: number[], c: number[], d: number[], u0 = 0, v0 = 0) {
+    this.open();
     const ux = b[0] - a[0],
       uy = b[1] - a[1],
       uz = b[2] - a[2],
@@ -234,18 +302,22 @@ export class MeshBuf {
     this.v(d[0], d[1], d[2], nx, ny, nz, u0, v0 + lv);
     this.tri(k, k + 1, k + 2);
     this.tri(k, k + 2, k + 3);
+    this.depth--;
   }
   /** Horizontal rectangle facing up; texture axes follow the local x and z axes, offset by (u0, v0). */
   flat(x0: number, z0: number, x1: number, z1: number, y: number, u0 = 0, v0 = 0) {
+    this.open();
     const k = this.v(x0, y, z1, 0, 1, 0, u0, v0 + z1 - z0);
     this.v(x1, y, z1, 0, 1, 0, u0 + x1 - x0, v0 + z1 - z0);
     this.v(x1, y, z0, 0, 1, 0, u0 + x1 - x0, v0);
     this.v(x0, y, z0, 0, 1, 0, u0, v0);
     this.tri(k, k + 1, k + 2);
     this.tri(k, k + 2, k + 3);
+    this.depth--;
   }
   /** Four walls of a box. Local x width w, z depth d, centred. */
   walls(cx: number, cz: number, w: number, d: number, y0: number, y1: number, v0 = 0) {
+    this.open();
     this.prism(
       [
         [cx - w / 2, cz - d / 2],
@@ -257,8 +329,10 @@ export class MeshBuf {
       y1,
       v0,
     );
+    this.depth--;
   }
   box(cx: number, cz: number, w: number, d: number, y0: number, y1: number, top = true, bottom = false) {
+    this.open();
     this.walls(cx, cz, w, d, y0, y1);
     if (top) this.flat(cx - w / 2, cz - d / 2, cx + w / 2, cz + d / 2, y1);
     if (bottom)
@@ -268,9 +342,11 @@ export class MeshBuf {
         [cx + w / 2, y0, cz + d / 2],
         [cx - w / 2, y0, cz + d / 2],
       );
+    this.depth--;
   }
   /** Vertical walls around a polygon given in map order (clockwise seen from above, x right, z down). Smooth shading optional. */
   prism(pts: number[][], y0: number, y1: number, v0 = 0, smooth = false, top?: number[][]) {
+    this.open();
     const n = pts.length,
       T = top ?? pts;
     let u = 0;
@@ -300,9 +376,11 @@ export class MeshBuf {
       this.tri(k, k + 2, k + 3);
       u += l;
     }
+    this.depth--;
   }
   /** Flat cap over a convex or star-shaped polygon. */
   cap(pts: number[][], y: number, up = true) {
+    this.open();
     let cx = 0,
       cz = 0;
     for (const p of pts) {
@@ -326,9 +404,11 @@ export class MeshBuf {
       if (up) this.tri(c, f + j, f + i);
       else this.tri(c, f + i, f + j);
     }
+    this.depth--;
   }
   /** Hipped or gabled roof over a centred rectangle, ridge along local x when w >= d. */
   hip(cx: number, cz: number, w: number, d: number, y: number, pitch: number, over = 0.5, gable = false) {
+    this.open();
     w += 2 * over;
     d += 2 * over;
     const along = w >= d,
@@ -349,6 +429,7 @@ export class MeshBuf {
       this.v(c[0], c[1], c[2], n[0], n[1], n[2], S, hyp(h, L - r));
       this.tri(k, k + 1, k + 2);
     }
+    this.depth--;
   }
   private normal(a: number[], b: number[], c: number[]) {
     const ux = b[0] - a[0],
@@ -365,6 +446,7 @@ export class MeshBuf {
   }
   /** Tapered cylinder or cone standing on y0. */
   cyl(cx: number, cz: number, r0: number, r1: number, y0: number, y1: number, seg = 12, cap = true) {
+    this.open();
     const a: number[][] = [],
       b: number[][] = [];
     for (let i = 0; i < seg; i++) {
@@ -376,9 +458,11 @@ export class MeshBuf {
     }
     this.prism(a, y0, y1, 0, true, b);
     if (cap && r1 > 0.02) this.cap(b, y1);
+    this.depth--;
   }
   /** Straight square member between two points in local coordinates. */
   beam(a: number[], b: number[], t: number, t2 = t) {
+    this.open();
     const d = [b[0] - a[0], b[1] - a[1], b[2] - a[2]],
       l = hyp3(d[0], d[1], d[2]) || 1;
     d[0] /= l;
@@ -401,6 +485,7 @@ export class MeshBuf {
     this.quad(P(a, 1, -1), P(a, 1, 1), P(b, 1, 1), P(b, 1, -1));
     this.quad(P(a, 1, 1), P(a, -1, 1), P(b, -1, 1), P(b, 1, 1));
     this.quad(P(a, -1, 1), P(a, -1, -1), P(b, -1, -1), P(b, -1, 1));
+    this.depth--;
   }
   /** Move everything added since vertex n0 by a local offset. */
   nudge(n0: number, x: number, y: number, z: number) {
@@ -417,9 +502,68 @@ export class MeshBuf {
   get empty() {
     return this.ni === 0;
   }
-  done(): MeshData {
-    const idx = this.nv < 65536 ? new Uint16Array(this.i.subarray(0, this.ni)) : this.i.slice(0, this.ni);
+  /**
+   * Sorts the pieces so that a mesh can be drawn more or less fully by drawing more or less of its indices. What the next coarser mesh
+   * shows as well comes first, then the extras. Those that go by size come up to two degrees sooner or later than their size says, so that
+   * not all houses of a street get their chimneys at once.
+   */
+  private sort(by: Order): Uint32Array {
+    const { pieces, kinds, i, p, ni } = this,
+      k = (this.scale / POS_K) ** 2 / 2,
+      from = new Uint32Array(pieces.length + 2),
+      at = new Uint8Array(pieces.length + 2),
+      sum = new Uint32Array(STEPS + 1);
+    let n = 0;
+    for (let q = pieces.length, end = ni; end > 0; q--) {
+      const a = q ? pieces[q - 1] : 0,
+        kind = q ? kinds[q - 1] : MAIN,
+        chance = (n * 0.618034) % 1;
+      if (a >= end) continue;
+      let d = 0;
+      if (kind !== FIXED) {
+        let m2 = 0;
+        for (let t = a; t < end; t += 3) {
+          const A = i[t] * 4,
+            B = i[t + 1] * 4,
+            C = i[t + 2] * 4,
+            ax = p[B] - p[A],
+            ay = p[B + 1] - p[A + 1],
+            az = p[B + 2] - p[A + 2],
+            bx = p[C] - p[A],
+            by = p[C + 1] - p[A + 1],
+            bz = p[C + 2] - p[A + 2],
+            x = ay * bz - az * by,
+            y = az * bx - ax * bz,
+            z = ax * by - ay * bx;
+          m2 += Math.sqrt(x * x + y * y + z * z);
+        }
+        m2 *= k;
+        if (m2 < SMALL[by] || kind === EXTRA)
+          d = by === 'chance' ? 1 + Math.floor(chance * (STEPS - 1)) : degree(m2 * 2 ** (2 * chance - 1));
+      }
+      from[n] = a;
+      at[n++] = d;
+      sum[d + 1] += end - a;
+      end = a;
+    }
+    for (let d = 1; d <= STEPS; d++) sum[d] += sum[d - 1];
+    const cuts = sum.slice(1),
+      out = new Uint32Array(ni);
+    for (let q = n - 1; q >= 0; q--) {
+      let o = sum[at[q]];
+      const end = q ? from[q - 1] : ni;
+      for (let t = from[q]; t < end; t++) out[o++] = i[t];
+      sum[at[q]] = o;
+    }
+    this.i = out;
+    return cuts;
+  }
+  /** `by`: the order of the pieces for meshes that are drawn more or less fully. */
+  done(by?: Order): MeshData {
+    const cuts = by && this.sort(by),
+      idx = this.nv < 65536 ? new Uint16Array(this.i.subarray(0, this.ni)) : this.i.slice(0, this.ni);
     return {
+      ...(cuts && { cuts }),
       pos: this.p.slice(0, this.nv * 4),
       nrm: this.n.slice(0, this.nv * 4),
       uv: this.t.slice(0, this.nv * 2),

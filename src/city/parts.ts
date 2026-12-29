@@ -39,11 +39,13 @@ export function parapet(b: MeshBuf, pts: P2[], y0: number, y1: number, t = 0.3, 
     return [p[0] - (a[0] + c[0]) * k, p[1] - (a[1] + c[1]) * k];
   });
   b.prism(pts, y0, y1);
-  b.prism([...I].reverse(), foot, y1);
-  for (let i = 0; i < n; i++) {
-    const j = (i + 1) % n;
-    b.quad([pts[i][0], y1, pts[i][1]], [I[i][0], y1, I[i][1]], [I[j][0], y1, I[j][1]], [pts[j][0], y1, pts[j][1]]);
-  }
+  b.more(() => {
+    b.prism([...I].reverse(), foot, y1);
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      b.quad([pts[i][0], y1, pts[i][1]], [I[i][0], y1, I[i][1]], [I[j][0], y1, I[j][1]], [pts[j][0], y1, pts[j][1]]);
+    }
+  });
 }
 /** Body of revolution along local -z (nose first): rows of [distance from nose, radius x, radius y, centre height]. */
 export function fuselage(b: MeshBuf, rows: number[][], z0: number, seg = 14) {
