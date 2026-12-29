@@ -11,7 +11,6 @@ import {
   dFdx,
   dFdy,
   dot,
-  exp,
   float,
   floor,
   fract,
@@ -137,7 +136,6 @@ export class AircraftVisual {
   readonly panelLight = uniform(0);
   readonly flood = uniform(0);
   readonly displayGain = uniform(1);
-  readonly inCloud = uniform(new THREE.Vector4(0, 0, 0, 0)); // rgb fog radiance, a extinction per metre
   readonly wetness = uniform(0);
   private readonly lods = new Map<string, THREE.Mesh[]>();
   private lod = 0;
@@ -317,8 +315,7 @@ export class AircraftVisual {
     return { A, B, pw, rel, dist, V, N: Nn, alt: st.alt(rel) };
   }
   private finish(c: N, dist: N) {
-    const T = exp(dist.mul(this.inCloud.w).negate());
-    return toned(this.ctx.atm.aerial(c.mul(T).add(this.inCloud.rgb.mul(T.oneMinus())), dist, screenUV));
+    return toned(this.ctx.atm.aerial(c, dist, screenUV));
   }
 
   // ---------------------------------------------------------------- airframe and landing gear
@@ -714,11 +711,14 @@ export class AircraftVisual {
   /**
    * Seen from outside the canopy colours what lies behind it: a golden smoke, twice as deep where the sky shows through both sides.
    * Blending has only one value per pixel for how much passes, so the colour is multiplied in just before the glass itself. The
-   * pilot's eyes are used to it: from inside only the loss of light remains.
+   * pilot's eyes are used to it: from inside only the loss of light remains. Cloud in front of the canopy keeps its own colour.
    */
   private canopyTint(v: ReturnType<AircraftVisual['vertex']>) {
-    const away = dot(this.rot.mul(v.normal), this.rot.mul(v.local).add(this.rel));
-    return vec4(mix(TINT.outer, TINT.inner, step(0, away)), 1);
+    return Fn(() => {
+      const at = this.rot.mul(v.local).add(this.rel).toVar(),
+        tint = mix(TINT.outer, TINT.inner, step(0, dot(this.rot.mul(v.normal), at)));
+      return vec4(mix(vec3(1), tint, this.ctx.atm.veil(length(at), screenUV).T.g), 1);
+    })();
   }
   /** 1 while `canopyTint` is being drawn. */
   private readonly tinted = uniform(0);
@@ -810,11 +810,15 @@ export class AircraftVisual {
         }
       });
       // the picture behind keeps its weights (see `toned`), so the light added here has to carry about the same: sky from inside, cockpit from outside
-      const behind = mix(light.env(s.V.negate(), float(0.05)), vec3(0.15), front);
-      return vec4(
-        this.ctx.atm.aerial(c, s.dist, screenUV).div(max(behind.r, max(behind.g, behind.b)).mul(toneWeight).add(1)),
-        t.g,
-      );
+      const behind = mix(light.env(s.V.negate(), float(0.05)), vec3(0.15), front).toVar();
+      // Haze and cloud in front of the glass also lie in front of what is seen through it: the picture behind already has their light, so only
+      // the share that the glass holds back is added again. The pilot's own canopy is too close for any of it.
+      If(s.dist.greaterThan(4), () => {
+        const v = this.ctx.atm.veil(s.dist, screenUV);
+        c.assign(c.mul(v.T).add(v.L.mul(t.g.oneMinus())));
+        behind.assign(behind.mul(v.T).add(v.L));
+      });
+      return vec4(c.div(max(behind.r, max(behind.g, behind.b)).mul(toneWeight).add(1)), t.g);
     })();
   }
 
