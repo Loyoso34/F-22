@@ -115,16 +115,16 @@ const S = {
   heading: ['Hold heading', 'Ba\u015f\u0131 koru'],
   speed: ['Hold speed', 'H\u0131z\u0131 koru'],
   'h.cold': [
-    'Open Systems at the top left and start the engines, or look down to the left console and flip the switches yourself.',
-    'Sol \u00fcstteki Sistemler men\u00fcs\u00fcnden motorlar\u0131 \u00e7al\u0131\u015ft\u0131r\u0131n ya da sol konsola bak\u0131p anahtarlar\u0131 kendiniz a\u00e7\u0131n.',
+    'Open Systems at the top left and start the engines. Or change to the cockpit camera, look down to the left console and flip the switches yourself.',
+    'Sol \u00fcstteki Sistemler men\u00fcs\u00fcnden motorlar\u0131 \u00e7al\u0131\u015ft\u0131r\u0131n. Ya da kokpit kameras\u0131na ge\u00e7in, sol konsola bak\u0131n ve anahtarlar\u0131 kendiniz a\u00e7\u0131n.',
   ],
   'h.takeoff': [
     'Slide the throttle past the MIL gate into afterburner. Pull back at 140 knots.',
     'Gaz\u0131 MIL kademesinin \u00f6tesine, art yak\u0131c\u0131ya itin. 140 knotta kolu \u00e7ekin.',
   ],
   'h.landing': [
-    'Keep the flight path marker on the runway threshold. Hold the brake after touchdown.',
-    'U\u00e7u\u015f yolu i\u015faretini pist e\u015fi\u011finde tutun. Temastan sonra frene bas\u0131l\u0131 tutun.',
+    'Aim for the start of the runway: two white and two red lights beside it mean that you are on the right path. Hold the brake after touchdown.',
+    'Pist ba\u015f\u0131n\u0131 hedefleyin: yan\u0131ndaki iki beyaz, iki k\u0131rm\u0131z\u0131 \u0131\u015f\u0131k do\u011fru yolda oldu\u011funuzu g\u00f6sterir. Temastan sonra frene bas\u0131l\u0131 tutun.',
   ],
   'h.look': [
     'Drag anywhere to look around. Pinch to zoom.',

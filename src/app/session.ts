@@ -37,6 +37,7 @@ import type { WeatherId } from '../weather/environment';
 import { AIRFIELDS } from '../world/design';
 import { WORLD_FILES } from '../world/protocol';
 import { World } from '../world/world';
+import { cameraOf } from './presets';
 import type { Preset } from './presets';
 import { LEVELS } from '../perf/governor';
 import type { Quality } from '../perf/governor';
@@ -284,8 +285,8 @@ export class Session {
     this.data.leg = 0;
     this.data.reset();
     this.paused = false;
-    this.rig.set(p.camera, true);
-    this.rig.orbitYaw = this.rig.orbitPitch = 0;
+    this.rig.set(cameraOf(p), true);
+    this.rig.straight();
     this.rig.zoom = 1;
     this.rig.jolt = 0;
     this.renew();

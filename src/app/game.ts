@@ -1,4 +1,5 @@
 import { MenuCamera } from '../camera/menu';
+import type { CamMode } from '../camera/rig';
 import { SPOTS } from '../world/design';
 import { DEG, KT, clamp, damp } from '../core/math';
 import { F22 } from '../sim/config';
@@ -67,6 +68,8 @@ export class Game {
   private readonly pick: CockpitTouch;
   private preset: Preset = PRESETS[1];
   private options: StartOptions = {};
+  /** the camera to go back to after a replay */
+  private camera: CamMode = 'orbit';
   private lookHeld = false;
   private lookT = 9;
   private lostT = -1;
@@ -163,8 +166,7 @@ export class Game {
     d.onDetent = () => this.sound?.tick('detent');
     d.onDoubleTap = () => {
       this.lookT = 99;
-      this.s.rig.lookYaw = this.s.rig.lookPitch = 0;
-      this.s.rig.orbitYaw = this.s.rig.orbitPitch = 0;
+      this.s.rig.straight();
     };
     d.onTap = (x, y) => {
       if (this.panels.sideOpen) {
@@ -383,6 +385,7 @@ export class Game {
     this.state = 'replay';
     s.paused = false;
     s.replay.begin(Math.max(0, s.replay.length - 45));
+    this.camera = s.rig.mode;
     if (s.rig.inside) s.rig.set('flyby', true);
     show(this.panels.rep, true);
     this.deck.mode('look');
@@ -392,7 +395,7 @@ export class Game {
     const { s } = this;
     s.replay.playing = false;
     show(this.panels.rep, false);
-    s.rig.set(this.preset.camera, true);
+    s.rig.set(this.camera, true);
     s.e.cut();
     s.paused = true;
     if (s.sim.ac.crashed) {
