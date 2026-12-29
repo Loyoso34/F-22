@@ -294,6 +294,8 @@ export class Shadows {
       world: boolean;
       force?: boolean;
       send: () => void;
+      /** see `RenderEngine.view` */
+      view: (width: number, angle: number) => void;
     },
   ) {
     const f = this.frame++,
@@ -328,6 +330,7 @@ export class Shadows {
       ctr.y = Math.min(o.cam.y, o.ground(ctr.x, ctr.z) + [60, 260, 500][i]);
       c.fit(ctr, R, R * 2.6 + 700, o.light, true);
       o.send();
+      o.view((2 * R) / c.size, 0);
       draw(r, c.rt, scene, c.cam);
       c.valid.value = 1; // all maps are drawn with the same materials and buffers
     });

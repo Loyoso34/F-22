@@ -92,43 +92,68 @@ export function dwelling(
     tile = roofCol >= 13 && roofCol <= 15 ? MAT.TILE : roofCol >= 16 ? MAT.SHINGLE : MAT.FLAT,
     flat = tile === MAT.FLAT && (h & 1) === 1;
   b.use(MAT.HOUSE, col, h);
-  if (lod) {
+  const body = () => {
     b.walls(cx, cz, q.w, q.d, -0.4, H);
     b.use(tile, roofCol, h);
-    if (flat) b.flat(cx - q.w / 2 - 0.4, cz - q.d / 2 - 0.4, cx + q.w / 2 + 0.4, cz + q.d / 2 + 0.4, H + 0.3);
-    else b.hip(cx, cz, q.w, q.d, H, 0.44, 0.6);
-    return H;
+    if (!flat) b.hip(cx, cz, q.w, q.d, H, 0.44, 0.6);
+    else if (lod) b.flat(cx - q.w / 2 - 0.4, cz - q.d / 2 - 0.4, cx + q.w / 2 + 0.4, cz + q.d / 2 + 0.4, H + 0.3);
+    else {
+      b.flat(cx - q.w / 2 - 0.45, cz - q.d / 2 - 0.45, cx + q.w / 2 + 0.45, cz + q.d / 2 + 0.45, H + 0.35);
+      b.more(() => b.walls(cx, cz, q.w + 0.9, q.d + 0.9, H, H + 0.35));
+    }
+  };
+  if (lod) b.more(() => b.whole(body));
+  else {
+    body();
+    b.more(() => annexes(b, q, L, D, H, roofCol, tile, flat, col, seed));
   }
-  // main body with a garage wing towards the street and sometimes a rear wing
-  b.walls(cx, cz, q.w, q.d, -0.4, H);
-  const s = q.side ? 1 : -1,
+  return H;
+}
+/** What a house has besides its main body. */
+function annexes(
+  b: MeshBuf,
+  q: House,
+  L: number,
+  D: number,
+  H: number,
+  roofCol: number,
+  tile: number,
+  flat: boolean,
+  col: number,
+  seed: number,
+) {
+  const { h } = q,
+    cx = L / 2,
+    cz = q.setback + q.d / 2,
+    s = q.side ? 1 : -1,
     gx = cx + s * (q.w / 2 - 3.3),
     g1 = q.setback,
     gw = 6.6;
-  b.use(MAT.HOUSE, col, h + 3);
-  b.walls(gx, g1 - 1.4, gw, 3.2, -0.4, 2.9);
-  b.use(MAT.METAL, 0, h);
-  b.quad(
-    [gx - 2.5, 0.05, g1 - 3.03],
-    [gx - 2.5, 2.35, g1 - 3.03],
-    [gx + 2.5, 2.35, g1 - 3.03],
-    [gx + 2.5, 0.05, g1 - 3.03],
-  );
-  const wing = (h & 4) !== 0 && D - q.setback - q.d > 17;
-  if (wing) {
-    b.use(MAT.HOUSE, col, h + 5);
-    b.walls(cx - s * (q.w / 2 - 2.8), cz + q.d / 2 + 2.2, 5.6, 4.6, -0.4, 3.1);
-  }
-  b.use(tile, roofCol, h);
-  if (flat) {
-    b.box(cx, cz, q.w + 0.9, q.d + 0.9, H, H + 0.35);
-    b.box(gx, g1 - 1.5, gw + 0.6, 3.8, 2.9, 3.2);
-    if (wing) b.box(cx - s * (q.w / 2 - 2.8), cz + q.d / 2 + 2.3, 6.2, 5, 3.1, 3.4);
-  } else {
-    b.hip(cx, cz, q.w, q.d, H, 0.44, 0.6);
-    b.hip(gx, g1 - 0.4, gw, 5.8, 2.9, 0.4, 0.5, (h & 2) !== 0);
-    if (wing) b.hip(cx - s * (q.w / 2 - 2.8), cz + q.d / 2 + 1.6, 5.6, 6.6, 3.1, 0.42, 0.5);
-  }
+  // a garage wing towards the street and sometimes a rear wing
+  b.whole(() => {
+    b.use(MAT.HOUSE, col, h + 3);
+    b.walls(gx, g1 - 1.4, gw, 3.2, -0.4, 2.9);
+    b.use(MAT.METAL, 0, h);
+    b.quad(
+      [gx - 2.5, 0.05, g1 - 3.03],
+      [gx - 2.5, 2.35, g1 - 3.03],
+      [gx + 2.5, 2.35, g1 - 3.03],
+      [gx + 2.5, 0.05, g1 - 3.03],
+    );
+    b.use(tile, roofCol, h);
+    if (flat) b.box(gx, g1 - 1.5, gw + 0.6, 3.8, 2.9, 3.2);
+    else b.hip(gx, g1 - 0.4, gw, 5.8, 2.9, 0.4, 0.5, (h & 2) !== 0);
+  });
+  if ((h & 4) !== 0 && D - q.setback - q.d > 17)
+    b.whole(() => {
+      const x = cx - s * (q.w / 2 - 2.8),
+        z = cz + q.d / 2;
+      b.use(MAT.HOUSE, col, h + 5);
+      b.walls(x, z + 2.2, 5.6, 4.6, -0.4, 3.1);
+      b.use(tile, roofCol, h);
+      if (flat) b.box(x, z + 2.3, 6.2, 5, 3.1, 3.4);
+      else b.hip(x, z + 1.6, 5.6, 6.6, 3.1, 0.42, 0.5);
+    });
   // eaves in shadow, porch, air conditioner, fences
   b.use(MAT.STEEL, 0, h, 0);
   b.ao = 0.55;
@@ -139,30 +164,33 @@ export function dwelling(
     [cx - q.w / 2 - 0.6, H - 0.02, cz + q.d / 2 + 0.6],
   );
   b.ao = 1;
-  const px = cx - s * 2.2;
-  b.box(px, q.setback - 1.0, 4.6, 2.2, 2.7, 2.92, true, true);
-  for (const o of [-2.1, 2.1]) b.box(px + o, q.setback - 1.95, 0.16, 0.16, 0, 2.7, false);
-  b.use(MAT.GLASS, 22, h, 10);
-  b.quad(
-    [px + 0.6, 0.1, q.setback - 0.03],
-    [px - 0.6, 0.1, q.setback - 0.03],
-    [px - 0.6, 2.2, q.setback - 0.03],
-    [px + 0.6, 2.2, q.setback - 0.03],
-  );
+  b.whole(() => {
+    const px = cx - s * 2.2;
+    b.box(px, q.setback - 1.0, 4.6, 2.2, 2.7, 2.92, true, true);
+    for (const o of [-2.1, 2.1]) b.box(px + o, q.setback - 1.95, 0.16, 0.16, 0, 2.7, false);
+    b.use(MAT.GLASS, 22, h, 10);
+    b.quad(
+      [px + 0.6, 0.1, q.setback - 0.03],
+      [px - 0.6, 0.1, q.setback - 0.03],
+      [px - 0.6, 2.2, q.setback - 0.03],
+      [px + 0.6, 2.2, q.setback - 0.03],
+    );
+  });
   b.use(MAT.STEEL, 1, h);
   b.box(cx - s * (q.w / 2 + 0.8), cz, 0.9, 0.9, 0, 1.0);
   const fc = (seed + h) & 3,
     fm = fc === 0 ? MAT.HEDGE : MAT.WOOD;
-  if (fc !== 3) {
-    b.use(fm, fc === 0 ? 33 : fc === 1 ? 36 : 0, h);
-    const t = fc === 0 ? 0.8 : 0.08,
-      fh = fc === 0 ? 1.5 : 1.75,
-      z0 = q.setback + q.d * 0.6;
-    b.box(0.3, (z0 + D) / 2, t, D - z0, 0, fh);
-    b.box(L / 2, D - 0.3, L, t, 0, fh);
-  }
-  if (((h >> 4) & 7) > 2) smallCar(b, (q.side ? L - 4.2 : 4.2) + 1.25, q.setback - 5.4, (h & 1) === 1, h + seed);
-  return H;
+  if (fc !== 3)
+    b.whole(() => {
+      b.use(fm, fc === 0 ? 33 : fc === 1 ? 36 : 0, h);
+      const t = fc === 0 ? 0.8 : 0.08,
+        fh = fc === 0 ? 1.5 : 1.75,
+        z0 = q.setback + q.d * 0.6;
+      b.box(0.3, (z0 + D) / 2, t, D - z0, 0, fh);
+      b.box(L / 2, D - 0.3, L, t, 0, fh);
+    });
+  if (((h >> 4) & 7) > 2)
+    b.whole(() => smallCar(b, (q.side ? L - 4.2 : 4.2) + 1.25, q.setback - 5.4, (h & 1) === 1, h + seed));
 }
 
 const VW = [0, 0, 6, 0, 4, 1];
@@ -216,12 +244,13 @@ export function villa(
       if (far) b.flat(x - bw / 2 - 0.8, z - bd / 2 - 0.8, x + bw / 2 + 0.8, z + bd / 2 + 1.6, f1 * H + 0.3);
       else {
         b.box(x, z + 0.4, bw + 1.6, bd + 2.4, f1 * H - 0.05, f1 * H + 0.35, true, true);
-        b.use(MAT.GLASS, 22, seed + f0, 60);
         const zz = z + bd / 2 + 0.05,
           x0 = x - bw / 2 + 0.7,
           x1 = x + bw / 2 - 0.7;
-        b.quad([x0, f0 * H + 0.15, zz], [x1, f0 * H + 0.15, zz], [x1, f1 * H - 0.45, zz], [x0, f1 * H - 0.45, zz]);
-        if (f0 === 1) {
+        b.more(() => {
+          b.use(MAT.GLASS, 22, seed + f0, 60);
+          b.quad([x0, f0 * H + 0.15, zz], [x1, f0 * H + 0.15, zz], [x1, f1 * H - 0.45, zz], [x0, f1 * H - 0.45, zz]);
+          if (f0 !== 1) return;
           b.use(MAT.GLASS, 21, seed);
           b.quad(
             [x0 - 0.6, H + 0.35, zz + 1.4],
@@ -229,21 +258,22 @@ export function villa(
             [x1 + 0.6, H + 1.4, zz + 1.4],
             [x0 - 0.6, H + 1.4, zz + 1.4],
           );
-        }
+        });
       }
     }
-    if (!far) {
-      b.use(MAT.STEEL, 31, seed);
-      for (let i = 0; i < 3; i++)
-        b.box(r.range(-hw * 0.25, hw * 0.25), cz + r.range(-2, 2), 1.4, 1.1, top * H + 0.35, top * H + 1.3);
-      b.use(MAT.WOOD, 37, seed);
-      b.quad(
-        [-1.4 + 3, 0, cz - hd / 2 - 0.05],
-        [-1.4, 0, cz - hd / 2 - 0.05],
-        [-1.4, 3.0, cz - hd / 2 - 0.05],
-        [-1.4 + 3, 3.0, cz - hd / 2 - 0.05],
-      );
-    }
+    if (!far)
+      b.more(() => {
+        b.use(MAT.STEEL, 31, seed);
+        for (let i = 0; i < 3; i++)
+          b.box(r.range(-hw * 0.25, hw * 0.25), cz + r.range(-2, 2), 1.4, 1.1, top * H + 0.35, top * H + 1.3);
+        b.use(MAT.WOOD, 37, seed);
+        b.quad(
+          [-1.4 + 3, 0, cz - hd / 2 - 0.05],
+          [-1.4, 0, cz - hd / 2 - 0.05],
+          [-1.4, 3.0, cz - hd / 2 - 0.05],
+          [-1.4 + 3, 3.0, cz - hd / 2 - 0.05],
+        );
+      });
   } else {
     // Mediterranean: tiled hips over a tall centre and lower wings
     const roof = r.pick([13, 14, 15, 13]),
@@ -262,13 +292,14 @@ export function villa(
       b.use(MAT.TILE, roof, seed);
       b.hip(-hw * 0.18, cz - hd * 0.32, 4.6, 4.6, 3 * H, 0.55, 0.5);
     }
-    if (!far) {
-      b.use(MAT.CONCRETE, 6, seed);
-      const n = 5,
-        zz = cz + hd / 2 + 2.6;
-      for (let i = 0; i <= n; i++) b.cyl(-hw * 0.27 + (i / n) * hw * 0.54, zz, 0.24, 0.22, 0, H - 0.3, 8, false);
-      b.box(0, cz + hd / 2 + 1.4, hw * 0.58, 3, H - 0.3, H + 0.1, true, true);
-    }
+    if (!far)
+      b.more(() => {
+        b.use(MAT.CONCRETE, 6, seed);
+        const n = 5,
+          zz = cz + hd / 2 + 2.6;
+        for (let i = 0; i <= n; i++) b.cyl(-hw * 0.27 + (i / n) * hw * 0.54, zz, 0.24, 0.22, 0, H - 0.3, 8, false);
+        b.box(0, cz + hd / 2 + 1.4, hw * 0.58, 3, H - 0.3, H + 0.1, true, true);
+      });
   }
   // ---- garden: driveway, terrace, pool, hedges
   const dx = w * (r.chance(0.5) ? 0.27 : -0.27),
@@ -279,7 +310,7 @@ export function villa(
     b.cap(disc(dx, cz - hd * 0.5 - 7, 7.5, 14), y + 0.02);
     if (!far) {
       b.use(MAT.HEDGE, 33, seed);
-      b.cyl(dx, cz - hd * 0.5 - 7, 2.2, 1.9, 0, 0.8, 10);
+      b.more(() => b.cyl(dx, cz - hd * 0.5 - 7, 2.2, 1.9, 0, 0.8, 10));
     }
   }
   const pz = cz + hd / 2 + (modern ? 3 : 5),
@@ -291,34 +322,35 @@ export function villa(
   b.flat(-pw / 2 - 3, pz, pw / 2 + 3, pz + dd, y);
   b.use(MAT.POOL, 45, seed);
   b.flat(-pw / 2, pz + 1.6, pw / 2, pz + 1.6 + pd, y + 0.03);
-  if (!far) {
-    if (r.chance(0.6)) {
-      b.use(MAT.POOL, 45, seed + 1);
-      b.cap(disc(pw / 2 + 1.2, pz + 2.6, 1.3, 10), y + 0.12);
-    }
-    b.use(MAT.HEDGE, 33, seed);
-    for (const s of [-1, 1]) b.box(s * (w / 2 - 0.5), d * 0.5, 0.9, d - 3, 0, r.range(1.6, 2.6));
-    b.use(MAT.CONCRETE, col, seed);
-    b.box((dx - 3.4 - w / 2) / 2, 0.4, w / 2 + dx - 3.4, 0.3, 0, 1.7);
-    b.box((dx + 3.4 + w / 2) / 2, 0.4, w / 2 - dx - 3.4, 0.3, 0, 1.7);
-    smallCar(b, dx - 1.2, cz - hd * 0.5 - 6 - (o.big ? 4 : 0), r.chance(0.5), seed + 5, y);
-    if (r.chance(0.4)) smallCar(b, dx + 1.3, cz - hd * 0.5 - 8.5, r.chance(0.5), seed + 9, y);
-    b.use(MAT.WOOD, 0, seed);
-    for (let i = 0; i < 4; i++) b.box(-pw / 2 - 2 + i * 2.1 + 0.6, pz + 1.6 + pd + 2.2, 0.7, 1.9, y, y + 0.4);
-    if (r.chance(0.5)) {
-      b.use(MAT.WOOD, 36, seed);
-      const gx = (r.chance(0.5) ? 1 : -1) * (w / 2 - 4.6),
-        gz = pz + dd - 2;
-      for (const [i, j] of [
-        [-1, -1],
-        [1, -1],
-        [1, 1],
-        [-1, 1],
-      ])
-        b.box(gx + i * 1.9, gz + j * 1.9, 0.18, 0.18, 0, 2.5, false);
-      b.hip(gx, gz, 4.2, 4.2, 2.5, 0.5, 0.4);
-    }
-  }
+  if (!far)
+    b.more(() => {
+      if (r.chance(0.6)) {
+        b.use(MAT.POOL, 45, seed + 1);
+        b.cap(disc(pw / 2 + 1.2, pz + 2.6, 1.3, 10), y + 0.12);
+      }
+      b.use(MAT.HEDGE, 33, seed);
+      for (const s of [-1, 1]) b.box(s * (w / 2 - 0.5), d * 0.5, 0.9, d - 3, 0, r.range(1.6, 2.6));
+      b.use(MAT.CONCRETE, col, seed);
+      b.box((dx - 3.4 - w / 2) / 2, 0.4, w / 2 + dx - 3.4, 0.3, 0, 1.7);
+      b.box((dx + 3.4 + w / 2) / 2, 0.4, w / 2 - dx - 3.4, 0.3, 0, 1.7);
+      b.whole(() => smallCar(b, dx - 1.2, cz - hd * 0.5 - 6 - (o.big ? 4 : 0), r.chance(0.5), seed + 5, y));
+      if (r.chance(0.4)) b.whole(() => smallCar(b, dx + 1.3, cz - hd * 0.5 - 8.5, r.chance(0.5), seed + 9, y));
+      b.use(MAT.WOOD, 0, seed);
+      for (let i = 0; i < 4; i++) b.box(-pw / 2 - 2 + i * 2.1 + 0.6, pz + 1.6 + pd + 2.2, 0.7, 1.9, y, y + 0.4);
+      if (r.chance(0.5)) {
+        b.use(MAT.WOOD, 36, seed);
+        const gx = (r.chance(0.5) ? 1 : -1) * (w / 2 - 4.6),
+          gz = pz + dd - 2;
+        for (const [i, j] of [
+          [-1, -1],
+          [1, -1],
+          [1, 1],
+          [-1, 1],
+        ])
+          b.box(gx + i * 1.9, gz + j * 1.9, 0.18, 0.18, 0, 2.5, false);
+        b.hip(gx, gz, 4.2, 4.2, 2.5, 0.5, 0.4);
+      }
+    });
   return hi;
 }
 export const disc = (x: number, z: number, r: number, n: number) =>
@@ -331,14 +363,18 @@ export const disc = (x: number, z: number, r: number, n: number) =>
 export function dock(b: MeshBuf, len: number, seed: number, lod: number, boatLen: number, top = 1.1) {
   b.use(MAT.WOOD, 37, seed);
   b.flat(-1.1, -0.5, 1.1, len, top);
-  if (!lod) {
-    b.box(0, len / 2 - 0.25, 2.2, len + 0.5, top - 0.25, top - 0.01, false);
-    for (let z = 1; z <= len; z += 4.5) for (const s of [-1, 1]) b.cyl(s * 1.1, z, 0.16, 0.16, -2, top + 0.55, 6);
-  }
+  if (!lod)
+    b.more(() => {
+      b.box(0, len / 2 - 0.25, 2.2, len + 0.5, top - 0.25, top - 0.01, false);
+      for (let z = 1; z <= len; z += 4.5) for (const s of [-1, 1]) b.cyl(s * 1.1, z, 0.16, 0.16, -2, top + 0.55, 6);
+    });
   if (boatLen) boat(b, 1.3 + boatLen * 0.14 + 0.6, len * 0.5, 0, boatLen, seed, lod);
 }
 /** Motor yacht or speedboat on the water, bow towards local -z, waterline at y = 0. */
 export function boat(b: MeshBuf, x: number, z: number, y: number, L: number, seed: number, lod: number) {
+  b.always(() => yacht(b, x, z, y, L, seed, lod));
+}
+function yacht(b: MeshBuf, x: number, z: number, y: number, L: number, seed: number, lod: number) {
   const B = L * (L > 24 ? 0.115 : 0.145),
     F = 0.45 + L * 0.055,
     n0 = b.nv;
@@ -415,30 +451,32 @@ export function boat(b: MeshBuf, x: number, z: number, y: number, L: number, see
     deck(-L * 0.24, L * 0.3, B * 0.78, F, 2.1, L * 0.1);
     if (L > 17) deck(-L * 0.13, L * 0.24, B * 0.68, F + 2.1, 1.9, L * 0.08);
     if (L > 34) deck(-L * 0.05, L * 0.16, B * 0.56, F + 4.0, 1.9, L * 0.06);
-    if (!lod) {
-      const t = F + (L > 34 ? 5.9 : L > 17 ? 4.0 : 2.1);
-      b.use(MAT.STEEL, 0, seed);
-      b.beam([0, t, L * 0.05], [0, t + L * 0.07, L * 0.09], 0.16);
-      b.box(0, L * 0.08, B * 0.5, 0.35, t + L * 0.045, t + L * 0.045 + 0.2);
-    }
-  } else if (!lod) {
-    b.use(MAT.GLASS, 23, seed);
-    b.quad(
-      [B * 0.5, F, -L * 0.1],
-      [-B * 0.5, F, -L * 0.1],
-      [-B * 0.42, F + 0.6, -L * 0.03],
-      [B * 0.42, F + 0.6, -L * 0.03],
-    );
-    b.quad(
-      [-B * 0.5, F, -L * 0.1],
-      [B * 0.5, F, -L * 0.1],
-      [B * 0.42, F + 0.6, -L * 0.03],
-      [-B * 0.42, F + 0.6, -L * 0.03],
-    );
-    b.use(MAT.WOOD, 0, seed);
-    b.box(0, L * 0.12, B * 0.9, L * 0.12, F - 0.3, F + 0.25);
-    b.use(MAT.STEEL, 7, seed);
-    b.box(0, L * 0.49, 0.5, 0.5, 0.1, F + 0.6);
-  }
+    if (!lod)
+      b.more(() => {
+        const t = F + (L > 34 ? 5.9 : L > 17 ? 4.0 : 2.1);
+        b.use(MAT.STEEL, 0, seed);
+        b.beam([0, t, L * 0.05], [0, t + L * 0.07, L * 0.09], 0.16);
+        b.box(0, L * 0.08, B * 0.5, 0.35, t + L * 0.045, t + L * 0.045 + 0.2);
+      });
+  } else if (!lod)
+    b.more(() => {
+      b.use(MAT.GLASS, 23, seed);
+      b.quad(
+        [B * 0.5, F, -L * 0.1],
+        [-B * 0.5, F, -L * 0.1],
+        [-B * 0.42, F + 0.6, -L * 0.03],
+        [B * 0.42, F + 0.6, -L * 0.03],
+      );
+      b.quad(
+        [-B * 0.5, F, -L * 0.1],
+        [B * 0.5, F, -L * 0.1],
+        [B * 0.42, F + 0.6, -L * 0.03],
+        [-B * 0.42, F + 0.6, -L * 0.03],
+      );
+      b.use(MAT.WOOD, 0, seed);
+      b.box(0, L * 0.12, B * 0.9, L * 0.12, F - 0.3, F + 0.25);
+      b.use(MAT.STEEL, 7, seed);
+      b.box(0, L * 0.49, 0.5, 0.5, 0.1, F + 0.6);
+    });
   b.nudge(n0, x, y, z);
 }

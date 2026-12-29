@@ -4,12 +4,13 @@ import { discard } from '../render/gpu';
 import type { LightSprites } from '../render/lights';
 import type { World } from '../world/world';
 import { CELL, MESH_K, SOLID_N } from './chunk';
+import { STEPS, degree } from './mesh';
 import type { ChunkOut } from './chunk';
 import type { UrbanGround } from './ground';
 import { mayBeBuilt } from './lattice';
 import type { StructureKit } from './material';
 import type { Traffic } from './traffic';
-import { hyp, hyp3 } from '../core/math';
+import { hyp, hyp3, sat } from '../core/math';
 
 interface Node {
   lv: number;
@@ -20,22 +21,47 @@ interface Node {
   o: THREE.Group | null;
   lamps: THREE.Mesh | null;
   solids: Float32Array | null;
-  state: 0 | 1 | 2;
+  /** empty, being built, ready, built but still in the line for the graphics processor */
+  state: 0 | 1 | 2 | 3;
   used: number;
   tris: number;
   cars: Float32Array | null;
   parked: Float32Array | null;
+  /** how much of the mesh to draw at every degree of fullness, and how far away it is */
+  cuts?: Uint32Array;
+  d: number;
   top?: number;
 }
 const EMPTY = new Float32Array(0);
+/**
+ * Metres up to which buildings show all their details, and up to which the first of them can be seen; the same for whole houses, which
+ * are painted on the ground beyond. In between they come one by one, so that nobody sees a cell change.
+ */
+const FULL = [720, 1040],
+  HOUSES = [2000, 2350];
+/** At this degree of fullness a building has everything down to 0.7 m²; what is still smaller comes along with it. */
+const FINE = 43;
+/** Pieces with less surface than this many points of a picture stay out of it: details, and whole buildings far away. */
+const SPECK = 4,
+  DOT = 1.5;
+/** Cells with more indices than this even without their extras, such as breakwaters built of single stones, are only drawn in full up to HEAVY metres. */
+const LOAD = 36000,
+  HEAVY = 720;
+/** Buildings farther away throw no shadow. */
+const SHADE = 3500;
 /** Streams the built environment: a three-level tree of cells whose finest level comes in two degrees of detail. */
 export class City {
   private readonly nodes = new Map<number, Node>();
   private readonly root = new THREE.Group();
   private tick = 0;
   private readonly shown: Node[] = [];
+  /** see `send` */
+  private readonly line: Node[] = [];
+  private readonly sent: Node[] = [];
   /** scales every switching distance; set by the quality governor */
   detail = 1;
+  /** follows `detail` without a jump */
+  private k = 1;
   tris = 0;
   loading = 0;
   constructor(
@@ -53,6 +79,7 @@ export class City {
       for (const n of this.nodes.values()) this.place(n);
     });
     w.onUpdate.push((c) => this.update(c));
+    w.e.onView.push((width, angle, stretch) => this.trim(width, angle, stretch));
     w.solids.push((x, y, z) => this.hit(x, y, z));
   }
   private node(lv: number, i: number, j: number): Node {
@@ -74,6 +101,7 @@ export class City {
         tris: 0,
         cars: null,
         parked: null,
+        d: 0,
       };
       if (!mayBeBuilt(n.x, n.z, s)) {
         n.state = 2;
@@ -96,8 +124,7 @@ export class City {
       { kind: 'chunk', level: n.lv, cx: n.x, cz: n.z } as never,
       () => (this.tick - n.used > 40 ? -1 : 3e5 + near - hyp(n.x - this.cam[0], n.z - this.cam[2]) * 0.2),
       (r) => {
-        this.loading--;
-        n.state = 2;
+        n.state = r.m ? 3 : 2;
         n.solids = r.solids;
         n.y = r.m?.y ?? 0;
         n.cars = r.cars;
@@ -105,9 +132,11 @@ export class City {
         if (r.m) {
           n.o = this.kit.make(r.m, MESH_K[n.lv], 'city' + n.lv, n.lv < 3);
           n.tris = r.m.tris;
+          n.cuts = r.m.cuts;
           n.o.visible = false;
           this.root.add(n.o);
-        }
+          this.line.push(n);
+        } else this.loading--;
         if (r.lights.length) {
           n.lamps = this.sprites.make(r.lights, CELL[n.lv] * 0.8 + 60);
           n.lamps.visible = false;
@@ -120,6 +149,32 @@ export class City {
         n.state = 0;
       },
     );
+  }
+  /**
+   * A mesh goes to the graphics processor when it is first drawn. So that neither a new block of houses nor a quick turn brings many of them
+   * at once, cells are drawn in advance, one per picture and with nothing to be seen, and count as ready afterwards.
+   */
+  private send() {
+    for (const n of this.sent) {
+      n.state = 2;
+      n.o!.visible = false;
+      n.o!.children[0].frustumCulled = true;
+    }
+    this.loading -= this.sent.length;
+    this.sent.length = 0;
+    for (let i = this.w.e.fresh ? Infinity : Math.ceil(this.w.uploadsPerFrame / 3); i > 0 && this.line.length; i--) {
+      const n = this.line.shift()!;
+      if (!n.o!.parent) {
+        this.loading--; // dropped in the meantime
+        continue;
+      }
+      const [a, shade] = n.o!.children as THREE.Mesh[];
+      a.geometry.setDrawRange(0, 1); // makes no triangle, but browsers warn of a draw without any index
+      a.frustumCulled = false;
+      if (shade) shade.visible = false;
+      n.o!.visible = true;
+      this.sent.push(n);
+    }
   }
   private readonly cam: V3 = [0, 0, 0];
   private place(n: Node) {
@@ -140,7 +195,9 @@ export class City {
   /** Finest cells first try the detail that suits their distance and fall back to whichever is loaded. */
   private leaf(i: number, j: number): boolean {
     const d = this.dist((i + 0.5) * 512, (j + 0.5) * 512, 512),
-      a = this.node(d < 720 * this.detail ? 0 : 1, i, j),
+      cuts = this.nodes.get(((i + 2048) * 4096 + (j + 2048)) * 4)?.cuts,
+      far = cuts && cuts[0] > LOAD ? HEAVY : FULL[1],
+      a = this.node(d < far * this.k ? 0 : 1, i, j),
       ok = this.want(a);
     if (ok) {
       this.show(a);
@@ -159,10 +216,12 @@ export class City {
     this.cam[1] = c[1];
     this.cam[2] = c[2];
     this.tick++;
-    const k = this.detail;
-    this.ground.houseFar.value = 2300 * k;
+    if (this.w.e.fresh || Math.abs(this.detail - this.k) < 0.002) this.k = this.detail;
+    const k = (this.k += (this.detail - this.k) * 0.03);
+    this.ground.houseFar.value = ((HOUSES[0] + HOUSES[1]) / 2) * k;
     this.ground.bigFar.value = 7500 * k;
     this.ground.update(this.w.e.origin, c);
+    this.send();
     for (const n of this.shown) {
       if (n.o) n.o.visible = false;
       if (n.lamps) n.lamps.visible = false;
@@ -197,7 +256,7 @@ export class City {
             const e = this.dist(mx, mz, 1024),
               mid = this.node(2, p, q),
               mr = this.want(mid);
-            if (e < 2000 * k) {
+            if (e < HOUSES[1] * k) {
               let all = true;
               const n0 = this.shown.length,
                 t0 = this.tris;
@@ -216,15 +275,30 @@ export class City {
       const s = CELL[n.lv],
         d = this.dist(n.x, n.z, s);
       if (d > 1500 && hz.hides(n.x - s / 2, n.z - s / 2, s, this.top(n))) continue;
-      if (n.o) {
-        n.o.visible = true;
-        n.o.children[1] && (n.o.children[1].visible = d < 3500);
-      }
+      n.d = d;
+      if (n.o) n.o.visible = true;
       if (n.lamps) n.lamps.visible = night > 0.02;
       if (n.lv < 2) this.traffic.show(n);
     }
     if (this.tick % 30 === 0)
       for (const n of this.nodes.values()) if (this.tick - n.used > 600 && n.state !== 1 && n.lv < 3) this.drop(n);
+  }
+  /** Before a picture is drawn: leave out what cannot be made out in it. See `RenderEngine.onView`. */
+  private trim(width: number, angle: number, stretch: number) {
+    for (const n of this.shown) {
+      if (!n.cuts || !n.o?.visible) continue;
+      let c = n.lv === 1 ? STEPS - 1 : degree((n.lv ? DOT : SPECK) * (width + angle * n.d) ** 2);
+      if (n.lv < 2) {
+        const [near, far] = n.lv ? HOUSES : FULL,
+          f = sat((far - (n.d * stretch) / this.k) / (far - near));
+        if (f < 1) c = Math.min(c, Math.round(f * (n.lv ? STEPS - 1 : FINE)));
+      }
+      const [a, shade] = n.o.children,
+        count = n.cuts[c];
+      (a as THREE.Mesh).geometry.setDrawRange(0, count || 1);
+      a.visible = count > 0;
+      if (shade) shade.visible = count > 0 && n.d < SHADE;
+    }
   }
   private drop(n: Node) {
     this.nodes.delete(n.key);

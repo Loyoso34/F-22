@@ -117,6 +117,12 @@ export class LightSprites {
   }
   /** share of light that passes the clouds between a point and the camera: (distance, screen position) */
   through?: (dist: N, suv: N) => N;
+  /** The same for a place in clip space. */
+  dim(clip: N, dist: N): N {
+    if (!this.through) return float(1);
+    const q = clip.xy.div(max(clip.w, 1e-3)).toVar();
+    return mix(this.through(dist, vec2(q.x.mul(0.5).add(0.5), q.y.mul(-0.5).add(0.5))), float(1), mirrored);
+  }
   private build(still: boolean) {
     const F = this.F,
       curve = makeCurve(F),
@@ -207,10 +213,8 @@ export class LightSprites {
       );
       vC.assign(col.mul(min(L, 60)).mul(step(0.002, L)));
       vQ.assign(vec4(q.mul(grow), float(1).div(grow.mul(grow)), max(L.div(60), 1).mul(0.0049)));
-      const cp = toClipNear(p, 0.0012).toVar(),
-        sc = cp.xy.div(max(cp.w, 1e-3)).toVar();
-      if (this.through)
-        vC.mulAssign(mix(this.through(d, vec2(sc.x.mul(0.5).add(0.5), sc.y.mul(-0.5).add(0.5))), float(1), mirrored));
+      const cp = toClipNear(p, 0.0012).toVar();
+      vC.mulAssign(this.dim(cp, d));
       return vec4(
         cp.xy.add(
           q

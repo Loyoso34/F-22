@@ -133,22 +133,26 @@ export function lanes(q: Build, S: WorldShape, x0: number, z0: number, size: num
         const i = s * (hw + KERB),
           o = s * (hw + KERB + PAVE),
           A = [P(a, i, STEP), P(a, o, STEP), P(c, o, STEP), P(c, i, STEP)];
-        if (s > 0) strip(b, A[0], A[1], A[2], A[3], PAVE, a[4], c[4]);
-        else strip(b, A[1], A[0], A[3], A[2], PAVE, a[4], c[4]);
+        b.always(() => {
+          if (s > 0) strip(b, A[0], A[1], A[2], A[3], PAVE, a[4], c[4]);
+          else strip(b, A[1], A[0], A[3], A[2], PAVE, a[4], c[4]);
+        });
         if (!near) continue;
         // kerb towards the lane, and the edge of the slab towards the gardens
         const L = [P(a, s * hw, 0), P(c, s * hw, 0)],
           G = [P(a, o, -0.3), P(c, o, -0.3)];
-        if (s > 0) {
-          b.quad(L[1], L[0], A[0], A[3]);
-          b.quad(G[0], G[1], A[2], A[1]);
-        } else {
-          b.quad(L[0], L[1], A[3], A[0]);
-          b.quad(G[1], G[0], A[1], A[2]);
-        }
+        b.more(() => {
+          if (s > 0) {
+            b.quad(L[1], L[0], A[0], A[3]);
+            b.quad(G[0], G[1], A[2], A[1]);
+          } else {
+            b.quad(L[0], L[1], A[3], A[0]);
+            b.quad(G[1], G[0], A[1], A[2]);
+          }
+        });
       }
     }
-    for (const [x, z, a] of l.turns) if (inside(x, z)) turning(q, S, x, z, a, hw, cx, cz);
+    for (const [x, z, a] of l.turns) if (inside(x, z)) b.always(() => turning(q, S, x, z, a, hw, cx, cz));
     for (const [x, z, a] of l.lamps)
       if (inside(x, z)) {
         lampPost(q, x, z, S.at(x, z), a, 5.5, 650, cx, cz);
@@ -209,7 +213,9 @@ function turning(q: Build, S: WorldShape, x: number, z: number, a: number, hw: n
     if (q.lod !== 0) continue;
     const [L0, L1] = t.map((v) => at(R, v, 0)),
       [G0, G1] = t.map((v) => at(R + KERB + PAVE, v, -0.3));
-    b.quad(L0, L1, I1, I0);
-    b.quad(G1, G0, O0, O1);
+    b.more(() => {
+      b.quad(L0, L1, I1, I0);
+      b.quad(G1, G0, O0, O1);
+    });
   }
 }

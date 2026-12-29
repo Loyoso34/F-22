@@ -83,7 +83,7 @@ const bow = (w: number, d: number, s: number, s2: number, n = 9): P2[] => {
 
 /** Roof upstand: modelled close by, only its outer face further off. */
 const rim = (b: MeshBuf, lod: number, p: P2[], y0: number, y1: number) => {
-  if (lod) b.prism(p, y0, y1, 0);
+  if (lod) b.more(() => b.prism(p, y0, y1, 0));
   else parapet(b, p, y0, y1, 0.35);
 };
 /** Flat roof with parapet, plant and access boxes. */
@@ -107,23 +107,26 @@ export function roofTop(
     pd = a.d * r.range(0.35, 0.55),
     ph = (o.plant ?? 1) * r.range(3, 5.5);
   b.use(MAT.METAL, r.pick([1, 2, 29]), s);
-  b.box(a.cx + a.w * r.range(-0.1, 0.1), a.cz, pw, pd, y, y + ph);
-  if (lod === 0) {
-    const n = 2 + r.int(5);
-    for (let i = 0; i < n; i++) {
-      const x = a.cx + a.w * r.range(-0.38, 0.38),
-        z = a.cz + a.d * (r.chance(0.5) ? 1 : -1) * r.range(0.3, 0.38);
-      b.use(MAT.METAL, r.pick([1, 31, 2]), s + i);
-      b.box(x, z, r.range(1.6, 3.4), r.range(1.4, 2.6), y, y + r.range(1.1, 2.2));
-    }
-    if (a.w > 16 && r.chance(0.5))
-      for (let i = 0; i < 2; i++) {
-        b.use(MAT.STEEL, 31, s);
-        b.cyl(a.cx + pw * (0.25 - i * 0.5), a.cz, 1.5, 1.6, y + ph, y + ph + 2.2, 10);
-        b.use(MAT.STEEL, 7, s);
-        b.cap(disc(a.cx + pw * (0.25 - i * 0.5), a.cz, 1.3, 10), y + ph + 2.21);
+  const plant = () => b.box(a.cx + a.w * r.range(-0.1, 0.1), a.cz, pw, pd, y, y + ph);
+  if (lod > 1) b.more(plant);
+  else plant();
+  if (lod === 0)
+    b.more(() => {
+      const n = 2 + r.int(5);
+      for (let i = 0; i < n; i++) {
+        const x = a.cx + a.w * r.range(-0.38, 0.38),
+          z = a.cz + a.d * (r.chance(0.5) ? 1 : -1) * r.range(0.3, 0.38);
+        b.use(MAT.METAL, r.pick([1, 31, 2]), s + i);
+        b.box(x, z, r.range(1.6, 3.4), r.range(1.4, 2.6), y, y + r.range(1.1, 2.2));
       }
-  }
+      if (a.w > 16 && r.chance(0.5))
+        for (let i = 0; i < 2; i++) {
+          b.use(MAT.STEEL, 31, s);
+          b.cyl(a.cx + pw * (0.25 - i * 0.5), a.cz, 1.5, 1.6, y + ph, y + ph + 2.2, 10);
+          b.use(MAT.STEEL, 7, s);
+          b.cap(disc(a.cx + pw * (0.25 - i * 0.5), a.cz, 1.3, 10), y + ph + 2.21);
+        }
+    });
   if (o.helipad && a.w > 22 && a.d > 22) {
     b.use(MAT.HELIPAD, 2, s);
     b.box(a.cx, a.cz, 24, 24, y + ph, y + ph + 0.8);
@@ -136,7 +139,7 @@ function slabs(q: Build, pts: P2[], y0: number, y1: number, fh: number, out: num
     o = grow(pts, out),
     n = pts.length;
   b.use(MAT.CONCRETE, col, 3);
-  for (let y = y0; y < y1 - 1; y += fh)
+  const slab = (y: number) => {
     for (let i = 0; i < n; i++) {
       const j = (i + 1) % n,
         A = o[i],
@@ -151,6 +154,10 @@ function slabs(q: Build, pts: P2[], y0: number, y1: number, fh: number, out: num
       b.quad([B[0], y, B[1]], [C[0], y, C[1]], [D[0], y, D[1]], [A[0], y, A[1]]);
       b.ao = 1;
     }
+  };
+  b.more(() => {
+    for (let y = y0; y < y1 - 1; y += fh) slab(y);
+  });
 }
 
 export interface TowerOpt {
@@ -195,7 +202,7 @@ export function tower(
     b.cap(pp, ph + 0.05);
     if (near) {
       b.use(MAT.CONCRETE, 1, s);
-      b.quad([-w / 2, 4.6, -d / 2], [w / 2, 4.6, -d / 2], [w / 2, 4.6, d / 2], [-w / 2, 4.6, d / 2]);
+      b.more(() => b.quad([-w / 2, 4.6, -d / 2], [w / 2, 4.6, -d / 2], [w / 2, 4.6, d / 2], [-w / 2, 4.6, d / 2]));
     }
     q.solid(0, 0, w / 2, d / 2, 0, ph + 1);
   }
@@ -253,7 +260,7 @@ export function tower(
       b.cap(p, z);
       if (near) {
         b.use(MAT.CONCRETE, 1, s);
-        rim(b, lod, p, z, z + 1);
+        b.more(() => rim(b, lod, p, z, z + 1));
       }
     }
     b.use(MAT.STEEL, 31, s);
@@ -332,7 +339,7 @@ export function tower(
       const x = at.cx + (r.chance(0.5) ? 1 : -1) * at.w * 0.5,
         k = 2.4;
       b.box(x, at.cz, k, at.d * 0.5, ph, y1 + 4);
-      if (near) b.box(at.cx, at.cz - at.d / 2, at.w * 0.14, 1.6, ph, y1 + 3);
+      if (near) b.more(() => b.box(at.cx, at.cz - at.d / 2, at.w * 0.14, 1.6, ph, y1 + 3));
     }
   }
   b.nudge(n0, 0, 0, oz);
@@ -344,28 +351,30 @@ export function tower(
       bed = (mat: number, col: number, x0: number, x1: number, dz: number) => {
         if (near) {
           b.use(MAT.CONCRETE, 0, s);
-          parapet(b, rectPts((x0 + x1) / 2, pz, x1 - x0 + 0.8, dz * 2 + 0.8), ph, ph + 0.45, 0.4);
+          b.more(() => parapet(b, rectPts((x0 + x1) / 2, pz, x1 - x0 + 0.8, dz * 2 + 0.8), ph, ph + 0.45, 0.4));
         }
         b.use(mat, col, s);
         b.flat(x0, pz - dz, x1, pz + dz, ph + 0.32);
       };
     bed(MAT.POOL, 45, -w * 0.26, w * 0.14, Math.min(3.4, room - 2.2));
     bed(MAT.LAWN, 32, w * 0.2, w * 0.44, Math.min(5, room - 1.3));
-    if (near) {
-      for (const k of [-0.24, -0.17, -0.1, 0.06, 0.13]) sunshade(b, k * w, ph + 0.05, pz + row - 0.6, s);
-      const X = b.ox,
-        Y = b.oy,
-        Z = b.oz,
-        A = b.heading;
-      for (let i = 0; i < 7; i++) {
-        const px = -w * 0.42 + i * w * 0.14,
-          z = pz + (i & 1 ? row : -row),
-          c = Math.cos(A),
-          n = Math.sin(A);
-        palm(b, X + px * c - z * n, Y + ph, Z + px * n + z * c, 6.5, seed + i);
-      }
-      b.frame(X, Y, Z, A);
-    }
+    if (near)
+      b.more(() => {
+        for (const k of [-0.24, -0.17, -0.1, 0.06, 0.13])
+          b.whole(() => sunshade(b, k * w, ph + 0.05, pz + row - 0.6, s));
+        const X = b.ox,
+          Y = b.oy,
+          Z = b.oz,
+          A = b.heading;
+        for (let i = 0; i < 7; i++) {
+          const px = -w * 0.42 + i * w * 0.14,
+            z = pz + (i & 1 ? row : -row),
+            c = Math.cos(A),
+            n = Math.sin(A);
+          b.whole(() => palm(b, X + px * c - z * n, Y + ph, Z + px * n + z * c, 6.5, seed + i));
+        }
+        b.frame(X, Y, Z, A);
+      });
   }
   // ---- lit crown lines and obstruction lights
   if (H > 45) {
@@ -463,53 +472,54 @@ export function midrise(
   }
   if (st === 2 && w >= 16) hang = hang.slice(1, 2);
   if (st === 1 && w >= 16) for (const c of hang) c[1] = -d * 0.49;
-  if (near) {
-    b.use(MAT.CONCRETE, 0, s);
-    if (o.deco) {
-      for (let f = 1; f <= floors; f++)
-        b.box(0, -d / 2 - 0.35, w * 0.86, 0.8, f * fh - 0.42, f * fh - 0.26, true, true);
-      b.use(MAT.STUCCO, col, s);
-      b.box(0, -d / 2 - 0.5, w * 0.12, 1.2, 0, H + 4.5);
-      b.use(MAT.NEON, r.pick([12, 45, 8, 11]), s, 150);
-      for (const k of [-1, 1]) b.box(k * (w * 0.06 + 0.12), -d / 2 - 1.05, 0.14, 0.14, 2.5, H + 4.3, false);
-      b.use(MAT.GLASS, 22, s, 150);
-      b.quad(
-        [w * 0.4, 0.2, -d / 2 - 0.05],
-        [-w * 0.4, 0.2, -d / 2 - 0.05],
-        [-w * 0.4, 2.8, -d / 2 - 0.05],
-        [w * 0.4, 2.8, -d / 2 - 0.05],
-      );
-      b.use(MAT.STEEL, r.pick([8, 9, 25, 0]), s);
-      b.box(0, -d / 2 - 1.6, w * 0.7, 3, 3.0, 3.15, true, true);
-      board(
-        b,
-        0,
-        -d / 2 - 3.0,
-        0,
-        -1,
-        3.2,
-        Math.min(w * 0.5, 8),
-        1.05,
-        NAME.HOTELS + r.int(NAME.HOTEL_N),
-        r.pick([45, 24, 27, 10, 12]),
-        1,
-      );
-    } else {
-      const f0 = 1.4,
-        hw = Math.min(2.3, w * 0.09);
-      if (mat === MAT.STUCCO)
-        for (const [x, z, n] of hang)
-          for (let f = 1; f < n; f++) {
-            const y = f * fh + 0.1,
-              a = z - f0;
-            b.use(MAT.CONCRETE, 0, s);
-            b.box(x, z - f0 / 2, 2 * hw, f0, y - 0.2, y, true, true);
-            b.use(MAT.GLASS, 23, s);
-            b.quad([x + hw, y, a], [x - hw, y, a], [x - hw, y + 1, a], [x + hw, y + 1, a]);
-            for (const e of [-hw, hw]) b.box(x + e, z - f0 / 2, 0.06, f0, y, y + 1);
-          }
-    }
-  }
+  if (near)
+    b.more(() => {
+      b.use(MAT.CONCRETE, 0, s);
+      if (o.deco) {
+        for (let f = 1; f <= floors; f++)
+          b.box(0, -d / 2 - 0.35, w * 0.86, 0.8, f * fh - 0.42, f * fh - 0.26, true, true);
+        b.use(MAT.STUCCO, col, s);
+        b.box(0, -d / 2 - 0.5, w * 0.12, 1.2, 0, H + 4.5);
+        b.use(MAT.NEON, r.pick([12, 45, 8, 11]), s, 150);
+        for (const k of [-1, 1]) b.box(k * (w * 0.06 + 0.12), -d / 2 - 1.05, 0.14, 0.14, 2.5, H + 4.3, false);
+        b.use(MAT.GLASS, 22, s, 150);
+        b.quad(
+          [w * 0.4, 0.2, -d / 2 - 0.05],
+          [-w * 0.4, 0.2, -d / 2 - 0.05],
+          [-w * 0.4, 2.8, -d / 2 - 0.05],
+          [w * 0.4, 2.8, -d / 2 - 0.05],
+        );
+        b.use(MAT.STEEL, r.pick([8, 9, 25, 0]), s);
+        b.box(0, -d / 2 - 1.6, w * 0.7, 3, 3.0, 3.15, true, true);
+        board(
+          b,
+          0,
+          -d / 2 - 3.0,
+          0,
+          -1,
+          3.2,
+          Math.min(w * 0.5, 8),
+          1.05,
+          NAME.HOTELS + r.int(NAME.HOTEL_N),
+          r.pick([45, 24, 27, 10, 12]),
+          1,
+        );
+      } else {
+        const f0 = 1.4,
+          hw = Math.min(2.3, w * 0.09);
+        if (mat === MAT.STUCCO)
+          for (const [x, z, n] of hang)
+            for (let f = 1; f < n; f++) {
+              const y = f * fh + 0.1,
+                a = z - f0;
+              b.use(MAT.CONCRETE, 0, s);
+              b.box(x, z - f0 / 2, 2 * hw, f0, y - 0.2, y, true, true);
+              b.use(MAT.GLASS, 23, s);
+              b.quad([x + hw, y, a], [x - hw, y, a], [x - hw, y + 1, a], [x + hw, y + 1, a]);
+              for (const e of [-hw, hw]) b.box(x + e, z - f0 / 2, 0.06, f0, y, y + 1);
+            }
+      }
+    });
   q.solid(0, 0, w / 2, d / 2, 0, H + 2);
   return H;
 }
@@ -556,7 +566,7 @@ export function shops(q: Build, seed: number, w: number, d: number, big: boolean
         const x = -w / 2 + ((i + 0.5) * w) / n,
           e = r.range(0, 1.4);
         b.use(MAT.CONCRETE, r.pick([col, col, 0, 5]), s + i);
-        if (lod === 0) b.box(x, -d / 2 - 0.2, w / n - 0.2, 0.5, 3.3, H + e, true, true);
+        if (lod === 0) b.more(() => b.box(x, -d / 2 - 0.2, w / n - 0.2, 0.5, 3.3, H + e, true, true));
         board(
           b,
           x,
@@ -572,27 +582,29 @@ export function shops(q: Build, seed: number, w: number, d: number, big: boolean
           false,
         );
       }
-      if (lod === 0) {
-        b.use(MAT.CONCRETE, 1, s);
-        b.box(0, -d / 2 - 1.7, w, 3.2, 3.15, 3.35, true, true);
-        for (let i = 0; i <= n; i++) b.box(-w / 2 + (i * w) / n, -d / 2 - 3.1, 0.3, 0.3, 0, 3.15, false);
+      if (lod === 0)
+        b.more(() => {
+          b.use(MAT.CONCRETE, 1, s);
+          b.box(0, -d / 2 - 1.7, w, 3.2, 3.15, 3.35, true, true);
+          for (let i = 0; i <= n; i++) b.box(-w / 2 + (i * w) / n, -d / 2 - 3.1, 0.3, 0.3, 0, 3.15, false);
+        });
+    }
+  }
+  if (lod === 0)
+    b.more(() => {
+      const n = Math.ceil((w * d) / 260);
+      for (let i = 0; i < n; i++) {
+        b.use(MAT.METAL, r.pick([1, 31, 0]), s + i);
+        b.box(
+          r.range(-w * 0.44, w * 0.44),
+          r.range(-d * 0.3, d * 0.42),
+          r.range(1.8, 3.6),
+          r.range(1.6, 2.4),
+          H - 0.6,
+          H + r.range(0.5, 1.2),
+        );
       }
-    }
-  }
-  if (lod === 0) {
-    const n = Math.ceil((w * d) / 260);
-    for (let i = 0; i < n; i++) {
-      b.use(MAT.METAL, r.pick([1, 31, 0]), s + i);
-      b.box(
-        r.range(-w * 0.44, w * 0.44),
-        r.range(-d * 0.3, d * 0.42),
-        r.range(1.8, 3.6),
-        r.range(1.6, 2.4),
-        H - 0.6,
-        H + r.range(0.5, 1.2),
-      );
-    }
-  }
+    });
 }
 /** Warehouse or light factory. Loading doors at local -z. */
 export function warehouse(q: Build, seed: number, w: number, d: number, low = false) {
@@ -627,7 +639,7 @@ export function warehouse(q: Build, seed: number, w: number, d: number, low = fa
       );
       if (lod === 0 && !low && r.chance(0.5)) {
         b.use(MAT.CONTAINER, r.pick([24, 25, 0, 27, 26, 1]), s + i);
-        b.box(x, -d / 2 - 7, 2.45, 12.2, 1.1, 3.9, true, true);
+        b.more(() => b.box(x, -d / 2 - 7, 2.45, 12.2, 1.1, 3.9, true, true));
       }
     }
     q.keep?.(0, -d / 2 - 7, w / 2, low ? 4 : 8);
@@ -640,7 +652,10 @@ export function warehouse(q: Build, seed: number, w: number, d: number, low = fa
             z = d * (rows > 1 ? (j ? 0.26 : -0.2) : 0.05);
           b.use(MAT.GLASS, 23, s);
           if (lod) b.flat(x - 0.9, z - 1.8, x + 0.9, z + 1.8, H + 0.3);
-          else b.box(x, z, 1.8, 3.6, H, H + 0.5);
+          else {
+            b.always(() => b.flat(x - 0.9, z - 1.8, x + 0.9, z + 1.8, H + 0.5));
+            b.more(() => b.walls(x, z, 1.8, 3.6, H, H + 0.5));
+          }
         }
       b.use(MAT.METAL, r.pick([1, 31, 2]), s);
       for (let i = 0, m = 1 + r.int(4); i < m; i++)
@@ -719,7 +734,7 @@ export function tankFarm(q: Build, seed: number, w: number, d: number) {
       q.solid(x, z, R, R, 0, H + 1);
       if (lod === 0) {
         b.use(MAT.STEEL, 2, s);
-        b.box(x + R + 0.4, z, 0.7, 0.9, 0, H + 0.6);
+        b.more(() => b.box(x + R + 0.4, z, 0.7, 0.9, 0, H + 0.6));
       }
     }
   b.use(MAT.STEEL, 29, s);

@@ -35,11 +35,14 @@ export interface Preset {
   fuel: number;
   time: number;
   weather: WeatherId;
-  camera: CamMode;
+  /** only for a flight that goes on where it was left, see `cameraOf` */
+  camera?: CamMode;
   route: Waypoint[];
   /** move the clouds so that sunlight reaches the starting point */
   sunlit?: boolean;
 }
+/** Every new flight starts with the free camera. */
+export const cameraOf = (p: Preset): CamMode => p.camera ?? 'orbit';
 const W = (name: string, x: number, z: number, alt?: number): Waypoint => ({ name, x: x * 1000, z: z * 1000, alt });
 /** All starting points sit in the same continuous world. */
 export const PRESETS: Preset[] = [
@@ -56,7 +59,6 @@ export const PRESETS: Preset[] = [
     fuel: 1,
     time: 8.4,
     weather: 'fair',
-    camera: 'cockpit',
     route: [
       W('Runway 09R', 12.33, -14.5),
       W('Halcyon Gate', 8.2, -9.9),
@@ -78,7 +80,6 @@ export const PRESETS: Preset[] = [
     time: 17.05,
     weather: 'fair',
     sunlit: true,
-    camera: 'chase',
     route: [
       W('Meridian Beach', 8.6, -4.5),
       W('Downtown', 0.8, 0),
@@ -98,7 +99,6 @@ export const PRESETS: Preset[] = [
     time: 10.2,
     weather: 'fair',
     sunlit: true,
-    camera: 'chase',
     route: [
       W('Downtown', 0.6, 0),
       W('Solana Intl', -11.2, -3.7),
@@ -117,7 +117,6 @@ export const PRESETS: Preset[] = [
     fuel: 0.8,
     time: 9.0,
     weather: 'fair',
-    camera: 'cockpit',
     route: [
       W('Sierra Halcyon', -95, -30),
       W('Redstone', -147, -20),
@@ -136,7 +135,6 @@ export const PRESETS: Preset[] = [
     fuel: 0.75,
     time: 14.2,
     weather: 'clear',
-    camera: 'chase',
     route: [W('Harbour Reach', 14.5, -100), W('Sierra Halcyon', -95, -30), W('Mirage Flats', -168, 52)],
   },
   {
@@ -150,7 +148,6 @@ export const PRESETS: Preset[] = [
     fuel: 0.6,
     time: 15.2,
     weather: 'clear',
-    camera: 'chase',
     route: [
       W('The Narrows', -178.5, 5.05),
       W('Raven Bend', -181.9, 1.9),
@@ -173,7 +170,6 @@ export const PRESETS: Preset[] = [
     time: 16.6,
     weather: 'fair',
     sunlit: true,
-    camera: 'cockpit',
     route: [W('Runway 09R', 12.3, -14.6)],
   },
   {
@@ -187,7 +183,6 @@ export const PRESETS: Preset[] = [
     fuel: 0.32,
     time: 15.4,
     weather: 'clear',
-    camera: 'flyby',
     route: [W('Show Centre', 14.1, -14.3), W('Cape Halcyon', 14.1, -14.6)],
   },
   {
@@ -201,7 +196,6 @@ export const PRESETS: Preset[] = [
     time: 17.0,
     weather: 'fair',
     sunlit: true,
-    camera: 'chase',
     route: [
       W('Key Solano', 6.4, 8.4),
       W('Downtown', 0.8, 0),
@@ -220,7 +214,6 @@ export const PRESETS: Preset[] = [
     time: 20.6,
     weather: 'fair',
     sunlit: true,
-    camera: 'chase',
     route: [W('Downtown', 0.6, 0), W('Solana Intl', -11.2, -3.7), W('Cape Halcyon', 14.1, -14.6)],
   },
   {
@@ -233,7 +226,6 @@ export const PRESETS: Preset[] = [
     fuel: 0.5,
     time: 16.7,
     weather: 'clear',
-    camera: 'chase',
     route: [W('Downtown', 0.5, 0), W('Bayline', 0.6, -3), W('Halcyon Gate', 8.2, -9.9), W('Cape Halcyon', 14.1, -14.6)],
   },
   {
@@ -247,7 +239,6 @@ export const PRESETS: Preset[] = [
     time: 11.4,
     weather: 'fair',
     sunlit: true,
-    camera: 'chase',
     route: [
       W('Palmetto Cay', 29.5, 8),
       W('Monte Azul', 36.4, 8.6),
@@ -266,7 +257,6 @@ export const PRESETS: Preset[] = [
     fuel: 0.6,
     time: 8.0,
     weather: 'fair',
-    camera: 'far',
     route: [W('Meridian South', 8.0, 3.5), W('Key Solano', 6.6, 12), W('Land\u2019s End', 9.6, 63.5)],
   },
 ];

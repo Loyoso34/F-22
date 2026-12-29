@@ -23,6 +23,7 @@ import {
   pow,
   saturate,
   screenCoordinate,
+  screenUV,
   dot,
   smoothstep,
   step,
@@ -255,14 +256,15 @@ export class Plumes {
         };
       // the densest part of the flame hides a little of what is behind it: orange stays orange in front of a blue sky
       const glow = keep(sum, 1.8).add(keep(hot, 9)).toVar();
-      return vec4(
-        glow,
-        saturate(
+      const hide = saturate(
           dot(glow, vec3(0.45, 0.5, 0.05))
             .mul(exposure)
             .mul(1.25),
-        ).mul(0.72),
-      );
+        )
+          .mul(0.72)
+          .toVar(),
+        v = this.e.atm.veil(r.t0.add(r.t1).mul(0.5), screenUV);
+      return vec4(glow.mul(v.T).add(v.L.mul(hide)), hide);
     })();
     const m = rawMaterial('plume', vertex, fragment, {
       transparent: true,

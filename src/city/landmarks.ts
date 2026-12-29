@@ -122,13 +122,15 @@ export function landmark(q: Build, kind: LandmarkKind, seed: number): void {
       if (near) {
         const o = ellipse(k * 21, k * 3, 14.2, 26.8, n);
         b.use(MAT.CONCRETE, 0, s);
-        for (let y = 17 + fh; y < H - 2; y += fh) {
-          b.prism(o, y, y + 0.26, 0, true);
-          b.cap(o, y + 0.26);
-          b.ao = 0.5;
-          b.cap(o, y, false);
-          b.ao = 1;
-        }
+        b.more(() => {
+          for (let y = 17 + fh; y < H - 2; y += fh) {
+            b.prism(o, y, y + 0.26, 0, true);
+            b.cap(o, y + 0.26);
+            b.ao = 0.5;
+            b.cap(o, y, false);
+            b.ao = 1;
+          }
+        });
       }
       const t = roofTop(q, scaleP(E, 0.98), H, r, { col: 0 });
       b.use(MAT.NEON, 45, s, 70);
@@ -407,7 +409,9 @@ export function landmark(q: Build, kind: LandmarkKind, seed: number): void {
     b.cap(ellipse(0, 0, 62, 44, n), 0.6);
     if (near) {
       b.use(MAT.CONCRETE, 0, s);
-      for (let i = -5; i <= 5; i++) b.flat(i * 9.1 - 0.06, -24, i * 9.1 + 0.06, 24, 0.75);
+      b.more(() => {
+        for (let i = -5; i <= 5; i++) b.flat(i * 9.1 - 0.06, -24, i * 9.1 + 0.06, 24, 0.75);
+      });
     }
     for (let k = 0; k < 3; k++) {
       const [a0, c0, y0] = R[k],

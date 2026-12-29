@@ -71,8 +71,8 @@ export class Mirror {
   readonly cam = new MirrorCamera();
   private n = 0;
   private readonly size = uniform(new THREE.Vector2(4, 4));
-  /** reads the shared atlas: (screen uv, 1 distances | 2 colour) */
-  read?: (suv: N, panel: number) => N;
+  /** reads the shared atlas: (screen uv, 2 colour | 3 distances) */
+  read?: (suv: N, panel: 2 | 3) => N;
   /** what stands around each place of the picture, in the direction waves smear it: (logarithm of its distance, coverage), both weighted */
   private readonly around = makeTarget(4, 4, { name: 'mirror-around' });
   private wide!: Pass;
@@ -133,6 +133,7 @@ export class Mirror {
     toneWeight.value = 0;
     toneCap.value = 5;
     r.setClearColor(0x000000, 0);
+    e.view(0, e.frame.pixel.value as number, 1.4);
     draw(r, this.target, e.scene, cam);
     mirrored.value = 0;
     toneWeight.value = tw;
@@ -247,7 +248,7 @@ export class Mirror {
   reflect(p: N, r: N, sig: N, sky: N, suv: N, dist: N): N {
     const F = this.e.frame,
       out = vec3(sky).toVar(),
-      d0 = this.read!(suv, 1).a.toVar(),
+      d0 = this.read!(suv, 3).a.toVar(),
       level = smoothstep(9, 4.5, abs(p.y.sub(mirrorY))).toVar(); // the picture only suits water at the height of the plane
     If(d0.greaterThan(0).and(this.on.mul(level).greaterThan(0)), () => {
       // how far away the reflected thing is decides how much waves displace it
@@ -268,7 +269,7 @@ export class Mirror {
           .mul(smoothstep(1.02, 0.98, u.y))
           .mul(smoothstep(-0.02, 0.02, u.y));
         // things between the camera and this water may lie close by on the screen, but no ray from here reaches them
-        if (!(i & 1)) behind.assign(smoothstep(0.75, 0.95, this.read!(saturate(u), 1).a.mul(1000).div(dist)));
+        if (!(i & 1)) behind.assign(smoothstep(0.75, 0.95, this.read!(saturate(u), 3).a.mul(1000).div(dist)));
         sum.addAssign(this.read!(saturate(u), 2).mul(edge.mul(GAUSS[Math.abs(i)]).mul(behind)));
       }
       sum.mulAssign(this.on.mul(level));

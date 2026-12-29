@@ -185,9 +185,13 @@ export function harbour(q: Build, s: Site) {
         const W = s.w! * 1.25 + 3.5,
           T = 20,
           z = r.range(-20, 20);
-        for (const x of [-W, W]) for (const e of [-6, 6]) b.beam([x, 0.2, z + e], [x, T, z + e], 0.9);
-        for (const e of [-6, 6]) b.beam([-W, T, z + e], [W, T, z + e], 1.3);
-        for (const x of [-W, W]) b.beam([x, T - 4, z - 6], [x, T - 4, z + 6], 0.7);
+        b.more(() =>
+          b.whole(() => {
+            for (const x of [-W, W]) for (const e of [-6, 6]) b.beam([x, 0.2, z + e], [x, T, z + e], 0.9);
+            for (const e of [-6, 6]) b.beam([-W, T, z + e], [W, T, z + e], 1.3);
+            for (const x of [-W, W]) b.beam([x, T - 4, z - 6], [x, T - 4, z + 6], 0.7);
+          }),
+        );
       }
     }
     q.light(s.w! * 1.25 + 4, 28, 0, 'flood', 9000);
@@ -240,8 +244,10 @@ export function harbour(q: Build, s: Site) {
       b.box(x, 0, 2.5, long ? 12.4 : 6.2, 1.2, 3.9, true, lod === 0);
       if (lod === 0) {
         b.use(MAT.STEEL, 7, 1);
-        b.box(x, 0, 1.1, 12.6, 0.85, 1.2, !long);
-        b.box(x, 3.9, 2.4, 2.4, 0.05, 1.05, false);
+        b.more(() => {
+          b.box(x, 0, 1.1, 12.6, 0.85, 1.2, !long);
+          b.box(x, 3.9, 2.4, 2.4, 0.05, 1.05, false);
+        });
       }
     }
     q.solid(0, 0, s.n! * 1.75, 6.3, 0, 3.9);
@@ -288,25 +294,28 @@ export function harbour(q: Build, s: Site) {
       b.use(MAT.STEEL, 0, 2);
       b.beam([0, 2.72, 3.2], [0, 1.06, -9], 1.5, 0.12);
       if (!lod)
-        for (const e of [-0.74, 0.74]) {
-          b.beam([e, 3.7, 3.2], [e, 2.05, -9], 0.06);
-          for (let i = 0; i <= 6; i++) {
-            const y = 2.72 - (1.66 * i) / 6,
-              z = 3.2 - (12.2 * i) / 6;
-            b.beam([e, y, z], [e, y + 0.98, z], 0.05);
+        b.more(() => {
+          for (const e of [-0.74, 0.74]) {
+            b.beam([e, 3.7, 3.2], [e, 2.05, -9], 0.06);
+            for (let i = 0; i <= 6; i++) {
+              const y = 2.72 - (1.66 * i) / 6,
+                z = 3.2 - (12.2 * i) / 6;
+              b.beam([e, y, z], [e, y + 0.98, z], 0.05);
+            }
           }
-        }
+        });
     }
     for (let k = 1; k * SLOT < L - 18; k++)
       for (const e of [-1, 1]) {
         const z = 9 + k * SLOT,
           d = new Dice(s.seed * 64 + k * 2 + (e > 0 ? 1 : 0), 71);
-        if ((k & 1) === 0 && !lod) {
-          b.use(MAT.WOOD, 37, k);
-          b.box(e * 7.4, -z, 12, 0.9, 0.7, 0.95, true, true);
-          b.use(MAT.CONCRETE, 0, 1);
-          b.cyl(e * 13.2, -z, 0.17, 0.17, -2, 2.4, 6);
-        }
+        if ((k & 1) === 0 && !lod)
+          b.more(() => {
+            b.use(MAT.WOOD, 37, k);
+            b.box(e * 7.4, -z, 12, 0.9, 0.7, 0.95, true, true);
+            b.use(MAT.CONCRETE, 0, 1);
+            b.cyl(e * 13.2, -z, 0.17, 0.17, -2, 2.4, 6);
+          });
         if (d.chance(0.82)) {
           const len = d.range(8, 13.5);
           moor(e * (2.4 + len / 2), -z - 3.2, (e * Math.PI) / 2, len, d);

@@ -50,53 +50,58 @@ export function clubhouse(q: Build, seed: number) {
   b.use(MAT.CONCRETE, 0, s);
   b.box(0, 15.2, 44, 0.35, 3.75, 4.02, true, true);
   if (!near) return;
-  for (let i = 0; i <= 11; i++) b.box(-21.8 + (i * 43.6) / 11, 15.1, 0.4, 0.4, 0.12, 3.75, false);
-  b.use(MAT.GLASS, 22, s, 120);
-  for (let i = 0; i < 11; i++) {
-    const x = -21.8 + ((i + 0.5) * 43.6) / 11;
-    b.quad([x - 1.5, 0.3, 10.06], [x + 1.5, 0.3, 10.06], [x + 1.5, 3.2, 10.06], [x - 1.5, 3.2, 10.06]);
-  }
-  b.quad([4, 0.15, -9.56], [-4, 0.15, -9.56], [-4, 3.6, -9.56], [4, 3.6, -9.56]);
-  // tables under white umbrellas, a pool beside the wing
-  for (let i = 0; i < 9; i++) {
-    const x = -18 + i * 4.5 + r.range(-0.6, 0.6),
-      z = 20 + (i % 2) * 5 + r.range(-0.5, 0.5);
-    b.use(MAT.WOOD, 36, i);
-    b.cyl(x, z, 0.55, 0.55, 0.8, 0.86, 8);
-    b.use(MAT.STEEL, 0, i);
-    b.cyl(x, z, 0.04, 0.04, 0.12, 2.5, 5, false);
-    b.use(MAT.CONCRETE, i % 3 ? 0 : 26, i);
-    b.cyl(x, z, 1.5, 0.05, 2.15, 2.65, 8);
-  }
-  b.use(MAT.POOL, 45, s);
-  b.flat(24, 22.4, 38, 28.6, 0.14);
-  b.use(MAT.WOOD, 0, s);
-  for (let i = 0; i < 6; i++) b.box(25 + i * 2.4, 30, 0.7, 1.9, 0.12, 0.5);
-  // hedges along the car park
-  b.use(MAT.HEDGE, 33, s);
-  for (const e of [-1, 1]) b.box(e * (CLUB.lot[0] + 0.7), -35.5, 1.1, 37, -0.2, 1.1);
-  // two double rows and one along the street, with white lines
-  const [hw] = CLUB.lot;
-  for (const [z, back] of [
-    [-20, false],
-    [-34, true],
-    [-39.2, false],
-    [-51.4, true],
-  ] as const)
-    for (let i = 0; i < 27; i++) {
-      const x = -hw + 3.4 + i * 2.67;
-      if (Math.abs(x) < 5.4) continue;
-      b.use(MAT.CONCRETE, 0, s);
-      b.flat(x - 1.39, z - 2.4, x - 1.28, z + 2.4, 0.085);
-      if (r.chance(0.62)) smallCar(b, x, z, back !== r.chance(0.2), seed + i * 7 - Math.round(z), 0.07);
+  b.more(() => {
+    for (let i = 0; i <= 11; i++) b.box(-21.8 + (i * 43.6) / 11, 15.1, 0.4, 0.4, 0.12, 3.75, false);
+    b.use(MAT.GLASS, 22, s, 120);
+    for (let i = 0; i < 11; i++) {
+      const x = -21.8 + ((i + 0.5) * 43.6) / 11;
+      b.quad([x - 1.5, 0.3, 10.06], [x + 1.5, 0.3, 10.06], [x + 1.5, 3.2, 10.06], [x - 1.5, 3.2, 10.06]);
     }
-  for (const x of [-26, 0, 26]) {
-    b.use(MAT.STEEL, 30, s);
-    b.cyl(x, -36.6, 0.09, 0.07, 0, 6.6, 6, false);
-    b.box(x, -36.6, 0.5, 1.5, 6.6, 6.75, true, true);
-    q.light(x, 6.5, -36.6, 'lamp', 500);
-  }
-  for (const x of [-12, 0, 12]) q.light(x, 3.4, 13, 'lamp', 160);
+    b.quad([4, 0.15, -9.56], [-4, 0.15, -9.56], [-4, 3.6, -9.56], [4, 3.6, -9.56]);
+    // tables under white umbrellas, a pool beside the wing
+    for (let i = 0; i < 9; i++) {
+      const x = -18 + i * 4.5 + r.range(-0.6, 0.6),
+        z = 20 + (i % 2) * 5 + r.range(-0.5, 0.5);
+      b.use(MAT.WOOD, 36, i);
+      b.cyl(x, z, 0.55, 0.55, 0.8, 0.86, 8);
+      b.use(MAT.STEEL, 0, i);
+      b.cyl(x, z, 0.04, 0.04, 0.12, 2.5, 5, false);
+      b.use(MAT.CONCRETE, i % 3 ? 0 : 26, i);
+      b.cyl(x, z, 1.5, 0.05, 2.15, 2.65, 8);
+    }
+    b.use(MAT.POOL, 45, s);
+    b.flat(24, 22.4, 38, 28.6, 0.14);
+    b.use(MAT.WOOD, 0, s);
+    for (let i = 0; i < 6; i++) b.box(25 + i * 2.4, 30, 0.7, 1.9, 0.12, 0.5);
+    // hedges along the car park
+    b.use(MAT.HEDGE, 33, s);
+    for (const e of [-1, 1]) b.box(e * (CLUB.lot[0] + 0.7), -35.5, 1.1, 37, -0.2, 1.1);
+    // two double rows and one along the street, with white lines
+    const [hw] = CLUB.lot;
+    for (const [z, back] of [
+      [-20, false],
+      [-34, true],
+      [-39.2, false],
+      [-51.4, true],
+    ] as const)
+      for (let i = 0; i < 27; i++) {
+        const x = -hw + 3.4 + i * 2.67;
+        if (Math.abs(x) < 5.4) continue;
+        b.use(MAT.CONCRETE, 0, s);
+        b.flat(x - 1.39, z - 2.4, x - 1.28, z + 2.4, 0.085);
+        if (r.chance(0.62)) {
+          const turned = back !== r.chance(0.2);
+          b.whole(() => smallCar(b, x, z, turned, seed + i * 7 - Math.round(z), 0.07));
+        }
+      }
+    for (const x of [-26, 0, 26]) {
+      b.use(MAT.STEEL, 30, s);
+      b.cyl(x, -36.6, 0.09, 0.07, 0, 6.6, 6, false);
+      b.box(x, -36.6, 0.5, 1.5, 6.6, 6.75, true, true);
+      q.light(x, 6.5, -36.6, 'lamp', 500);
+    }
+    for (const x of [-12, 0, 12]) q.light(x, 3.4, 13, 'lamp', 160);
+  });
 }
 
 /** Flag in the hole on a green. */

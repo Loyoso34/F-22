@@ -471,7 +471,7 @@ export class StructureKit {
           span = stripe(y, float(0.22), fv.div(fh)).toVar(),
           mul = max(stripe(x, float(0.055), fu.div(mw)), stripe(y.sub(0.22), float(0.02), fv.div(fh))).toVar();
         const cell = vec2(floor(x), floor(y)).toVar(),
-          near = smoothstep(900, 200, dist),
+          near = smoothstep(0.9, 0.35, max(fu.div(mw), fv.div(fh))),
           j = hash21(cell.add(seed.mul(377))).toVar();
         glass.assign(mul.oneMinus().mul(mix(float(1), float(0.82), span)));
         tint.assign(col.mul(mix(float(0.55), float(1.0), span)).mul(j.sub(0.5).mul(0.5).mul(near).add(1)));

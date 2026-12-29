@@ -462,6 +462,7 @@ export class Traffic {
       vQ.assign(q.mul(grow));
       const on = s.keep.mul(step(0.0015, I));
       const c = toClipNear(P, 0.0016).toVar();
+      vC.mulAssign(this.sprites.dim(c, d));
       return vec4(
         c.xy.add(
           q

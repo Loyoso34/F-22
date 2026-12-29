@@ -72,22 +72,26 @@ const EARTH = 6.371e6,
   CIRRUS = 12800,
   PANELS = 3;
 /**
- * Crossing clear air: normal steps are a share of the distance (finer close to the camera), long strides cover the distance
- * that is certainly free of cloud, and once at a cloud the ray walks in with short steps. The distance that the shape itself
- * gives is only trusted up to NEAR: beside small clouds it can be far too long, and rays would jump over them at some heights
- * and cut them into slabs. Compared with even steps of 8 m the mean error of the transmittance is about 1 percent, from
- * below, above and inside the layer. OVERHANG is how far a cloud can bulge out over its rim.
+ * How a ray moves on, in metres or as shares of the step that suits its distance. Outside of the dome that encloses a cloud with all
+ * its billows it strides over what is certainly free, but trusts the dome only up to NEAR: beside small clouds that distance can be far
+ * too long, and rays would jump over them at some heights and cut them into slabs. Between dome and surface it goes LIP of the depth
+ * at once. Inside, a step is SHORT, longer where the cloud is so thin that it takes up less than THICK of the light that is left.
+ * OVERHANG is how far a cloud can bulge out over its rim.
  */
-const SHORT = 0.24,
-  STRIDE = 0.9,
-  NEAR = 350,
+const SHORT = 0.35,
+  CALM = 0.5,
+  STRIDE = 0.85,
+  NEAR = 500,
   FARTHEST = 2500,
+  LIP = 0.25,
+  THICK = 0.45,
   OVERHANG = 150;
-/** Shape of the clouds: growth and lumps as a share of the cloud's height; billows, finest billows and soft edge in metres. */
+/** Shape of the clouds: growth and lumps as a share of the cloud's height; billows, finest billows, wisps and soft edge in metres. */
 const GROW = 0.2,
   LUMP = 0.36,
   BILLOW = 110,
   FINEST = 70,
+  WISPS = 32,
   EDGE = 16,
   BASE = 2.4;
 /** Height for a given half width, least height in metres; share of the height at which the cloud is widest and how far it draws in below. */
@@ -99,8 +103,23 @@ const RISE = 0.95,
   SMALL = 0.62;
 /** Share of the billows that is left at the flat underside. */
 const FLAT = 0.12;
+/**
+ * The picture of the clouds in points per ray and direction, how closely a ray has to pass a point to count, the same while there is
+ * little to build on and in cloud right in front of the camera, the weight of a mean from which on it is no longer little, the weight at
+ * which it stops to grow, and by how many metres it may blur a cloud that is near.
+ */
+const FINE = 2,
+  CLOSE = 3,
+  WIDE = 0.4,
+  WIDEST = 0.12,
+  SURE = 2,
+  LONG = 12,
+  SMEAR = 1.5;
 /** Weight of a distance where there is no cloud at all. */
 const THIN = 0.002;
+/** The cloud within the first HAZE metres is looked at by itself, at HAZES places. */
+const HAZE = 30,
+  HAZES = 4;
 /** Depth over which a surface sinks into a cloud, as a share of its distance. */
 const BLUR = 0.012;
 /** Texture value from a cubic spline over four linear samples: what it bends has no kinks. `n` is the size of the mip level used. */
@@ -122,6 +141,27 @@ const soft = (t: THREE.Texture, p: N, n: number, lod: N): N => {
   const s = (x: N, y: N) => texture(t, vec2(x, y)).level(lod);
   return mix(mix(s(hi.x, hi.y), s(lo.x, hi.y), w.x), mix(s(hi.x, lo.y), s(lo.x, lo.y), w.x), w.y);
 };
+/** Texture value from Catmull-Rom splines over five linear samples: following a moving picture from frame to frame does not blur it. */
+const sharp = (t: (p: N) => N, p: N, n: N): N => {
+  const q = p.mul(n).toVar(),
+    i = floor(q.sub(0.5)).add(0.5).toVar(),
+    f = q.sub(i).toVar(),
+    w0 = f.mul(f.mul(f.mul(-0.5).add(1)).sub(0.5)).toVar(),
+    w3 = f.mul(f).mul(f.mul(0.5).sub(0.5)).toVar(),
+    w2 = f.mul(f.mul(f.mul(-1.5).add(2)).add(0.5)).toVar(),
+    m = w0.add(w3).oneMinus().toVar(),
+    a = i.sub(1).div(n).toVar(),
+    b = i.add(w2.div(m)).div(n).toVar(),
+    c = i.add(2).div(n).toVar(),
+    s = (x: N, y: N, w: N) => t(vec2(x, y)).mul(w),
+    cross = w0.x.add(w3.x).mul(m.y).add(w0.y.add(w3.y).mul(m.x)).add(m.x.mul(m.y));
+  return s(b.x, b.y, m.x.mul(m.y))
+    .add(s(a.x, b.y, w0.x.mul(m.y)))
+    .add(s(c.x, b.y, w3.x.mul(m.y)))
+    .add(s(b.x, a.y, w0.y.mul(m.x)))
+    .add(s(b.x, c.y, w3.y.mul(m.x)))
+    .div(cross);
+};
 export interface CloudData {
   map: Uint8Array;
   base: Uint8Array;
@@ -142,22 +182,25 @@ export class Clouds {
   private rise = 0;
   private readonly steps = uniform(64, 'int');
   private readonly stepMin = uniform(46);
-  private readonly stepK = uniform(0.012);
+  private readonly stepK = uniform(0.009);
   private readonly jit = uniform(new THREE.Vector2());
   private readonly phase = uniform(0);
-  private readonly blend = uniform(0.1);
   private readonly pCam = uniform(new THREE.Vector3());
   private readonly pR = uniform(new THREE.Vector3());
   private readonly pU = uniform(new THREE.Vector3());
   private readonly pF = uniform(new THREE.Vector3());
   private readonly pCamAbs: V3 = [0, 0, 0];
+  private readonly pDrift: [number, number] = [0, 0];
   private readonly mapT: THREE.DataTexture;
   private readonly reachT: THREE.DataTexture;
   private readonly baseT: THREE.Data3DTexture;
   private readonly detT: THREE.Data3DTexture;
   private readonly trace = makeTarget(4, 4, { count: 2, name: 'cloudTrace' });
   private readonly hist = [0, 1].map((k) => makeTarget(4, 4, { count: 2, name: 'cloudHist' + k }));
-  /** left half: light and transmittance, right half: distances in km. One texture, so surfaces need a single binding. */
+  /**
+   * What surfaces and sky ask for in one texture, so that they need a single binding. Side by side: light and transmittance, distances in km
+   * and the haze right in front of the camera, and one above the other the picture in the mirror and its distances.
+   */
   private readonly out = makeTarget(8, 4, { name: 'cloud' });
   private readonly outW = uniform(4);
   /**
@@ -186,7 +229,7 @@ export class Clouds {
   private readonly packPass: Pass;
   private readonly shadePass: Pass;
   private frame = 0;
-  private reset = 3;
+  private reset = 1;
   private quality = 1;
   private readonly now = { cover: 0.3, level: 0.5, base: 1200, top: 2700, density: 1, land: 0 };
   /** 0 switches cloud shadows off */
@@ -226,26 +269,35 @@ export class Clouds {
           u = vec2(fract(x), uv().y).toVar(),
           mi = e.mirror,
           live = step(0.001, mi.on);
-        const c = this.packA.sample(u).level(0).toVar(),
-          z = this.packB.sample(u).level(0).toVar();
-        return select(
-          x.lessThan(1),
-          c,
-          select(
-            x.lessThan(2),
-            vec4(z.rgb.div(z.w).mul(c.a.oneMinus().add(THIN)), mi.distance(u).mul(live)),
-            mi.colour(u).mul(live),
-          ),
-        );
+        const v = vec4(0).toVar();
+        If(x.lessThan(1), () => {
+          v.assign(this.packA.sample(u).level(0));
+        })
+          .ElseIf(x.lessThan(2), () => {
+            v.assign(vec4(this.packB.sample(u).level(0).rgb, texture(this.trace.textures[1], u).level(0).a));
+          })
+          .Else(() => {
+            u.y.mulAssign(2);
+            If(u.y.lessThan(1), () => {
+              v.assign(mi.colour(u).mul(live));
+            }).Else(() => {
+              u.y.subAssign(1);
+              v.assign(vec4(mi.distance(u).mul(live)));
+            });
+          });
+        return v;
       })(),
       'cloud-pack',
       this.out,
     );
     e.mirror.read = (suv, k) => this.read(suv, k);
-    e.atm.clouds = (c, dist, suv) => this.apply(c, dist, suv);
+    e.atm.clouds = (dist, suv) => this.front(dist, suv);
     e.atm.cloudSky = (c, dir, suv) => {
-      const k = this.read(suv, 0).toVar();
-      return this.thin(dir, c).mul(k.a).add(k.rgb);
+      const k = max(
+        sharp((p: N) => this.read(p, 0), suv, this.dots),
+        0,
+      ).toVar();
+      return this.thin(dir, c).mul(k.a.min(1)).add(k.rgb);
     };
     e.light.envClouds = (dir, c) => this.reflected(dir, c);
     e.light.occluders.push((p) => this.shadow(p));
@@ -274,14 +326,23 @@ export class Clouds {
       OVERHANG,
     );
   }
-  /** Metres below the surface of the cloud, how deep in a crease between billows (0..1), and metres per unit of depth across the surface. `near` brings in the finest billows. */
-  private depth(m: N, alt: N, col: N, fine: boolean, near?: N): { d: N; k: N; g: N } {
+  /** Place in the dome that encloses the cloud. `d`: metres below its surface if there were no hollows, negative outside. */
+  private dome(alt: N, col: N): { z: N; r: N; d: N } {
     const z = alt.sub(this.base).toVar(),
       H = col.y,
-      w = vec3(m.x, alt.add(this.lift), m.y).toVar(),
       u = float(1).sub(clampN(col.x.div(H.mul(0.8)), -1, 1)),
       y = z.div(H).sub(WAIST).toVar(),
-      v = select(y.greaterThan(0), y.div(1 - WAIST), y.mul(-TUCK / WAIST));
+      v = select(y.greaterThan(0), y.div(1 - WAIST), y.mul(-TUCK / WAIST)),
+      r = float(1 + GROW)
+        .sub(sqrt(u.mul(u).add(v.mul(v))))
+        .mul(0.85)
+        .toVar();
+    return { z, r, d: min(r.mul(H), z.mul(BASE)).toVar() };
+  }
+  /** Metres below the surface of the cloud, how deep in a crease between billows (0..1), and metres per unit of depth across the surface. `dist` brings in what can only be seen from close by. */
+  private depth(m: N, alt: N, col: N, fine: boolean, dist?: N, { z, r } = this.dome(alt, col)): { d: N; k: N; g: N } {
+    const H = col.y,
+      w = vec3(m.x, alt.add(this.lift), m.y).toVar();
     // a dome on a flat base, less the hollows of the shape noise
     // (small clouds take theirs from a finer copy, else they would be smooth pillows)
     const big = smoothstep(350, 900, H).toVar(),
@@ -298,12 +359,7 @@ export class Clouds {
           .mul(SMALL),
       );
     });
-    const dome = float(1 + GROW)
-        .sub(sqrt(u.mul(u).add(v.mul(v))))
-        .mul(0.85)
-        .sub(lump)
-        .mul(H)
-        .toVar(),
+    const dome = r.sub(lump).mul(H).toVar(),
       d = min(dome, z.mul(BASE)).toVar(),
       k = float(0.33).toVar(),
       soft = saturate(z.div(min(H.mul(0.35), 240)))
@@ -318,16 +374,21 @@ export class Clouds {
           .div(DETAIL_M)
           .toVar(),
         e = texture3D(this.detT, q).level(0).r.toVar();
-      if (near)
-        If(near.greaterThan(0.01), () => {
-          e.addAssign(
-            texture3D(this.detT, q.mul(4).add(0.37))
-              .level(0)
-              .r.sub(0.5)
-              .mul(near)
-              .mul(min(float(FINEST).div(full), 0.9)),
-          );
-        });
+      if (dist) {
+        // finer copies of the same noise, each as far out as it can be made out
+        const add = (n: number, shift: number, size: number, most: number, far: number, near: number) =>
+          If(dist.lessThan(far), () => {
+            e.addAssign(
+              texture3D(this.detT, q.mul(n).add(shift))
+                .level(0)
+                .r.sub(0.5)
+                .mul(smoothstep(far, near, dist))
+                .mul(min(float(size).div(full), most)),
+            );
+          });
+        add(4, 0.37, FINEST, 0.9, 9000, 3500);
+        add(16, 0.71, WISPS, 0.4, 2600, 900);
+      }
       k.assign(mix(e, e.oneMinus(), saturate(z.div(min(H.mul(0.3), 180)))));
       k.assign(k.mul(max(k, 0)));
     }
@@ -404,151 +465,189 @@ export class Clouds {
         .skyDiffuse(vec3(0, 1, 0))
         .mul(light.cloudK)
         .toVar(),
-      size = (t: N) => max(min(this.stepMin, t.mul(0.12).add(9)), t.mul(this.stepK)),
+      size = (t: N) => max(min(this.stepMin, t.mul(0.03).add(8)), t.mul(this.stepK)),
       town = vec3(...TOWN_COLOR)
         .mul(atm.town)
         .div(Math.PI)
         .toVar();
     If(hits.greaterThan(0.5), () => {
-      // Clear air is crossed in strides. On meeting cloud the ray returns to its last clear point and walks in with short steps:
-      // edges are then found to a fraction of a stride, and small clouds are neither missed nor sliced into layers.
-      const t = t0.add(size(t0).mul(jitter)).toVar(),
-        clear = float(-1).toVar(),
-        walk = float(0).toVar(),
-        hold = float(-1).toVar();
-      Loop({ start: int(0), end: typeof steps === 'number' ? int(steps) : steps, type: 'int', condition: '<' }, () => {
-        If(t.greaterThan(t1).or(T.lessThan(0.012)), () => {
-          Break();
-        });
-        const S0 = size(t).toVar(),
-          ds = S0.mul(select(walk.greaterThan(0), float(SHORT), float(1))).toVar(),
-          h = dir.xz.mul(t).toVar(),
-          alt = alt0.add(b.mul(t)).add(a.mul(t).mul(t)).toVar(),
-          m = F.camPos.xz.add(h).add(this.off).toVar(),
-          col = this.column(m).toVar(),
-          d = float(0).toVar(),
-          under = col.x.toVar(),
-          crease = float(0).toVar(),
-          slope = float(1).toVar();
-        If(col.x.greaterThan(col.y.mul(-0.8 * GROW)), () => {
-          const g = this.depth(m, alt, col, fine, fine ? smoothstep(9000, 3500, t) : undefined);
-          under.assign(g.d);
-          crease.assign(g.k);
-          slope.assign(g.g);
-          d.assign(this.dense(under, alt, max(t.mul(0.005), EDGE)));
+      // The ray goes from piece to piece, each as long as the cloud allows, and looks into every piece at one place. Where the pieces lie
+      // hardly depends on chance, the place inside them does: what is found is then right on average, even of clouds smaller than a step.
+      const t = t0.toVar(),
+        ds = size(t0).mul(SHORT).toVar(),
+        free = t0.toVar(),
+        gap = float(0).toVar(),
+        inside = float(1).toVar(),
+        n = int(0).toVar(),
+        most = typeof steps === 'number' ? int(steps) : steps;
+      // what the search has found
+      const p = float(0).toVar(),
+        alt = float(0).toVar(),
+        d = float(0).toVar(),
+        under = float(0).toVar(),
+        crease = float(0).toVar(),
+        slope = float(1).toVar(),
+        next = float(0).toVar(),
+        stride = float(0).toVar(),
+        h = vec2(0).toVar(),
+        m = vec2(0).toVar(),
+        col = vec2(0).toVar();
+      // Two loops, one in the other: neighbouring rays are worked on in step, and light, by far the most expensive part, is then
+      // worked out for all of them at once instead of at whatever step each happens to meet the cloud.
+      Loop({ start: int(0), end: most, type: 'int', condition: '<' }, () => {
+        d.assign(0);
+        Loop({ start: int(0), end: most, type: 'int', condition: '<' }, () => {
+          If(n.greaterThanEqual(most).or(t.greaterThan(t1)).or(T.lessThan(0.012)), () => {
+            Break();
+          });
+          n.addAssign(1);
+          p.assign(t.add(ds.mul(mix(jitter, jitter.mul(CALM).add(0.42 - CALM / 2), floor(inside)))));
+          h.assign(dir.xz.mul(p));
+          alt.assign(alt0.add(b.mul(p)).add(a.mul(p).mul(p)));
+          m.assign(F.camPos.xz.add(h).add(this.off));
+          col.assign(this.column(m));
+          next.assign(t.add(ds));
+          // a ray that has gone along below a deck for long hurries on, or it would never get to the clouds behind
+          const used = float(n).div(float(most)).toVar(),
+            full = size(p)
+              .mul(fine ? used.mul(used.mul(used).mul(6).add(1)).add(1) : used.mul(1.6).add(1))
+              .toVar(),
+            least = full.mul(mix(float(SHORT), float(1), saturate(used.mul(2)))),
+            dome = this.dome(alt, col);
+          stride.assign(full.mul(mix(float(SHORT), float(1), smoothstep(8000, 40000, p))));
+          If(dome.d.lessThan(0), () => {
+            free.assign(p);
+            gap.assign(dome.d);
+            inside.assign(0);
+            const far = min(dome.d.mul(-STRIDE), fine ? NEAR : FARTHEST);
+            // beside a cloud the pieces get shorter: many a ray would jump over one that is smaller than a step
+            if (fine) stride.assign(min(stride, max(dome.d.negate(), least)));
+            next.assign(max(next, p.add(fine ? max(this.clearAir(m), far) : far)));
+          }).Else(() => {
+            const g = this.depth(m, alt, col, fine, fine ? p : undefined, dome);
+            under.assign(g.d);
+            const k = this.dense(under, alt, max(p.mul(0.005), EDGE)).toVar();
+            If(k.lessThan(0.004), () => {
+              free.assign(p);
+              gap.assign(min(under, -0.5));
+              inside.assign(0);
+              if (fine) stride.assign(min(stride, max(under.mul(-2), least)));
+              next.assign(max(next, p.sub(under.mul(LIP))));
+            })
+              .ElseIf(inside.lessThan(0.9), () => {
+                // The surface lies between the last clear place and this one, where depth is zero on a straight line from one to the other. All
+                // rays go on from there: if they went on from wherever they are, their steps would show as contour lines on the cloud.
+                const at = free.add(p.sub(free).mul(gap.div(gap.sub(under)))).toVar();
+                If(first.lessThan(0), () => {
+                  first.assign(at);
+                });
+                next.assign(max(free, at.sub(stride.mul(0.25))));
+                // after a long stride the line is only a first guess
+                inside.addAssign(select(p.sub(free).greaterThan(stride.mul(2)), float(0.5), float(1)));
+              })
+              .Else(() => {
+                d.assign(k);
+                crease.assign(g.k);
+                slope.assign(g.g);
+                stride.assign(max(stride, min(float(THICK).div(this.sigma.mul(k)), full).div(max(T, 0.3))));
+                Break();
+              });
+          });
+          t.assign(next);
+          ds.assign(stride);
         });
         If(d.lessThan(0.004), () => {
-          If(walk.lessThanEqual(0).and(t.greaterThanEqual(hold)), () => {
-            ds.assign(
-              max(ds, fine ? max(this.clearAir(m), min(under.mul(-STRIDE), NEAR)) : min(under.mul(-STRIDE), FARTHEST)),
+          Break();
+        });
+        // optical depth towards the light, in steps that grow with distance
+        const tau = float(0).toVar(),
+          q = vec3(m.x, alt, m.y).toVar(),
+          face = float(0).toVar();
+        for (let i = 0, l = fine ? 22 : 90, far = 0; i < lightSteps; i++, l *= 1.85) {
+          q.addAssign(sun.mul(l));
+          far += l;
+          const c = this.column(q.xz).toVar(),
+            g = this.depth(q.xz, q.y, c, fine && i < 3).d.toVar();
+          tau.addAssign(this.dense(g, q.y, EDGE * 2).mul(l));
+          // how fast the surface comes nearer on the way to the light: the cosine of its angle
+          if (lean[i]) face.addAssign(clampN(under.sub(g).mul(slope).div(far), -1, 1.2).mul(lean[i]));
+          // the cloud goes on behind the last step: sideways to its rim or up to its top, whichever comes first
+          if (i === lightSteps - 1)
+            tau.addAssign(
+              min(max(c.x, 0).div(max(length(sun.xz), 0.15)), max(c.y.sub(q.y.sub(this.base)), 0).div(max(sun.y, 0.05)))
+                .mul(step(0, g))
+                .mul(0.8),
             );
-          });
-          clear.assign(select(walk.greaterThan(0), float(-1), t));
-          walk.subAssign(1);
-          t.addAssign(ds);
-        })
-          .ElseIf(clear.greaterThan(0), () => {
-            // a long stride ended in cloud: come up to it with normal ones first
-            const s = size(clear).toVar();
-            If(t.sub(clear).greaterThan(s.mul(1.5)), () => {
-              hold.assign(t);
-              t.assign(clear.add(s));
-            }).Else(() => {
-              t.assign(clear.add(s.mul(SHORT)));
-              clear.assign(-1);
-              walk.assign(6);
-            });
-          })
-          .Else(() => {
-            walk.assign(5);
-            // optical depth towards the light, in steps that grow with distance
-            const tau = float(0).toVar(),
-              q = vec3(m.x, alt, m.y).toVar(),
-              face = float(0).toVar();
-            for (let i = 0, l = fine ? 22 : 90, far = 0; i < lightSteps; i++, l *= 1.85) {
-              q.addAssign(sun.mul(l));
-              far += l;
-              const c = this.column(q.xz).toVar(),
-                g = this.depth(q.xz, q.y, c, fine && i < 3).d.toVar();
-              tau.addAssign(this.dense(g, q.y, EDGE * 2).mul(l));
-              // how fast the surface comes nearer on the way to the light: the cosine of its angle
-              if (lean[i]) face.addAssign(clampN(under.sub(g).mul(slope).div(far), -1, 1.2).mul(lean[i]));
-              // the cloud goes on behind the last step: sideways to its rim or up to its top, whichever comes first
-              if (i === lightSteps - 1)
-                tau.addAssign(
-                  min(
-                    max(c.x, 0).div(max(length(sun.xz), 0.15)),
-                    max(c.y.sub(q.y.sub(this.base)), 0).div(max(sun.y, 0.05)),
-                  )
-                    .mul(step(0, g))
-                    .mul(0.8),
-                );
-            }
-            tau.mulAssign(this.sigma);
-            const mu = sun.y.add(dot(h, sun.xz).div(EARTH)),
-              E = light.E.mul(atm.lightT(max(alt, 0).div(1000), mu)).mul(atm.under(alt.div(1000), mu)),
-              rel = alt.sub(this.base).div(this.top.sub(this.base)),
-              thick = col.y.mul(this.sigma),
-              lit = saturate(face.add(0.105)).toVar(),
-              // Light scattered once, light scattered a few times, and light that has lost its direction: with a low sun it leaks out on all sides
-              // on its way through the cloud, from a high one it comes down through the whole of it. There is more of it inside than at the surface.
-              S = E.mul(
-                P0.mul(exp(tau.negate()))
-                  .add(P1.mul(exp(tau.mul(-0.27))))
-                  .add(
-                    mix(exp(tau.div(col.y).mul(-33)), float(1).div(tau.mul(0.045).add(1)), high).mul(
-                      lit
-                        .mul(lit.mul(0.16).add(0.11))
-                        .mul(thick.div(thick.add(57)))
-                        .add(min(under, 300).mul(0.00048))
-                        .add(0.0096),
-                    ),
-                  ),
-              ).toVar();
-            // light from sky and country together: nothing is lost in a cloud, so the two shares add up to one
-            S.addAssign(
+        }
+        tau.mulAssign(this.sigma);
+        const mu = sun.y.add(dot(h, sun.xz).div(EARTH)),
+          E = light.E.mul(atm.lightT(max(alt, 0).div(1000), mu)).mul(atm.under(alt.div(1000), mu)),
+          rel = alt.sub(this.base).div(this.top.sub(this.base)),
+          thick = col.y.mul(this.sigma),
+          lit = saturate(face.add(0.105)).toVar(),
+          // Light scattered once, light scattered a few times, and light that has lost its direction: with a low sun it leaks out on all sides
+          // on its way through the cloud, from a high one it comes down through the whole of it. There is more of it inside than at the surface.
+          S = E.mul(
+            P0.mul(exp(tau.negate()))
+              .add(P1.mul(exp(tau.mul(-0.27))))
+              .add(
+                mix(exp(tau.div(col.y).mul(-33)), float(1).div(tau.mul(0.045).add(1)), high).mul(
+                  lit
+                    .mul(lit.mul(0.16).add(0.11))
+                    .mul(thick.div(thick.add(57)))
+                    .add(min(under, 300).mul(0.00048))
+                    .add(0.0096),
+                ),
+              ),
+          ).toVar();
+        // light from sky and country together: nothing is lost in a cloud, so the two shares add up to one
+        S.addAssign(
+          mix(
+            skyT,
+            light.cloudFloor,
+            pow(saturate(alt.sub(this.base).div(col.y)).oneMinus(), 1.6)
+              .mul(0.68)
+              .add(0.145),
+          ).mul(crease.mul(-0.25).add(1.08)),
+        );
+        // light that has filtered through a closed deck: its underside then is as bright as the light it gives to the ground, darker where it is thick
+        S.addAssign(
+          skyT
+            .mul(atm.under(alt.div(1000), float(1)).oneMinus())
+            .mul(
               mix(
-                skyT,
-                light.cloudFloor,
-                pow(saturate(alt.sub(this.base).div(col.y)).oneMinus(), 1.6)
-                  .mul(0.68)
-                  .add(0.145),
-              ).mul(crease.mul(-0.25).add(1.08)),
-            );
-            // light that has filtered through a closed deck: its underside then is as bright as the light it gives to the ground, darker where it is thick
-            S.addAssign(
-              skyT
-                .mul(atm.under(alt.div(1000), float(1)).oneMinus())
-                .mul(
-                  mix(
-                    float(1.12),
-                    float(0.42),
-                    saturate(col.y.sub(alt.sub(this.base)).div(1400)).mul(
-                      saturate(col.x.div(col.y.mul(0.8)))
-                        .mul(0.8)
-                        .add(0.2),
-                    ),
-                  ),
-                )
-                .mul(crease.mul(-0.3).add(1)),
-            );
-            S.addAssign(
-              town
-                .mul(townLux(F.camPos.xz.add(h).div(1000).add(F.originKm)))
-                .mul(exp(max(rel, 0).mul(-2.6)).mul(0.22).add(0.02)),
-            );
-            const st = exp(d.mul(this.sigma).mul(ds).negate()).toVar(),
-              w = T.mul(st.oneMinus()).toVar();
-            L.addAssign(S.mul(w));
-            wsum.addAssign(w);
-            tsum.addAssign(w.mul(t));
-            If(first.lessThan(0), () => {
-              first.assign(t.sub(ds.mul(0.5)));
-            });
-            T.mulAssign(st);
-            t.addAssign(ds);
-            last.assign(t);
-          });
+                float(1.12),
+                float(0.42),
+                saturate(col.y.sub(alt.sub(this.base)).div(1400)).mul(
+                  saturate(col.x.div(col.y.mul(0.8)))
+                    .mul(0.8)
+                    .add(0.2),
+                ),
+              ),
+            )
+            .mul(crease.mul(-0.3).add(1)),
+        );
+        S.addAssign(
+          town
+            .mul(townLux(F.camPos.xz.add(h).div(1000).add(F.originKm)))
+            .mul(exp(max(rel, 0).mul(-2.6)).mul(0.22).add(0.02)),
+        );
+        const od = d.mul(this.sigma).mul(ds).toVar(),
+          st = exp(od.negate()).toVar(),
+          w = T.mul(st.oneMinus()).toVar();
+        L.addAssign(S.mul(w));
+        wsum.addAssign(w);
+        // the piece shines most where the ray comes in
+        tsum.addAssign(
+          w.mul(t.add(ds.mul(select(od.greaterThan(0.02), float(1).div(od).sub(st.div(st.oneMinus())), float(0.5))))),
+        );
+        If(first.lessThan(0), () => {
+          first.assign(max(free, p.sub(under.mul(slope))));
+        });
+        last.assign(next);
+        T.mulAssign(st);
+        t.assign(next);
+        ds.assign(stride);
       });
     });
     const has = wsum.greaterThan(1e-4),
@@ -589,67 +688,145 @@ export class Clouds {
         z.x.assign(mix(z.x, k.w.div(1000), select(k.z.greaterThan(0.01), float(1), float(0))));
       });
       // distances are weighted with opacity, else the edge of a cloud would get a distance between the cloud and the empty air beside it
-      const w = T.oneMinus().add(THIN);
-      return [vec4(min(C, vec3(3000)), T), vec4(z.mul(w), w)];
+      return [vec4(min(C, vec3(3000)), T), vec4(z.mul(T.oneMinus().add(THIN)), this.haze(dir, uv()))];
     });
   }
-  /** Accumulate over time: follow each cloud to where it was in the last frame and keep its history if it still fits. */
+  /**
+   * Optical depth of the first HAZE metres of a ray. Whatever flies close to the camera is veiled by this much, and the three distances
+   * of a ray cannot tell it if there are other clouds far behind. Always taken at the same places, because chance would show as grain on the
+   * aircraft, and led on softly from the last frame.
+   */
+  private haze(dir: N, at: N): N {
+    const F = this.e.light.frame,
+      o = float(0).toVar();
+    If(F.camAlt.greaterThan(this.base.sub(HAZE)).and(F.camAlt.lessThan(this.top.add(HAZE))), () => {
+      const here = F.camPos.xz.add(this.off).toVar();
+      If(this.clearAir(here).lessThan(HAZE), () => {
+        for (let i = 0; i < HAZES; i++) {
+          const p = ((i + 0.5) / HAZES) * HAZE,
+            m = here.add(dir.xz.mul(p)).toVar(),
+            alt = F.camAlt.add(dir.y.mul(p)).toVar();
+          o.addAssign(this.dense(this.depth(m, alt, this.column(m).toVar(), true, float(p)).d, alt, EDGE));
+        }
+        o.mulAssign(this.sigma.mul(HAZE / HAZES));
+      });
+    });
+    return select(this.keep.greaterThan(0), mix(this.read(at, 1).a, o, 0.35), o);
+  }
+  /**
+   * Builds up a finer picture than the rays give at once. In every frame they pass through other places between the points of the
+   * picture. A point takes what has fallen close to it, weighted by how close, into a running mean that follows the cloud to where it was
+   * in the last frame. The second output holds the distances, weighted with opacity, and the weight that the mean stands on.
+   */
   private resolveNode(): N {
     const { atm } = this.e,
       F = this.e.frame,
       a = texture(this.trace.textures[0]),
       b = texture(this.trace.textures[1]),
-      ha = this.histA,
-      hb = this.histB,
-      px = (this.px = uniform(new THREE.Vector2()));
+      { histA: ha, histB: hb, rays, dots } = this;
     return twoOutputs(() => {
       const q = uv(),
         s = q.sub(this.jit).toVar(),
-        c = a.sample(s).level(0).toVar(),
+        x = s.mul(rays).toVar(),
+        i = floor(x).add(0.5).toVar(),
+        o = i.sub(x).toVar(),
+        k = dots.div(rays).toVar(),
         z = b.sample(s).level(0).toVar(),
-        mid = z.y.div(z.w).toVar(),
-        m1 = c.toVar(),
-        m2 = c.mul(c).toVar();
-      for (const [x, y] of [
-        [-1, 0],
-        [1, 0],
-        [0, -1],
-        [0, 1],
-        [-1, -1],
-        [1, 1],
-        [-1, 1],
-        [1, -1],
-      ]) {
-        const v = a
-          .sample(s.add(px.mul(vec2(x, y))))
-          .level(0)
-          .toVar();
-        m1.addAssign(v);
-        m2.addAssign(v.mul(v));
-      }
+        zn = z.rgb.div(a.sample(s).level(0).a.oneMinus().add(THIN)).toVar(),
+        // as many points as SMEAR metres of the cloud cover
+        grain = float(SMEAR / 1000)
+          .div(max(zn.y.mul(length(this.pU)).mul(2).div(dots.y), 1e-6))
+          .toVar(),
+        wide = mix(float(WIDE), float(WIDEST), smoothstep(2, 6, grain)).toVar(),
+        c = vec4(0).toVar(),
+        W = float(0).toVar(),
+        soft = vec4(0).toVar(),
+        softW = float(0).toVar(),
+        m1 = vec4(0).toVar(),
+        m2 = vec4(0).toVar();
+      for (const y of [-1, 0, 1])
+        for (const x of [-1, 0, 1]) {
+          const v = a
+              .sample(i.add(vec2(x, y)).div(rays))
+              .level(0)
+              .toVar(),
+            r = o.add(vec2(x, y)).mul(k),
+            r2 = dot(r, r).toVar(),
+            g = exp(r2.mul(-CLOSE)).toVar(),
+            G = exp(r2.mul(wide).negate()).toVar();
+          c.addAssign(v.mul(g));
+          W.addAssign(g);
+          soft.addAssign(v.mul(G));
+          softW.addAssign(G);
+          m1.addAssign(v);
+          m2.addAssign(v.mul(v));
+        }
+      c.divAssign(W);
       m1.divAssign(9);
       m2.divAssign(9);
-      const sd = sqrt(max(m2.sub(m1.mul(m1)), 0))
-        .mul(1.25)
-        .add(m1.mul(0.02))
-        .toVar();
-      const dir = normalize(atm.viewRay(vec2(q.x.mul(2).sub(1), q.y.mul(-2).add(1)))),
-        P = F.camPos
-          .add(dir.mul(mid.mul(1000)))
-          .sub(this.pCam)
-          .toVar(),
-        w = dot(P, this.pF).toVar(),
-        nx = dot(P, this.pR).div(max(w, 1e-3)).div(dot(this.pR, this.pR)),
-        ny = dot(P, this.pU).div(max(w, 1e-3)).div(dot(this.pU, this.pU)),
-        h = vec2(nx.mul(0.5).add(0.5), ny.mul(-0.5).add(0.5)).toVar();
-      const inside = select(w.greaterThan(0).and(abs(nx).lessThan(1)).and(abs(ny).lessThan(1)), float(1), float(0)),
-        near = smoothstep(1.6, 0.15, mid),
-        k = mix(float(1), max(this.blend, near.mul(0.45)), inside).toVar();
-      const old = clampN(ha.sample(h).level(0), m1.sub(sd), m1.add(sd));
-      return [mix(old, mix(c, m1, 0.35), k), mix(hb.sample(h).level(0), z, max(k, 0.3))];
+      const spread = sqrt(max(m2.sub(m1.mul(m1)), 0)).toVar();
+      // haze right in front of the camera comes and goes within a few frames, and with it all that shows through it
+      const change = abs(exp(z.a.negate()).sub(exp(this.read(q, 1).a.negate())));
+      // where the same piece of cloud was in the last frame, and where it would have been if it were infinitely far away
+      const dir = normalize(atm.viewRay(vec2(q.x.mul(2).sub(1), q.y.mul(-2).add(1)))).toVar(),
+        back = (P: N) => {
+          const w = dot(P, this.pF).toVar(),
+            n = vec2(
+              dot(P, this.pR).div(dot(this.pR, this.pR)),
+              dot(P, this.pU).div(dot(this.pU, this.pU)).negate(),
+            ).div(max(w, 1e-3));
+          return { w, h: n.mul(0.5).add(0.5).toVar() };
+        },
+        { w, h } = back(F.camPos.add(dir.mul(zn.y.mul(1000))).sub(this.pCam)),
+        moved = length(h.sub(q).mul(dots)),
+        shift = length(h.sub(back(dir).h).mul(dots)),
+        n = float(0).toVar(),
+        old = vec4(0).toVar(),
+        oz = vec3(0).toVar();
+      If(
+        w
+          .greaterThan(0)
+          .and(abs(h.x.sub(0.5)).lessThan(0.5))
+          .and(abs(h.y.sub(0.5)).lessThan(0.5)),
+        () => {
+          const l = hb.sample(h).level(0).toVar(),
+            // the cloud is not all at one distance: what lies in front of or behind its middle is followed less well the closer it is,
+            // but the closer it is the smoother it looks, too, unless there is an edge in sight behind it
+            off = shift.mul(zn.z.sub(zn.x).div(max(zn.y, 0.001)).mul(0.25).add(0.03)),
+            calm = mix(max(grain, 0.25), float(0.05), smoothstep(0.1, 0.3, spread.a).mul(smoothstep(1.5, 4, grain)));
+          n.assign(min(l.w, min(mix(float(LONG), float(LONG / 3), saturate(moved.mul(4))), calm.div(max(off, 1e-3)))));
+          n.assign(min(n, float(0.05).div(max(change, 1e-3))));
+          oz.assign(l.rgb.div(ha.sample(h).level(0).a.oneMinus().add(THIN)));
+          const sd = spread.mul(mix(float(2.5), float(1.25), saturate(moved.mul(4)))).add(m1.mul(0.01));
+          // the sharp filter swings a little beyond the values on either side of an edge: never below no light nor above a clear view
+          old.assign(
+            clampN(
+              sharp((p) => ha.sample(p).level(0), h, dots),
+              max(m1.sub(sd), 0),
+              min(m1.add(sd), vec4(1e4, 1e4, 1e4, 1)),
+            ),
+          );
+        },
+      );
+      n.mulAssign(this.keep);
+      // as long as there is little to build on, and in cloud so near that it is smooth anyway, a point takes in all the rays around it:
+      // the grain of single rays cancels out among nine
+      const own = min(saturate(n.div(SURE)), float(4).div(grain)).toVar();
+      c.assign(mix(soft.div(softW), c, own));
+      W.assign(mix(float(1), W, own));
+      const f = W.div(W.add(n)).toVar(),
+        A = mix(old, c, f).toVar(),
+        // distances follow faster, each side counts with its opacity
+        fz = max(f, 0.25),
+        wo = old.a.oneMinus().add(THIN).mul(fz.oneMinus()).toVar(),
+        wn = c.a.oneMinus().add(THIN).mul(fz).toVar();
+      return [A, vec4(oz.mul(wo).add(zn.mul(wn)).div(wo.add(wn)).mul(A.a.oneMinus().add(THIN)), min(n.add(W), LONG))];
     });
   }
-  private px!: N;
+  private readonly rays = uniform(new THREE.Vector2(4, 4));
+  private readonly dots = uniform(new THREE.Vector2(4, 4));
+  /** 0 forgets everything seen before */
+  private readonly keep = uniform(0);
   private readonly histA = texture(this.hist[0].textures[0]);
   private readonly histB = texture(this.hist[0].textures[1]);
   private readonly packA = texture(this.hist[1].textures[0]);
@@ -657,33 +834,46 @@ export class Clouds {
 
   // ---------------------------------------------------------------- what surfaces and sky ask for
   // a little inside of the outermost texel centres: rounding there would mix in the next panel, whose numbers are of another kind
-  private read(suv: N, half: number): N {
-    const e = float(0.53).div(this.outW);
-    return texture(this.out.texture, vec2(clampN(suv.x, e, e.oneMinus()).add(half).div(PANELS), suv.y)).level(0);
+  private read(suv: N, panel: 0 | 1 | 2 | 3): N {
+    const e = float(0.53).div(this.outW),
+      g = float(1.06).div(this.dots.y),
+      y =
+        panel < 2
+          ? suv.y
+          : clampN(suv.y, g, g.oneMinus())
+              .add(panel - 2)
+              .div(2);
+    return texture(this.out.texture, vec2(clampN(suv.x, e, e.oneMinus()).add(Math.min(panel, 2)).div(PANELS), y)).level(
+      0,
+    );
   }
-  /** Put the cloud between the camera and a point at `dist` metres over a colour. */
-  private apply(c: N, dist: N, suv: N): N {
+  /** The cloud between the camera and a point at `dist` metres: its light, and the share of what is behind that passes. */
+  private front(dist: N, suv: N): N {
     const k = this.read(suv, 0).toVar(),
-      z = this.read(suv, 1).rgb.div(k.a.oneMinus().add(THIN)).toVar(),
-      d = dist.div(1000).toVar();
+      q = this.read(suv, 1).toVar(),
+      z = q.rgb.div(k.a.oneMinus().add(THIN)).toVar(),
+      d = dist.div(1000).toVar(),
+      // logarithm of what passes through the haze close to the camera; the cloud begins behind it
+      near = q.a.negate(),
+      first = max(z.x, HAZE / 1000).toVar();
     // neighbouring pixels meet the billows of a distant cloud at depths that far apart: a slope then sinks into it over that range, not along a line
-    const sink = z.x.mul(BLUR).add(0.004).toVar(),
-      mid = max(z.y, z.x.add(sink)).toVar(),
+    const sink = first.mul(BLUR).add(0.004).toVar(),
+      mid = max(z.y, first.add(sink)).toVar(),
       last = max(z.z, mid.add(sink)).toVar();
     // at the centre of the light it sends, a cloud still lets through 40 percent if it is opaque and all of it if it is a breath
-    const half = log(k.a.mul(0.6).add(0.4)).toVar(),
-      end = log(max(k.a, 0.012)),
+    const half = min(log(k.a.mul(0.6).add(0.4)), near).toVar(),
+      end = min(log(max(k.a, 0.012)), half),
       f = select(
         d.lessThan(mid),
-        saturate(d.sub(z.x).div(mid.sub(z.x))).mul(half),
+        mix(near.mul(min(d.div(HAZE / 1000), 1)), half, saturate(d.sub(first).div(mid.sub(first)))),
         mix(half, end, saturate(d.sub(mid).div(last.sub(mid)))),
       ),
-      T = select(d.lessThan(last), exp(f), k.a).toVar();
-    return c.mul(T).add(k.rgb.mul(min(T.oneMinus().div(max(k.a.oneMinus(), 1e-4)), 1)));
+      T = select(d.lessThan(last), max(exp(f), k.a), k.a).toVar();
+    return vec4(k.rgb.mul(saturate(T.oneMinus().div(max(k.a.oneMinus(), 1e-4)))), T);
   }
   /** Share of light from a point that gets through the clouds. */
   through(dist: N, suv: N): N {
-    return this.apply(vec3(1), dist, suv).r.min(1);
+    return this.front(dist, suv).a;
   }
   /** Cirrus: x y map position, z opacity, w distance. */
   private readonly sheet = Fn(([dir]: [N]) => {
@@ -792,7 +982,7 @@ export class Clouds {
       });
       deep.assign(max(deep, d));
       If(d.lessThan(edge.negate()), () => {
-        ds.assign(max(max(this.clearAir(m), min(d.mul(-STRIDE), NEAR)), short));
+        ds.assign(max(max(this.clearAir(m), min(d.mul(-0.9), 350)), short));
       });
       z.addAssign(ds.mul(up));
     });
@@ -949,7 +1139,7 @@ export class Clouds {
   }
   /** Redraw everything at once after a cut, a change of hour or of weather. */
   cut() {
-    this.reset = 3;
+    this.reset = 1;
     this.full = 1;
   }
   /** Lay the fine shadow map around the place where the sun's rays to the ground below the camera pass the cloud base. */
@@ -1001,8 +1191,8 @@ export class Clouds {
       div = this.quality > 0.8 ? 3 : 4,
       tw = Math.max(32, Math.ceil(e.width / div)),
       th = Math.max(16, Math.ceil(e.height / div)),
-      ow = Math.max(32, e.width >> 1),
-      oh = Math.max(16, e.height >> 1);
+      ow = Math.round(tw * FINE),
+      oh = Math.round(th * FINE);
     this.off.value.set(w(o[0] + this.drift[0]), w(o[2] + this.drift[1]));
     this.lift.value = this.rise;
     if (this.trace.width !== tw || this.trace.height !== th || this.outW.value !== ow || this.out.height !== oh) {
@@ -1011,19 +1201,27 @@ export class Clouds {
       this.out.setSize(ow * PANELS, oh);
       this.outW.value = ow;
       for (const h of this.hist) h.setSize(ow, oh);
-      this.px.value.set(1 / tw, 1 / th);
-      this.reset = Math.max(this.reset, 2);
+      this.rays.value.set(tw, th);
+      this.dots.value.set(ow, oh);
+      this.reset = 1;
       recheckTextures();
     }
     this.shadows(r);
     const f = this.frame++,
-      hx = halton((f % 8) + 1, 2) - 0.5,
-      hy = halton((f % 8) + 1, 3) - 0.5;
+      hx = halton((f % 32) + 1, 2) - 0.5,
+      hy = halton((f % 32) + 1, 3) - 0.5;
     this.jit.value.set(hx / tw, hy / th);
     this.phase.value = (f * 0.61803399) % 1;
-    this.blend.value = this.reset > 0 ? 1 : 0.11;
-    if (this.reset > 0) this.reset--;
-    this.pCam.value.set(this.pCamAbs[0] - o[0], this.pCamAbs[1], this.pCamAbs[2] - o[2]);
+    this.keep.value = this.reset > 0 ? 0 : 1;
+    this.reset = 0;
+    // seen from the cloud, which moves with the wind
+    this.pCam.value.set(
+      this.pCamAbs[0] - o[0] - this.drift[0] + this.pDrift[0],
+      this.pCamAbs[1],
+      this.pCamAbs[2] - o[2] - this.drift[1] + this.pDrift[1],
+    );
+    this.pDrift[0] = this.drift[0];
+    this.pDrift[1] = this.drift[1];
     const cur = this.hist[f & 1],
       old = this.hist[1 - (f & 1)];
     this.histA.value = old.textures[0];

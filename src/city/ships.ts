@@ -144,7 +144,7 @@ export function containerShip(b: MeshBuf, seed: number, lod: number) {
     stack(b, 0, 14, z, 1, w, 4 + ((seed + k * 5) % 3), seed * 13 + k, lod, 0.16);
     if (lod === 0) {
       b.use(MAT.STEEL, 13, 1);
-      b.box(0, z + 7.3, w * 2.5, 0.6, 14, 24);
+      b.more(() => b.box(0, z + 7.3, w * 2.5, 0.6, 14, 24));
     }
   }
   b.use(MAT.GLOSS, 0, seed);
@@ -164,7 +164,7 @@ export function containerShip(b: MeshBuf, seed: number, lod: number) {
   b.cyl(1.6, 62, 0.8, 0.8, 46, 50, 8);
   if (lod === 0) {
     b.use(MAT.STEEL, 0, 1);
-    b.cyl(0, -134, 0.6, 0.4, 17, 34, 6);
+    b.more(() => b.cyl(0, -134, 0.6, 0.4, 17, 34, 6));
   }
 }
 /** Cruise ship, 312 m by 40 m, fifteen decks. */
@@ -240,22 +240,25 @@ export function cruiseShip(b: MeshBuf, seed: number, lod: number) {
   b.use(MAT.STEEL, 0, 1);
   b.beam([0, 48, -70], [0, 66, -62], 0.9);
   b.box(0, -64, 9, 0.8, 58, 58.8, true, true);
-  if (lod === 0) {
-    for (let k = 0; k < 11; k++)
-      for (const s of [-1, 1]) {
-        const n0 = b.nv;
-        b.use(MAT.GLOSS, 27, k);
-        loft(b, [
-          [-74 + k * 17, 15.4, 17, 1.2, 0.8],
-          [-72 + k * 17, 15, 18.2, 2, 1.4],
-          [-64 + k * 17, 15, 18.2, 2, 1.4],
-          [-62 + k * 17, 15.4, 17, 1.2, 0.8],
-        ]);
-        b.nudge(n0, s * 19.9, 0, 0);
-      }
-    b.use(MAT.SLAB, 25, 3);
-    b.flat(-8, 108, 8, 126, 42.5);
-  }
+  if (lod === 0)
+    b.more(() => {
+      for (let k = 0; k < 11; k++)
+        for (const s of [-1, 1]) {
+          const n0 = b.nv;
+          b.use(MAT.GLOSS, 27, k);
+          b.whole(() =>
+            loft(b, [
+              [-74 + k * 17, 15.4, 17, 1.2, 0.8],
+              [-72 + k * 17, 15, 18.2, 2, 1.4],
+              [-64 + k * 17, 15, 18.2, 2, 1.4],
+              [-62 + k * 17, 15.4, 17, 1.2, 0.8],
+            ]),
+          );
+          b.nudge(n0, s * 19.9, 0, 0);
+        }
+      b.use(MAT.SLAB, 25, 3);
+      b.flat(-8, 108, 8, 126, 42.5);
+    });
 }
 /** Car carrier, 200 m: a slab-sided garage with a stern ramp. */
 export function carCarrier(b: MeshBuf, seed: number, lod: number) {
@@ -328,14 +331,19 @@ export function bulker(b: MeshBuf, seed: number, lod: number) {
   b.use(MAT.STEEL, 13, seed);
   for (let k = 0; k < 5; k++) b.box(0, -58 + k * 24, 18, 14, 9, 11.4);
   if (!lod)
-    for (let k = 0; k < 4; k++) {
-      b.use(MAT.STEEL, 28, seed);
-      b.cyl(0, -46 + k * 24, 1, 0.8, 9, 24, 8);
-      b.beam([0, 23, -46 + k * 24], [4, 26, -62 + k * 24], 0.7);
-    }
+    b.more(() => {
+      for (let k = 0; k < 4; k++) {
+        b.use(MAT.STEEL, 28, seed);
+        b.cyl(0, -46 + k * 24, 1, 0.8, 9, 24, 8);
+        b.beam([0, 23, -46 + k * 24], [4, 26, -62 + k * 24], 0.7);
+      }
+    });
 }
 /** Sloop under sail; `L` is the hull length. */
 export function sailboat(b: MeshBuf, L: number, seed: number, lod: number, sails = true) {
+  b.always(() => sloop(b, L, seed, lod, sails));
+}
+function sloop(b: MeshBuf, L: number, seed: number, lod: number, sails: boolean) {
   const w = L * 0.15,
     f = L * 0.095,
     S = [
@@ -375,11 +383,12 @@ export function sailboat(b: MeshBuf, L: number, seed: number, lod: number, sails
   b.use(MAT.STEEL, 31, 1);
   b.beam([0, f, m], [0, H, m], L * 0.014);
   b.beam([0, f + L * 0.09, m], [0, f + L * 0.09, L * 0.36], L * 0.012);
-  if (!lod) {
-    b.use(MAT.STEEL, 29, 1);
-    b.beam([0, H, m], [0, f, -L * 0.49], 0.03);
-    b.beam([0, H, m], [0, f, L * 0.5], 0.03);
-  }
+  if (!lod)
+    b.more(() => {
+      b.use(MAT.STEEL, 29, 1);
+      b.beam([0, H, m], [0, f, -L * 0.49], 0.03);
+      b.beam([0, H, m], [0, f, L * 0.5], 0.03);
+    });
   if (sails) {
     b.use(MAT.CONCRETE, 0, seed);
     const N = lod ? 3 : 6,
@@ -421,12 +430,12 @@ export function crane(b: MeshBuf, up: boolean, seed: number, lod: number) {
     for (const s of [-1, 1]) b.beam(at(x, 1.4, (s * W) / 2), at(x, H, (s * W) / 2), T);
     b.beam(at(x, 13, -W / 2), at(x, 13, W / 2), T);
     b.beam(at(x, H, -W / 2), at(x, H, W / 2), T);
-    if (!lod) b.beam(at(x, 2.2, -W / 2 - 4), at(x, 2.2, W / 2 + 4), 1.8);
+    if (!lod) b.more(() => b.beam(at(x, 2.2, -W / 2 - 4), at(x, 2.2, W / 2 + 4), 1.8));
   }
   for (const s of [-1, 1]) {
     b.beam(at(0, 13, (s * W) / 2), at(-G, 13, (s * W) / 2), T);
     b.beam(at(0, H, (s * W) / 2), at(-G, H, (s * W) / 2), T);
-    if (!lod) b.beam(at(-G, 14, (s * W) / 2), at(0, H - 2, (s * W) / 2), 0.8);
+    if (!lod) b.more(() => b.beam(at(-G, 14, (s * W) / 2), at(0, H - 2, (s * W) / 2), 0.8));
     b.beam(at(-3, H, (s * W) / 2), at(-5, H + 28, s * 2), 1.1);
     b.beam(at(-G, H, (s * W) / 2), at(-5, H + 28, s * 2), 0.7);
   }
@@ -434,17 +443,18 @@ export function crane(b: MeshBuf, up: boolean, seed: number, lod: number) {
   for (const s of [-1.8, 1.8]) {
     b.beam(at(-G - 18, H + 1, s), at(2, H + 1, s), 1.6);
     b.beam(at(2, H + 1, s), [tip[0], tip[1], s], 1.5);
-    if (!lod) {
-      b.beam(at(-5, H + 28, s), [2 + (tip[0] - 2) * 0.55, H + 1 + (tip[1] - H - 1) * 0.55, s], 0.35);
-      b.beam(at(-5, H + 28, s), [2 + (tip[0] - 2) * 0.94, H + 1 + (tip[1] - H - 1) * 0.94, s], 0.35);
-      b.beam(at(-5, H + 28, s), at(-G - 14, H + 1, s), 0.35);
-    }
+    if (!lod)
+      b.more(() => {
+        b.beam(at(-5, H + 28, s), [2 + (tip[0] - 2) * 0.55, H + 1 + (tip[1] - H - 1) * 0.55, s], 0.35);
+        b.beam(at(-5, H + 28, s), [2 + (tip[0] - 2) * 0.94, H + 1 + (tip[1] - H - 1) * 0.94, s], 0.35);
+        b.beam(at(-5, H + 28, s), at(-G - 14, H + 1, s), 0.35);
+      });
   }
   b.use(MAT.METAL, 0, seed);
   b.box(-G - 6, 0, 12, 7, H + 2, H + 8);
   if (!lod) {
     b.use(MAT.GLASS, 30, 1, 40);
-    b.box(up ? -8 : 26, 0, 3, 2.6, H - 3.2, H - 0.4, true, true);
+    b.more(() => b.box(up ? -8 : 26, 0, 3, 2.6, H - 3.2, H - 0.4, true, true));
   }
 }
 export { boat };

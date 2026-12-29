@@ -79,12 +79,17 @@ export class CameraRig {
     this.mode = m;
     this.fixedAge = 1e9;
     this.lookYaw = this.lookPitch = 0;
+    this.yv = this.pv = 0;
     // moving into or out of the canopy, or to a ground camera, is a cut; everything else glides
     this.blend = cut || wasIn || m === 'cockpit' || m === 'flyby' || m === 'runway' ? 1 : 0;
     if (cut || wasIn) this.primed = false;
   }
   next() {
     this.set(CAMERAS[(CAMERAS.indexOf(this.mode) + 1) % CAMERAS.length]);
+  }
+  /** Look straight ahead again, or at the aircraft from right behind it, and stop turning. */
+  straight() {
+    this.lookYaw = this.lookPitch = this.orbitYaw = this.orbitPitch = this.yv = this.pv = 0;
   }
   /** Touch look: pixels already scaled to radians. */
   drag(dx: number, dy: number) {
@@ -243,7 +248,11 @@ export class CameraRig {
       const dir = _e3.set(f.x, f.y * pitchK, f.z).normalize();
       if (this.mode === 'orbit') {
         dir.set(f.x, 0, f.z);
-        if (dir.lengthSq() < 0.05) dir.set(-_e2.set(0, 1, 0).applyQuaternion(ac).x, 0, -_e2.z);
+        // straight up or down the nose has no heading: that of the belly on the way up, of the back on the way down
+        if (dir.lengthSq() < 0.05) {
+          _e2.set(0, f.y > 0 ? -1 : 1, 0).applyQuaternion(ac);
+          dir.set(_e2.x, 0, _e2.z);
+        }
         dir.normalize();
         up.set(0, 1, 0);
       }

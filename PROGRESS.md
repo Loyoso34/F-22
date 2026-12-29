@@ -46,6 +46,9 @@ Living document: what works, what is left, decisions, measurements, known issues
 - Three.js refreshes every object with a custom material on every draw. Own culling, shared parameter buffers and a "still object" mode avoid that; see "Keeping the CPU side cheap" in docs/ARCHITECTURE.md.
 - Streamed pieces of city, roads and forest own all their buffers and are given back through `discard`; a hidden specimen of every kind keeps its shaders loaded. Shared buffers were destroyed with the first piece that went, which WebGPU answers by refusing the whole frame.
 - WebGPU is on probation: when it refuses shaders or commands, draws nothing or does not answer, the page loads itself again with WebGL 2 and goes on where it was (`src/app/gpuwatch.ts`).
+- Every flight starts with the free camera; the choice of the player only lasts for the flight.
+- The picture of the clouds is built up over several frames from rays that pass through other places each time, at twice the resolution of the rays, and follows the clouds with the wind. The cloud within the first 30 m is looked at by itself, because the few distances kept for a ray cannot tell how much of it veils the aircraft.
+- Details of buildings come and go piece by piece, in the order of their size, by drawing more or less of one sorted index list: no second mesh fades in, nothing has to be sent, and what is too small for a picture (shadow map, mirror, far city) stays out of it. The longer distances are paid for with that.
 - The title picture is path traced from the simulator's own aircraft, hangar and sky, so that it can dissolve into the live menu at the same viewpoint.
 
 ## Verified results (automated, in Node or a headless browser with a software GPU)
@@ -58,7 +61,7 @@ Flight
 - One physics step: 0.05 ms in Node on the build machine.
 
 World
-- 190 tests in 25 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, approach path lights on the correct side with the correct angles, harbours a boat can leave, golf holes that do not cross, courses and anchorages with enough water under every keel, towns, airfields and road lamps that are complete at every distance, colours that are valid in all 10,816 cells of the city.
+- 205 tests in 29 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, houses that keep their walls and roofs at every degree of detail, approach path lights on the correct side with the correct angles, harbours a boat can leave, golf holes that do not cross, courses and anchorages with enough water under every keel, towns, airfields and road lamps that are complete at every distance, colours that are valid in all 10,816 cells of the city.
 - A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
 - River network: 122 courses, 3,458 km, 22,986 points. No course ends in nothing, no level rises downstream, none crosses itself, no open edge around the three lakes (about 50,000 points each). When the rivers were given their bends, all 70 junctions stayed as they were, and roads cross water in 78 places instead of 77.
 - Dry lake at Mirage Flats: level to 0.1 m at 1,500 random places, no plant on it, both runways and the compass rose on clay; from 128 kt the aircraft brakes to a stop on it without damage, with a longer roll than on concrete (`tests/drylake.test.ts`).
@@ -73,7 +76,7 @@ Application
 - The device test runs through its eight scenes and shows its report. On the build machine this was done without drawing, so its numbers there mean nothing.
 - Impact, loss screen, replay, scrubbing, restart, saved state and restored flight run in sequence without errors.
 - On an adapter without 32-bit float filtering, which many phones lack, every shader compiles (`tools/dev/strict.mjs`). Before the fix Three.js left out a sampler there and nothing would have been drawn.
-- WebKit's own shader compiler (`wgslc`, built from the sources of WebKitGTK 2.52.6) takes all 144 WGSL modules of the running game and translates them for Metal. The largest needs 5,440 of the 8,192 bytes of variables that Safari allows and Chrome does not check (`tools/dev/wgsl.mjs`).
+- WebKit's own shader compiler (`wgslc`, built from the sources of WebKitGTK 2.52.6) takes all 144 WGSL modules of the running game and translates them for Metal. The largest needs 5,500 of the 8,192 bytes of variables that Safari allows and Chrome does not check (`tools/dev/wgsl.mjs`).
 - The game runs in WebKitGTK 2.52.6, which shares its engine with Safari: it loads, real pointer input starts it and moves the stick, the sound engine plays, nothing throws, and menu, cockpit, islands, city and night look as in Chromium. The layout of 17 screens in both languages has the same elements in the same places, apart from a few pixels of text width. This version of WebKit has no WebGPU, so it drew with WebGL2 (`tools/dev/webkit.py`).
 - Endurance: three rounds through all 13 flights and the menu with WebGL2, with changing cameras, picture quality and replays, flying at up to Mach 1.8. From round 2 to round 3 script memory changes by 0.2 of 46 MB, GPU memory by 0.1 of 362 MB; shader programs stay at 121, textures at 84, page elements at 345; no errors (`tools/dev/soak.mjs`). One more round through all 13 flights on the final bundle: no error, script memory between 40 and 69 MB, GPU memory between 357 and 435 MB, depending on the scenery. With WebGPU, two rounds of a night flight and a landing on the final bundle: the second landing holds 0.7 of 53 MB more script memory and 1.0 of 455 MB more GPU memory than the first; no error, no shader built in flight.
 - Simulation, streaming, effects and cameras take 0.7 to 1.3 ms per frame in the script engine of Safari (WebKitGTK) and 0.6 to 0.9 ms in that of Chromium on the build machine.
@@ -98,13 +101,30 @@ The seconds in the last three rows only compare versions of the same shader with
 GPU memory at the resolution of the phone (2868 x 1320), downtown, every texture and buffer the game asks WebGPU for (`tools/dev/memory.mjs`)
 | Quality level | internal picture | textures | buffers | total | multisampled picture and depth |
 |---|---|---|---|---|---|
-| 0, lowest | 0.40 | 261 MB | 150 MB | 411 MB | 29 MB |
-| 3, start | 0.58 | 285 MB | 150 MB | 435 MB | 61 MB |
-| 6, finest | 0.77 (2208 x 1016) | 319 MB | 153 MB | 472 MB | 108 MB |
+| 0, lowest | 0.40 | 261 MB | 160 MB | 421 MB | 29 MB |
+| 3, start | 0.58 | 299 MB | 158 MB | 457 MB | 61 MB |
+| 6, finest | 0.77 (2208 x 1016) | 344 MB | 162 MB | 506 MB | 108 MB |
 
 The multisampled picture and its depth are never stored: a browser that supports attachments in tile memory alone needs nothing for them, any other the amount in the last column on top.
 
-No physical device has been used. Frame rates, heat and memory on the phone are unknown until the device test (Settings, Graphics) is run there.
+No measurement here comes from a physical device. Frame rates, heat and memory on the phone are unknown until the device test (Settings, Graphics) is run there.
+
+## Changes after the first flights
+Asked for by the player: the free camera as default, clouds that are sharp from afar and whole from close by, details of buildings from farther away if that costs no frame rate, and every bug met on the way.
+
+| Build machine, software GPU | before | now |
+|---|---|---|
+| Clouds, mean error against a reference with 700 steps per ray, 12 views | 0.8 to 12.1 | 0.6 to 8.4, lower in all twelve |
+| Clouds, contrast from point to point as a share of the reference | 32 to 48 % | 51 to 62 % |
+| Clouds, time of all their passes over six views | 2.38 to 2.45 s | 2.26 to 2.34 s |
+| Details of buildings, modelled houses | from 720 m, 2.0 km | from 1,040 m, 2.35 km |
+| Triangles per frame over the city, eight places | | 5.8 to 12.6 % fewer |
+| Frame time over the city, four places | | -3.5 to +0.1 % |
+| Script time over the city, slowest of 100 frames | 22.0 ms | 19.3 ms |
+| Buildings sent to the GPU in one frame of a quick turn, at most | 7.7 MB | 0.8 MB |
+| GPU memory downtown, quality level 0, 3, 6 | 411, 435, 472 MB | 421, 457, 506 MB |
+
+Faults found on the way and mended: the far side of every cloud was missing, because three.js drops what a shader assigns to a second output inside a loop (`tests/outputs.test.ts`); holes in clouds near by; an aircraft as clear as in open air at the edge of a cloud; canopy, exhaust plume and car lights shining through cloud; the free camera turning round by 180 degrees in vertical dives and keeping its spin after a change of camera; a replay ending in another camera than the one in use before; a ring around the aircraft without any houses; blocks of houses arriving all in one frame on a quick turn.
 
 ## Remaining
 - Phone: device test, 20-minute session, listening test, tilt control, legibility of the displays at arm's length.

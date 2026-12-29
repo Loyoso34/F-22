@@ -115,7 +115,11 @@ export const objectUniform = (...a: unknown[]): N => t.uniform(...a);
 /** Define a shader function with loosely typed arguments. */
 export const fn = (f: (a: N[]) => N): ((...a: N[]) => N) => Fn(f as never) as never;
 
-/** Two colour outputs from one shader function: the body returns [first, second]. Must be used directly as a fragment node. */
+/**
+ * Two colour outputs from one shader function: the body returns [first, second]. Must be used directly as a fragment node.
+ * three.js leaves out what nothing reads, and looks for readers in the order in which the parts are listed. The second output is
+ * therefore listed first: otherwise whatever is assigned for it alone, inside a loop or a branch, would silently be dropped.
+ */
 export function twoOutputs(body: () => [N, N]): N {
   const b = property('vec4', 'secondOutput');
   const a = Fn((() => {
@@ -123,7 +127,9 @@ export function twoOutputs(body: () => [N, N]): N {
     b.assign(y);
     return x;
   }) as never)();
-  return outputStruct(a, b);
+  const out = outputStruct(a, b) as N;
+  out.getChildren = () => [b, a];
+  return out;
 }
 
 /** Hermite step written out explicitly: the built-in is undefined for descending edges on some GPUs. */

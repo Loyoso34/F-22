@@ -553,15 +553,21 @@ export class Atmosphere {
     const T = mix(vec3(1), mix(at(s0, 1).rgb, at(s1, 1).rgb, f), n2);
     return { L, T };
   }
-  /** Cloud in front of a surface, and in front of the open sky; supplied by the weather system before materials are built. */
-  clouds?: (color: N, dist: N, suv: N) => N;
+  /** Cloud in front of a surface (its light, and the share of what is behind that passes), and in front of the open sky; supplied by the weather system before materials are built. */
+  clouds?: (dist: N, suv: N) => N;
   cloudSky?: (color: N, dir: N, suv: N) => N;
-  /** Apply aerial perspective and clouds to a colour at a distance in metres for a given screen position (0..1, y down). */
-  readonly aerial = fn(([color, dist, at]) => {
+  /** Haze and cloud up to a distance in metres at a screen position (0..1, y down): a colour c there is seen as c * T + L. */
+  veil(dist: N, at: N): { T: N; L: N } {
     const suv = vec2(at.x, mix(at.y, at.y.oneMinus(), mirrored)).toVar(),
-      a = this.aerialAt(dist, suv),
-      c = color.mul(a.T).add(a.L);
-    return this.clouds ? this.clouds(c, dist, suv) : c;
+      a = this.aerialAt(dist, suv);
+    if (!this.clouds) return a;
+    const k = this.clouds(dist, suv).toVar();
+    return { T: a.T.mul(k.a).toVar(), L: a.L.mul(k.a).add(k.rgb).toVar() };
+  }
+  /** Apply aerial perspective and clouds to a colour. */
+  readonly aerial = fn(([color, dist, at]) => {
+    const v = this.veil(dist, at);
+    return color.mul(v.T).add(v.L);
   });
 
   /** World direction through a point in normalised device coordinates. */

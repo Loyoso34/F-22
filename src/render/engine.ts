@@ -66,6 +66,14 @@ export class RenderEngine {
   }[] = [];
   /** hooks run after shadows, right before the main pass */
   readonly beforeMain: ((r: THREE.WebGPURenderer) => void)[] = [];
+  /**
+   * Hooks run before the country is drawn into a picture whose points are `width` metres wide, and `angle` metres more for every metre of
+   * distance. Where details would be lost anyway, things may be treated as if they were `stretch` times as far away.
+   */
+  readonly onView: ((width: number, angle: number, stretch: number) => void)[] = [];
+  readonly view = (width: number, angle: number, stretch = 1) => {
+    for (const f of this.onView) f(width, angle, stretch);
+  };
   readonly onOrigin: ((o: V3) => void)[] = [];
   moonLight = 0;
   overcast = 0;
@@ -369,8 +377,10 @@ export class RenderEngine {
       world: this.worldShadows,
       force: cut,
       send: this.send,
+      view: this.view,
     });
     for (const f of this.beforeMain) f(r);
+    this.view(0, this.frame.pixel.value as number);
     draw(r, this.main, this.scene, this.camera);
     this.sunOnScreen();
     this.post.render(r, dt, cut);
