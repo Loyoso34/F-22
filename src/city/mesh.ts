@@ -114,9 +114,9 @@ export interface MeshData {
   /** how many of the indices to draw at each of STEPS degrees of fullness, 0 the least and the last one everything; see `MeshBuf.done` */
   cuts?: Uint32Array;
 }
-export const STEPS = 34;
-/** Degree at which pieces with a surface of `m2` square metres and more are drawn: from 1 for 1024 m² on two for every halving. */
-export const degree = (m2: number) => clamp(Math.ceil(21 - 2 * Math.log2(m2 + 1e-9)), 1, STEPS - 1);
+export const STEPS = 67;
+/** Degree at which pieces with a surface of `m2` square metres and more are drawn: from 1 for 1024 m² on four for every halving. */
+export const degree = (m2: number) => clamp(Math.ceil(41 - 4 * Math.log2(m2 + 1e-9)), 1, STEPS - 1);
 const reach = (pos: Int16Array, n: number, scale: number) => {
   let r = 0;
   for (let i = 0; i < n * 4; i += 4)
@@ -504,7 +504,7 @@ export class MeshBuf {
   }
   /**
    * Sorts the pieces so that a mesh can be drawn more or less fully by drawing more or less of its indices. What the next coarser mesh
-   * shows as well comes first, then the extras. Those that go by size come up to two degrees sooner or later than their size says, so that
+   * shows as well comes first, then the extras. Those that go by size come up to four degrees sooner or later than their size says, so that
    * not all houses of a street get their chimneys at once.
    */
   private sort(by: Order): Uint32Array {

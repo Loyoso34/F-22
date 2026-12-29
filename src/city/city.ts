@@ -40,7 +40,7 @@ const EMPTY = new Float32Array(0);
 const FULL = [720, 1040],
   HOUSES = [2000, 2350];
 /** At this degree of fullness a building has everything down to 0.7 m²; what is still smaller comes along with it. */
-const FINE = 22;
+const FINE = 43;
 /** Pieces with less surface than this many points of a picture stay out of it: details, and whole buildings far away. */
 const SPECK = 4,
   DOT = 1.5;
@@ -169,7 +169,7 @@ export class City {
         continue;
       }
       const [a, shade] = n.o!.children as THREE.Mesh[];
-      a.geometry.setDrawRange(0, 0);
+      a.geometry.setDrawRange(0, 1); // makes no triangle, but browsers warn of a draw without any index
       a.frustumCulled = false;
       if (shade) shade.visible = false;
       n.o!.visible = true;
@@ -294,10 +294,10 @@ export class City {
         if (f < 1) c = Math.min(c, Math.round(f * (n.lv ? STEPS - 1 : FINE)));
       }
       const [a, shade] = n.o.children,
-        some = n.cuts[c] > 0;
-      (a as THREE.Mesh).geometry.setDrawRange(0, n.cuts[c]);
-      a.visible = some;
-      if (shade) shade.visible = some && n.d < SHADE;
+        count = n.cuts[c];
+      (a as THREE.Mesh).geometry.setDrawRange(0, count || 1);
+      a.visible = count > 0;
+      if (shade) shade.visible = count > 0 && n.d < SHADE;
     }
   }
   private drop(n: Node) {

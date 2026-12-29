@@ -8,7 +8,7 @@ interface Job {
   level: number;
   done: (r: unknown) => void;
 }
-/** Every cell has 33 pieces of one triangle each, one more for every degree of fullness. */
+/** Every cell has one triangle for every degree of fullness. */
 const cell = () => ({
   m: { tris: STEPS - 1, y: 0, cuts: Uint32Array.from({ length: STEPS }, (_, i) => i * 3) },
   solids: new Float32Array(0),
@@ -59,7 +59,7 @@ function world() {
     for (const c of e.scene.getObjectByName('city')!.children)
       if (c.visible && c.children[0].visible) {
         const m = c.children[0] as THREE.Mesh;
-        o.push({ name: c.name, n: m.geometry.drawRange.count / 3, g: m.geometry, free: !m.frustumCulled });
+        o.push({ name: c.name, n: Math.floor(m.geometry.drawRange.count / 3), g: m.geometry, free: !m.frustumCulled });
       }
     return o;
   };
