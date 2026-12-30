@@ -363,7 +363,7 @@ export class RenderEngine {
     this.atm.update(r, this.camera, this.camAbs[1]);
     const cut = this.exposureInstant > 0;
     if (cut || this.frameNo % 3 === 0) this.light.renderEnv(r);
-    this.mirror.render(r);
+    this.mirror.render(r, cut ? 0 : this.frameNo);
     for (const p of this.prePasses) p(r, dt);
     const e = this.camera.matrixWorld.elements;
     this.shadows.update(r, this.scene, {
@@ -374,6 +374,7 @@ export class RenderEngine {
       aircraft: this.shadowTarget,
       ground: this.ground,
       world: this.worldShadows,
+      turn: this.frameNo,
       force: cut,
       send: this.send,
       view: this.view,

@@ -21,7 +21,8 @@ import { DETAIL_N } from './detail';
 /** Terrain, sea and everything standing on them, streamed around the camera. */
 export class World {
   private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane());
-  private readonly fr = new THREE.Frustum();
+  /** what the camera sees, relative to the origin */
+  readonly sight = new THREE.Frustum();
   private readonly m = new THREE.Matrix4();
   /** hooks for modules that place things in the world */
   readonly onUpdate: ((cam: V3, dt: number, time: number) => void)[] = [];
@@ -107,9 +108,10 @@ export class World {
     const { e } = this,
       c = e.camera;
     this.m.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
-    this.fr.setFromProjectionMatrix(this.m, c.coordinateSystem, c.reversedDepth);
+    this.sight.setFromProjectionMatrix(this.m, c.coordinateSystem, c.reversedDepth);
     let n = 0;
-    for (const p of this.fr.planes) if (Math.abs(p.constant) < 5e7 && Number.isFinite(p.constant)) this.planes[n++] = p;
+    for (const p of this.sight.planes)
+      if (Math.abs(p.constant) < 5e7 && Number.isFinite(p.constant)) this.planes[n++] = p;
     const c0 = e.camAbs,
       l = this.eye,
       lead: V3 = [0, 0, 0],

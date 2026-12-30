@@ -62,7 +62,7 @@ export class Mirror {
   readonly target = makeTarget(4, 4, { depth: this.depth, name: 'mirror' });
   /** strength, fades out with height */
   readonly on = uniform(0);
-  /** draw every n-th frame */
+  /** draw every n-th frame, see `Shadows.every` */
   every = 2;
   /** largest height at which the pass still runs */
   ceiling = 2600;
@@ -72,7 +72,8 @@ export class Mirror {
   plane = 0;
   private fade = 1;
   readonly cam = new MirrorCamera();
-  private n = 0;
+  /** has been drawn since it came into view */
+  private drawn = false;
   private readonly size = uniform(new THREE.Vector2(4, 4));
   /** reads the shared atlas: (screen uv, 2 colour | 3 distances) */
   read?: (suv: N, panel: 2 | 3) => N;
@@ -100,7 +101,8 @@ export class Mirror {
       this.plane = h;
     }
   }
-  render(r: THREE.WebGPURenderer) {
+  /** `turn`: number of the picture */
+  render(r: THREE.WebGPURenderer, turn: number) {
     const { e, cam } = this,
       h = e.camAbs[1] - this.plane;
     mirrorY.value = this.plane;
@@ -108,10 +110,11 @@ export class Mirror {
     this.on.value = k;
     // drawn once in any case: drivers finish part of their work on a shader only when it is first used
     if ((k <= 0 || !this.seen) && this.target.width > 4) {
-      this.n = 0;
+      this.drawn = false;
       return;
     }
-    if (this.n++ % this.every && this.target.width > 4) return;
+    if (this.drawn && turn % this.every && this.target.width > 4) return;
+    this.drawn = true;
     const w = Math.max(32, Math.round(e.width / 3)),
       v = Math.max(16, Math.round(e.height / 3));
     if (this.target.width !== w || this.target.height !== v) {

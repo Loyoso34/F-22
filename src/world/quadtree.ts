@@ -82,7 +82,11 @@ export class TileTree {
     private readonly pool: WorkerPool,
     private readonly horizon: Horizon,
   ) {
-    for (let b = -2; b < 2; b++) for (let a = -2; a < 2; a++) this.roots.push(this.node(LEVELS - 1, a, b, null));
+    // the four around the middle of the world come first
+    for (const outer of [false, true])
+      for (let b = -2; b < 2; b++)
+        for (let a = -2; a < 2; a++)
+          if ((a < -1 || a > 0 || b < -1 || b > 0) === outer) this.roots.push(this.node(LEVELS - 1, a, b, null));
   }
   private node(lv: number, ix: number, iz: number, parent: Node | null): Node {
     const key = (lv * 8192 + (ix + 4096)) * 8192 + (iz + 4096);
@@ -138,7 +142,8 @@ export class TileTree {
       if (this.kin < this.k) this.kin = Math.min(this.k, this.kin * 1.01);
       else this.kout = Math.min(this.kOut, this.kout * 1.02);
     } else this.kin = Math.min(this.kin, this.k);
-    for (const r of this.roots) this.visit(r);
+    const first = this.nearest(0, 0);
+    for (let i = 0; i < this.roots.length; i++) this.visit(this.roots[i < 4 ? i ^ first : i]);
     this.stats.wanted = this.visited;
     this.progress = this.need ? this.have / this.need : 0;
     this.stats.drawn = land.count;
@@ -153,6 +158,14 @@ export class TileTree {
   private need = 0;
   private have = 0;
 
+  /**
+   * Which quarter around a corner is nearest to the camera. Taken in the order of `i ^ nearest`, the quarters of every square go from near to
+   * far, so what lies behind a hill or under a skirt is found hidden before its colour is worked out.
+   */
+  private nearest(x: number, z: number) {
+    const c = this.V.cam;
+    return (c[0] > x ? 1 : 0) | (c[2] > z ? 2 : 0);
+  }
   /** Horizontal distance to a square. */
   private across(x0: number, z0: number, s: number) {
     const c = this.V.cam,
@@ -208,9 +221,11 @@ export class TileTree {
       if (n.slot >= 0) this.have++;
     }
     if (n.lv > 0 && !n.flat && d < k * s) {
-      const h = s / 2;
-      for (let q = 0; q < 4; q++) {
-        const x = x0 + (q & 1) * h,
+      const h = s / 2,
+        first = this.nearest(x0 + h, z0 + h);
+      for (let i = 0; i < 4; i++) {
+        const q = i ^ first,
+          x = x0 + (q & 1) * h,
           z = z0 + (q >> 1) * h;
         if (this.far(x, z, h) < k * s) {
           this.visit(n.kids[q] ?? (n.kids[q] = this.node(n.lv - 1, n.ix * 2 + (q & 1), n.iz * 2 + (q >> 1), n)));
@@ -254,10 +269,12 @@ export class TileTree {
     const a = this.source(n, land);
     if (!a) return;
     const d = this.far(x0, z0, s),
-      h = s / 2;
+      h = s / 2,
+      first = this.nearest(x0 + h, z0 + h);
     if (s > min && (lv <= 0 || n.flat) && d < this.kin * s) {
-      for (let q = 0; q < 4; q++) {
-        const x = x0 + (q & 1) * h,
+      for (let i = 0; i < 4; i++) {
+        const q = i ^ first,
+          x = x0 + (q & 1) * h,
           z = z0 + (q >> 1) * h;
         if (!this.visible(x, z, h, n.lo, n.hi)) continue;
         if (this.far(x, z, h) < this.kin * s) this.emit(n, x, z, h, lv - 1, depth + 1, out, min, land);
@@ -268,8 +285,9 @@ export class TileTree {
     // relief and shorelines need the full resolution of the height data, flat ground and open water do not
     const fine = land && (n.rise > Math.max(d, s) * 0.025 || (n.sea && n.land && s <= 4096));
     if (fine && s > min) {
-      for (let q = 0; q < 4; q++) {
-        const x = x0 + (q & 1) * h,
+      for (let i = 0; i < 4; i++) {
+        const q = i ^ first,
+          x = x0 + (q & 1) * h,
           z = z0 + (q >> 1) * h;
         if (this.visible(x, z, h, n.lo, n.hi)) this.write(n, a, x, z, h, s, depth, out);
       }

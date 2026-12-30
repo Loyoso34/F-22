@@ -23,6 +23,7 @@ import {
 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { Pass, dataTexture, makeTarget, toHalf } from '../render/gpu';
+import { smaller } from '../render/mips';
 
 const S = 256,
   CASCADES = 3,
@@ -65,6 +66,8 @@ export interface SeaState {
 export class Waves {
   /** per cascade: [0] displacement xyz and slope variance, [1] slopes xz, how much the water was squeezed together lately, fold factor */
   readonly out: THREE.RenderTarget[];
+  /** the pictures of the first cascade, of the first two, of all */
+  private readonly results: THREE.Texture[][];
   private readonly spec: THREE.DataTexture;
   private readonly specData = new Float32Array(W * S * 4);
   private readonly ping: THREE.RenderTarget[];
@@ -99,9 +102,13 @@ export class Waves {
         wrapT: THREE.RepeatWrapping,
         name: 'sea' + i,
       });
-      t.textures.forEach((x) => (x.anisotropy = 4));
+      for (const x of t.textures) {
+        x.anisotropy = 4;
+        x.mipmapsAutoUpdate = false; // all at once, see `update`
+      }
       return t;
     });
+    this.results = this.out.map((_, i) => this.out.slice(0, i + 1).flatMap((t) => t.textures));
     this.build();
     this.setState(this.state);
   }
@@ -314,6 +321,7 @@ export class Waves {
     this.dt.value = clamp(dt, 0, 0.1);
     for (const t of [...this.ping, this.foam]) t.viewport.z = S * n;
     for (const { pass, cascade } of this.passes) if (cascade < n) pass.render(r);
+    smaller(r, this.results[n - 1]);
   }
   dispose() {
     for (const t of [...this.out, ...this.ping, this.foam]) t.dispose();

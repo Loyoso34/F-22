@@ -88,6 +88,8 @@ function round(b: THREE.InstancedInterleavedBuffer, n: number, by: number) {
   return all;
 }
 
+const _eye = new THREE.Vector3(),
+  _way = new THREE.Sphere();
 export class Traffic {
   /** fraction and whole part of the slots passed, per class */
   private readonly clock = uniformArray(
@@ -553,6 +555,7 @@ export class Traffic {
       this.age = 0;
       this.sort(c);
     }
+    this.look(c);
   }
   private age = 0;
   private readonly o = [0, 0];
@@ -642,6 +645,7 @@ export class Traffic {
     const a = this.buf.array as Float32Array,
       x = c[0] - this.o[0],
       z = c[2] - this.o[1],
+      over = (y: number) => (y - c[1]) ** 2,
       R = this.near.value + 110,
       fl = this.flow.value;
     for (const t of this.types) t.n = 0;
@@ -649,7 +653,7 @@ export class Traffic {
       for (let i = 0, e = this.count * SLOT; i < e; i += SLOT) {
         const dx = a[i] - x,
           dz = a[i + 2] - z;
-        if (dx * dx + dz * dz > R * R) continue;
+        if (dx * dx + dz * dz + over(a[i + 1]) > R * R) continue;
         const cls = Math.floor(a[i + 3]),
           id = (((a[i + 7] - this.n[cls]) % 8192) + 8192) % 8192,
           h = carHash(id, a[i + 12]);
@@ -664,7 +668,7 @@ export class Traffic {
       for (let i = 0, e = this.standing * SLOT; i < e; i += SLOT) {
         const dx = p[i] - x,
           dz = p[i + 2] - z;
-        if (dx * dx + dz * dz > S * S) continue;
+        if (dx * dx + dz * dz + over(p[i + 1]) > S * S) continue;
         const t = this.pick(parkedType(carHash(p[i + 7], p[i + 12])), dx * dx + dz * dz);
         if (t.n >= MODELS) continue;
         copy(p, i, t.buf.array as Float32Array, t.n++ * SLOT);
@@ -673,7 +677,33 @@ export class Traffic {
     for (const t of this.types) {
       this.close += t.n;
       t.geo.instanceCount = round(t.buf, t.n, 2);
-      t.mesh.visible = t.cast.visible = t.n > 0;
+    }
+  }
+  /**
+   * The models are heavy, and from the air hardly any of the vehicles around is in the picture: a type is drawn only while one of its own is
+   * close enough and in view, or the shadow it may cast.
+   */
+  private look(c: V3) {
+    const { sight, deps } = this.w,
+      shade = 3.2 / Math.max((deps.light.dir.value as THREE.Vector3).y, 0.06),
+      eye = _eye.set(c[0] - this.o[0], c[1], c[2] - this.o[1]),
+      near = this.near.value as number;
+    for (const t of this.types) {
+      const a = t.buf.array as Float32Array;
+      let seen = false;
+      for (let i = 0, e = t.n * SLOT; i < e && !seen; i += SLOT) {
+        // somewhere on the way through its slot
+        const x = a[i + 4],
+          y = a[i + 5],
+          z = a[i + 6],
+          reach = a[i + 3] >= CLS.PARKED ? Math.min(near, PARKED_NEAR) : near;
+        _way.center.set(a[i] + x * 0.7, a[i + 1] + y * 0.7, a[i + 2] + z * 0.7);
+        _way.radius = hyp(x, z) * 0.8 + 8;
+        if (_way.center.distanceTo(eye) > reach + _way.radius) continue;
+        _way.radius += shade;
+        seen = sight.intersectsSphere(_way);
+      }
+      t.mesh.visible = t.cast.visible = seen;
     }
   }
 }

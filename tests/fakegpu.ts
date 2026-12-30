@@ -17,8 +17,13 @@ class FakeBuffer {
 }
 class FakeTexture {
   readonly name: string;
-  constructor(readonly d: GPUTextureDescriptor) {
+  readonly mipLevelCount: number;
+  readonly format: string;
+  readonly depthOrArrayLayers = 1;
+  constructor(d: GPUTextureDescriptor) {
     this.name = d.label ?? '?';
+    this.mipLevelCount = d.mipLevelCount ?? 1;
+    this.format = d.format;
   }
   createView(v?: GPUTextureViewDescriptor) {
     return { view: `${this.name} ${v?.baseMipLevel ?? 0} ${v?.baseArrayLayer ?? 0}` };
@@ -95,10 +100,11 @@ export function fakeGpu() {
       bytes = view ? new Uint8Array(d.buffer, d.byteOffset, d.byteLength) : new Uint8Array(d);
     new Uint8Array(b.data).set(bytes.subarray(from * unit, n === undefined ? undefined : (from + n) * unit), at);
   };
-  const pipeline = (d: GPURenderPipelineDescriptor): Pipeline => ({
+  const pipeline = (d: GPURenderPipelineDescriptor): Pipeline & { getBindGroupLayout(): object } => ({
+      getBindGroupLayout: () => ({}),
       name: `${d.vertex.module.label} ${d.fragment?.module.label} ${JSON.stringify([d.primitive, d.depthStencil, d.vertex.buffers])}`,
       groups: (d.layout as unknown as { groups: number }).groups,
-      arrays: [...d.vertex.buffers!].length,
+      arrays: [...(d.vertex.buffers ?? [])].length,
     }),
     device = {
       features: new Set(['core-features-and-limits']),

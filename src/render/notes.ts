@@ -1,4 +1,5 @@
 import type * as THREE from 'three/webgpu';
+import { smaller } from './mips';
 import type { N } from './tsl';
 
 /**
@@ -112,7 +113,7 @@ interface Known {
   nodes: N[];
   blocks: N[];
 }
-/** A material of ours: see `Observer`. */
+/** A material of ours: see `Observer`. A shape drawn with it may change what its arrays hold, but not get other arrays or indices: it is exchanged as a whole. */
 export interface Noted {
   noted?: boolean;
 }
@@ -187,7 +188,8 @@ export function redraw(r: THREE.WebGPURenderer, o: Cover, target: THREE.RenderTa
   for (let i = 0; i < s.buffers.length; i++) pass.setVertexBuffer(i, s.buffers[i].buffer);
   pass.draw(3);
   pass.end();
-  for (const t of target.textures) if (t.generateMipmaps) b.textureUtils.generateMipmaps(t, list);
+  const { generateMipmaps, mipmapsAutoUpdate } = target.texture;
+  if (generateMipmaps && mipmapsAutoUpdate) smaller(r, target.textures, list);
   device.queue.submit([list.finish()]);
   info.update(o, 3, 1);
   return true;
