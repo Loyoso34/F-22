@@ -632,16 +632,13 @@ export class Forest {
         }
       }
     for (const n of this.near) {
-      const g = n.mesh.geometry as THREE.InstancedBufferGeometry,
-        all = Math.min(CAP, Math.ceil(n.n / 16) * 16);
-      // a few lengths only, see `rungs`: the rest are trees of no size
-      (n.pos.array as Float32Array).fill(0, n.n * 4, all * 4);
-      g.instanceCount = all;
+      const g = n.mesh.geometry as THREE.InstancedBufferGeometry;
+      g.instanceCount = n.n;
       n.mesh.visible = n.cast.visible = n.n > 0;
       if (n.n)
         for (const a of [n.pos, n.aux]) {
           a.clearUpdateRanges();
-          a.addUpdateRange(0, all * 4);
+          a.addUpdateRange(0, n.n * 4);
           a.needsUpdate = true;
         }
     }

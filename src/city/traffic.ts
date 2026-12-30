@@ -671,7 +671,7 @@ export class Traffic {
     this.close = 0;
     for (const t of this.types) {
       this.close += t.n;
-      t.geo.instanceCount = round(t.buf, t.n, 8);
+      t.geo.instanceCount = round(t.buf, t.n, 2);
       t.mesh.visible = t.cast.visible = t.n > 0;
     }
   }
