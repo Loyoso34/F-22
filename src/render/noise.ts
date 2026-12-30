@@ -31,3 +31,55 @@ export function makeNoiseTextures(n = 256): { noise: THREE.DataTexture; sharp: T
   };
   return { noise: make('noise', 4), sharp: make('noise sharp', 8) };
 }
+
+/** Circular blur of a cube of numbers along all three axes with a bell curve of `r` points. */
+function soften(f: Float32Array, n: number, r: number): Float32Array {
+  const R = Math.ceil(r * 2.6),
+    w = Array.from({ length: R + 1 }, (_, i) => Math.exp((-0.5 * i * i) / (r * r)));
+  let a: Float32Array = f,
+    b: Float32Array = new Float32Array(f.length);
+  for (const st of [1, n, n * n]) {
+    for (let i = 0; i < f.length; i++) {
+      const c = Math.floor(i / st) % n,
+        o = i - c * st;
+      let s = a[i];
+      for (let k = 1; k <= R; k++) s += w[k] * (a[o + ((c + k) % n) * st] + a[o + ((c - k + n * 4) % n) * st]);
+      b[i] = s;
+    }
+    [a, b] = [b, a === f ? new Float32Array(f.length) : a];
+  }
+  let m = 0,
+    v = 0;
+  for (const q of a) m += q;
+  m /= a.length;
+  for (const q of a) v += (q - m) ** 2;
+  v = 1 / Math.sqrt(v / a.length);
+  return a.map((q) => (q - m) * v);
+}
+/**
+ * Turbulence as a tiling volume for everything that streams past the aircraft: three independent smooth fields that push things about, and
+ * in alpha a web of thin threads. Two sizes of eddies each, the larger ones a quarter of the cube wide.
+ */
+export function makeTurbulence(n = 32): THREE.Data3DTexture {
+  const rng = new Rng(4711),
+    d = new Uint8Array(n ** 3 * 4),
+    u8 = (v: number) => Math.max(0, Math.min(255, Math.round(v * 255)));
+  for (let c = 0; c < 4; c++) {
+    const white = () => Float32Array.from({ length: n ** 3 }, () => rng.next() - 0.5),
+      a = soften(white(), n, n / 11),
+      b = soften(white(), n, n / 26);
+    for (let i = 0; i < a.length; i++)
+      d[i * 4 + c] =
+        c < 3
+          ? u8(0.5 + (a[i] + b[i] * 0.55) * 0.155)
+          : u8(0.62 * Math.max(0, 1 - Math.abs(a[i]) * 0.95) + 0.38 * Math.max(0, 1 - Math.abs(b[i]) * 0.95));
+  }
+  const t = new THREE.Data3DTexture(d as never, n, n, n);
+  t.name = 'turbulence';
+  t.format = THREE.RGBAFormat;
+  t.type = THREE.UnsignedByteType;
+  t.minFilter = t.magFilter = THREE.LinearFilter;
+  t.wrapS = t.wrapT = t.wrapR = THREE.RepeatWrapping;
+  t.needsUpdate = true;
+  return t;
+}

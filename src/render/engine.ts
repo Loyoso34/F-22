@@ -11,7 +11,7 @@ import { WRAP, depthMode } from './space';
 import { Views } from './graph';
 import { townLuxAt } from './atmosphere/towns';
 import { NIT } from './units';
-import { makeNoiseTextures } from './noise';
+import { makeNoiseTextures, makeTurbulence } from './noise';
 import { clamp, smooth } from '../core/math';
 import type { V3 } from '../core/math';
 import type { RGB } from './atmosphere/model';
@@ -43,6 +43,7 @@ export class RenderEngine {
   readonly camAbs: V3 = [0, 100, 0];
   readonly noises = makeNoiseTextures();
   readonly noise = this.noises.noise;
+  readonly turbulence = makeTurbulence();
   main!: THREE.RenderTarget;
   depth!: THREE.DepthTexture;
   distortion!: THREE.RenderTarget;

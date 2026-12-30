@@ -76,6 +76,7 @@ export class Effects implements Follower {
   }
   reset() {
     this.fresh = true;
+    this.plumes.reset();
     this.tips.reset();
     this.contrails.reset();
     this.puffs.reset();
