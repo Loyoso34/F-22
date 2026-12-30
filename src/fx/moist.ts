@@ -107,9 +107,11 @@ export function moisture(v: Snapshot, w: Sky, cloud: number, patch: number, o: M
   o.wing = lerp(0.1 + 0.85 * CL + 0.55 * vort * CL, 0.26 + 0.9 * CL, o.sonic) * k;
   o.edge = (0.05 + 1.1 * CL * (1 - 0.4 * vort)) * (1 - 0.7 * o.sonic) * k;
   o.core = (0.25 + 1.9 * CL + 3 * vort) * smooth(0.05, 0.17, a) * k;
-  const ends = (0.1 + 2.1 * CL * (1 - 0.35 * vort)) * k;
-  o.tip = smooth(1.1, 3.6, ends) * smooth(0.2, 0.5, CL);
-  o.fin = 0.3 * smooth(2.2, 4.5, ends);
+  // in their cores all of the vapour turns into droplets; in the cold of great heights there is next to none to be seen
+  const ends = (0.1 + 2.1 * CL * (1 - 0.35 * vort)) * k,
+    seen = 1 - Math.exp(-o.water / 4);
+  o.tip = smooth(1.1, 3.6, ends) * smooth(0.2, 0.5, CL) * seen;
+  o.fin = 0.3 * smooth(2.2, 4.5, ends) * seen;
   // around Mach 1 the whole body carries a region of low pressure that ends in a shock: in level flight only very moist air shows it
   o.shock = (0.29 + 0.5 * CL) * smooth(0.92, 0.985, m) * smooth(1.07, 1.01, m) * k;
   // the warm offset of a tropical surface is gone near the tropopause

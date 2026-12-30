@@ -381,7 +381,7 @@ export class Plumes {
       eddy = (p: N) => texture3D(this.e.turbulence, p).level(0);
     const fragment = Fn(() => {
       const { R, o, d, t0, span, mid } = ray(() => [vec3(-0.5, -0.75, FLAME0), vec3(0.5, 0.75, 0.6)]),
-        steps = between(ceil(span.mul(14)), 10, 26).toVar(),
+        steps = between(ceil(span.mul(24)), 16, 40).toVar(),
         shift = this.grain().mul(0.5).add(0.25).toVar(),
         // the fire hides what lies deeper in it: the steps are short where the ray enters and grow on the way
         t = float(0).toVar(),

@@ -76,6 +76,10 @@ describe('condensation', () => {
     expect(turn.fin).toBeGreaterThan(0);
     expect(turn.fin).toBeLessThan(turn.tip * 0.5);
     expect(at(600, 0.7).tip).toBe(0);
+    // the thin cold air of great heights holds no water that could show them, however hard the wing works
+    const high = at(16200, 1.28, { CL: 0.5, alpha: 0.2 });
+    expect(high.tip).toBeLessThan(0.02);
+    expect(high.fin).toBeLessThan(0.02);
   });
   it('has no permanent cone at Mach 1: it needs a narrow speed range, moist air and a moist patch', () => {
     const humid = { ...fair, humid: 0.85 },

@@ -197,7 +197,7 @@ export class Vapour {
       cx = X.sub(min(z.mul(0.26), z.mul(0.05)).add(2.05))
         .sub(vort.z.mul(s).mul(p.x.sign()))
         .toVar(),
-      cy = p.y.sub(max(z.add(3), 0).mul(vort.y).add(0.5)).toVar(),
+      cy = p.y.sub(max(z.add(3), 0).mul(vort.y).add(0.45)).toVar(),
       // they wind like any vortex, and no two of them alike
       ph = p.z
         .mul(0.15)
@@ -208,10 +208,10 @@ export class Vapour {
       sway = smoothstep(0, 5, s).mul(0.055).toVar(),
       wx = cx.add(ph.mul(2).sin().add(ph.mul(3).add(1.3).sin()).mul(sway)),
       wy = cy.add(ph.mul(2).cos().add(ph.mul(3).add(0.4).cos()).mul(sway)),
-      rc = max(s, 0).mul(0.07).add(0.12).mul(wing.y.mul(1.1).add(1)).mul(ph.add(2).sin().mul(0.16).add(1)).toVar(),
+      rc = max(s, 0).mul(0.057).add(0.1).mul(wing.y.mul(1.55).add(1)).mul(ph.add(2).sin().mul(0.16).add(1)).toVar(),
       core = min(exp(wx.mul(wx).add(wy.mul(wy)).div(rc.mul(rc)).mul(-0.8)).mul(load.w), wing.y.mul(1.5).add(1.6))
-        .mul(smoothstep(0, 3.2, s))
-        .mul(exp(max(p.z.sub(1), 0).mul(-0.3)));
+        .mul(smoothstep(-0.9, 3.9, s))
+        .mul(exp(max(p.z.sub(1.8), 0).mul(-0.27)));
     const side = select(p.x.lessThan(0), load.x, load.y),
       a = mix(dome, lens, wing.w).mul(side).add(edge.mul(load.z)).mul(over).add(core).sub(1);
     // the low pressure around the whole body: wide, highest just ahead of the shock, and stronger on the side of the lift
@@ -231,7 +231,7 @@ export class Vapour {
     const eddy = (q: N) => texture3D(this.e.turbulence, q).level(0),
       [, , , , wing, , vort, big, small] = R,
       a = eddy(p.mul(vec3(0.27, 0.27, 0.15)).add(big.xyz)).toVar(),
-      n = eddy(p.yxz.mul(vec3(0.93, 0.93, 0.45)).add(small.xyz)).toVar(),
+      n = eddy(p.yxz.mul(vec3(1.25, 1.25, 0.32)).add(small.xyz)).toVar(),
       rag = a.r.sub(0.5).mul(2).add(n.g.sub(0.5).mul(0.35)).toVar(),
       web = a.a.mul(0.6).add(n.a.mul(0.75)).toVar(),
       // smooth where the air has just come over the edge, torn into threads behind the wing
@@ -243,7 +243,7 @@ export class Vapour {
         .mul(0.55),
       wild = saturate(lost.mul(0.8).add(wing.y).add(wound)).toVar(),
       threads = web.mul(web).mul(1.5).toVar(),
-      A = smoothstep(0, mix(R[1].w, float(0.8), wild), f.x.add(rag.mul(wild.mul(0.85).add(0.14))).sub(lost.mul(0.2)))
+      A = smoothstep(0, mix(R[1].w, small.w, wild), f.x.add(rag.mul(wild.mul(0.85).add(0.14))).sub(lost.mul(0.2)))
         .mul(exp(lost.mul(-0.5)))
         .mul(mix(float(1), threads, wild.mul(0.8).add(0.2))),
       // the shock dries the air at once, but for thin streaks that last a little longer
@@ -462,7 +462,7 @@ export class Vapour {
     run(2, -slow(58) * 0.15);
     run(3, 0.61);
     run(4, -0.47);
-    run(5, -slow(34) * 0.45);
+    run(5, -slow(34) * 0.32);
     // where the camera is, in the aircraft's axes
     const back = _q.copy(rot).invert(),
       cam = _c.copy(e.camera.position).sub(pos).applyQuaternion(back),
@@ -510,7 +510,7 @@ export class Vapour {
     d[5].set(B, reach, zb, lift);
     d[6].set(start, 0.35 * Math.sin(clamp(alpha, -0.2, 0.8)), -0.4 * v[CH.beta], lerp(fade, 0.22, o.sonic));
     d[7].set(D[0], D[1], D[2], climb);
-    d[8].set(D[3], D[4], D[5], 0);
+    d[8].set(D[3], D[4], D[5], lerp(1.9, 0.8, sat((V - 1.4) / 2.4)));
     d[9].set(s.x, s.y, s.z, 0);
     this.floor.value = v[CH.groundH] + 0.15;
   }
