@@ -18,6 +18,7 @@ import {
   normalize,
   saturate,
   select,
+  sin,
   smoothstep,
   step,
   uint,
@@ -367,22 +368,33 @@ export class Facades {
         .toVar();
     out.glass.assign(behind.mul(bars.oneMinus()));
     out.f1.assign(r2.z);
-    // no two panes hang quite alike, and none is quite flat
+    // no two panes hang quite alike, and none is quite flat: tempering leaves it with shallow waves, which bend what it mirrors
+    const swell = sin(hit.y.mul((2 * Math.PI) / 0.85).add(h1.mul(40)))
+      .mul(0.0014)
+      .add(
+        sin(
+          U.mul((2 * Math.PI) / 1.7)
+            .add(hit.y.mul(1.1))
+            .add(h1.mul(70)),
+        ).mul(0.0012),
+      )
+      .mul(smoothstep(0.5, 0.15, max(fu, fv)))
+      .toVar();
     out.gn.assign(
       normalize(
-        n.add(T.mul(h1.sub(0.5).mul(0.016).mul(sharp).add(c.grime.sub(0.5).mul(0.012)))).add(
+        n.add(T.mul(h1.sub(0.5).mul(0.014).mul(sharp).add(swell))).add(
           B.mul(
             hash21(pane.yx.add(seed.mul(91)))
               .sub(0.5)
-              .mul(0.012)
+              .mul(0.011)
               .mul(sharp)
-              .add(c.fine.sub(0.5).mul(0.006)),
+              .add(swell),
           ),
         ),
       ),
     );
     const daylight = sky.add(sunE.mul(saturate(ln).mul(sunG).mul(0.4))).toVar(),
-      average = tint.mul(1.45).mul(daylight).toVar(),
+      average = tint.mul(1.9).mul(daylight).toVar(),
       inner = average.mul(h1.sub(0.5).mul(0.35).mul(sharp).add(1)).toVar(),
       work = step(0, r2.w).toVar(),
       rw = max(abs(r2.w), 1).toVar(),
@@ -444,7 +456,7 @@ export class Facades {
           .toVar();
       solid.assign(mix(solid, mix(vec3(0.06, 0.055, 0.05), vec3(0.5, 0.46, 0.4), fract(g2.mul(31.7))), stuff));
       lit.assign(mix(lit, float(1).div(zf.mul(zf).mul(0.1).add(1)), stuff));
-      const gain = tint.mul(5.2).toVar(),
+      const gain = tint.mul(7).toVar(),
         view = gain
           .mul(solid)
           .mul(
@@ -499,24 +511,30 @@ export class Facades {
       mix(
         inner,
         tint
-          .mul(1.35)
-          .add(0.012)
+          .mul(1.9)
+          .add(0.016)
           .mul(sky.add(sunE.mul(saturate(ln).mul(sunG)))),
         panel,
       ),
     );
-    // ---- after dark
-    const glow = c
-      .window(
-        room,
-        this.lamps(c, iy, work),
-        out.glass.mul(panel.oneMinus()).mul(0.8),
-        rw,
-        fh,
-        fract(vec2(X, hit.y.div(fh))),
-        work,
-      )
-      .toVar();
+    // ---- after dark; crowns and stairwells of clear glass shine evenly instead of room by room
+    const lantern = step(abs(r2.w), 0.5).toVar(),
+      glow = c
+        .window(
+          room,
+          this.lamps(c, iy, work).mul(lantern.oneMinus()),
+          out.glass.mul(panel.oneMinus()).mul(0.8),
+          rw,
+          fh,
+          fract(vec2(X, hit.y.div(fh))),
+          work,
+        )
+        .toVar();
+    out.emit.addAssign(
+      mix(vec3(1, 0.84, 0.62), vec3(0.84, 0.94, 1), step(0.76, fract(seed.mul(13.7))))
+        .mul(h1.sub(0.5).mul(0.3).mul(sharp).add(1))
+        .mul(out.glass.mul(lantern).mul(26)),
+    );
     out.emit.addAssign(glow.mul(col).mul(open.mul(back.oneMinus()).mul(0.2)));
     // ---- what a recessed pane mirrors: the ceiling or deck of its own balcony before anything outside
     const gone2 = at.add(s.mul(full)),

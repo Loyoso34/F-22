@@ -58,6 +58,7 @@ import type { MeshData, Packed } from './mesh';
 import { LAYER } from '../render/shadows';
 import { NIT } from '../render/units';
 import { Facades } from './facade';
+import { Town } from './town';
 import { bandAA, hash21, stripe } from './patterns';
 
 export { NIT, bandAA, hash21, stripe };
@@ -150,6 +151,7 @@ export class StructureKit {
   readonly litShare = uniform(0.4);
   readonly streetGlow = uniform(1);
   readonly facades = new Facades();
+  readonly town = new Town();
   readonly material: THREE.NodeMaterial;
   readonly shadow: THREE.NodeMaterial;
   readonly paint: THREE.NodeMaterial;
@@ -492,7 +494,9 @@ export class StructureKit {
       // which way the surface really faces: parts of balconies carry the normal of the wall behind them
       const way = mv ? n : normalize(cross(dFdx(P), dFdy(P))).toVar();
       if (!mv) way.mulAssign(sign(dot(way, V)));
-      const sh = groundLight(this.d, P, normalize(vN.xyz)).toVar(),
+      const /** clouds and mountains between here and the sun */
+        clear = light.occlusion(P).toVar(),
+        sh = this.d.shadows.world(P, normalize(vN.xyz)).mul(this.d.shadows.fromAircraft(P)).mul(clear).toVar(),
         Lc = light.lightAt(P.y).toVar(),
         /** what only towers have: see `FacadeOut` */
         tw = mv
@@ -1107,19 +1111,34 @@ export class StructureKit {
         If(tw.here, () => {
           base.assign(base.mul(saturate(glass.add(tw.nook).oneMinus())).add(tw.nookL));
         });
+      const mirrored = vec3(0).toVar();
+      if (tw)
+        If(tw.here.and(max(glass, tw.rail).greaterThan(0.004)), () => {
+          mirrored.assign(
+            this.town.along(P, reflect(V.negate(), tw.gn), (d) => light.envOn(d, float(0.1)), fv, Lc.mul(clear), light),
+          );
+        });
       If(glass.greaterThan(0.01), () => {
         // coated glass: mirror of sky and surroundings over a dark interior
         const g = tw ? select(tw.here, tw.gn, n).toVar() : n,
           nv = saturate(dot(g, V)),
-          R = reflect(V.negate(), g).toVar(),
           curt = select(M.equal(MAT.CURTAIN), float(0.27), float(0.11)),
           f1 = tw ? select(tw.here, tw.f1, curt) : curt,
           fr = pow(nv.oneMinus(), 5).mul(f1.oneMinus()).add(f1).toVar(),
-          env = light
-            .envOn(normalize(vec3(R.x, max(R.y, -0.25), R.z)), float(0.1))
-            .mul(mix(float(0.5), float(1), smoothstep(-0.3, 0.1, R.y)))
-            .toVar();
-        if (tw) env.assign(mix(tw.lid, env, tw.free));
+          horizon = () => {
+            const R = reflect(V.negate(), g).toVar();
+            return light
+              .envOn(normalize(vec3(R.x, max(R.y, -0.25), R.z)), float(0.1))
+              .mul(mix(float(0.5), float(1), smoothstep(-0.3, 0.1, R.y)));
+          },
+          env = vec3(0).toVar();
+        if (tw)
+          If(tw.here, () => {
+            env.assign(mix(tw.lid, mirrored, tw.free));
+          }).Else(() => {
+            env.assign(horizon());
+          });
+        else env.assign(horizon());
         const H = normalize(V.add(light.dir)),
           nh = saturate(dot(g, H)),
           a2 = float(0.0022),
@@ -1152,12 +1171,11 @@ export class StructureKit {
       if (tw)
         If(tw.rail.greaterThan(0.004), () => {
           // frameless glass balustrades: hardly there when looked at square on, a mirror at a flat angle
-          const R = reflect(V.negate(), n).toVar(),
-            fr = pow(saturate(dot(n, V)).oneMinus(), 5)
-              .mul(0.9)
-              .add(0.1);
+          const fr = pow(saturate(dot(n, V)).oneMinus(), 5)
+            .mul(0.9)
+            .add(0.1);
           base.assign(
-            mix(base.mul(vec3(0.86, 0.9, 0.89)), light.envOn(normalize(vec3(R.x, max(R.y, -0.2), R.z)), float(0.1)), fr)
+            mix(base.mul(vec3(0.86, 0.9, 0.89)), mirrored, fr)
               .sub(base)
               .mul(tw.rail)
               .add(base),

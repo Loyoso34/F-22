@@ -12,7 +12,8 @@ import { pack, transfer } from '../city/mesh';
 import { BlockMap } from '../city/lattice';
 import { useRoads } from '../city/corridor';
 import { CityPainter } from '../city/paint';
-import { buildChunk } from '../city/chunk';
+import { buildChunk, buildTown } from '../city/chunk';
+import { floor } from '../city/towers/town';
 import { makeLeaves } from '../nature/leaves';
 import { plantCell } from '../nature/place';
 import { buildBridge, buildRoad } from '../city/roadmesh';
@@ -65,6 +66,10 @@ function run(j: Job) {
     } else if (j.kind === 'skyline') {
       const t = skyline(S, j.x as number, j.y as number, j.z as number);
       post({ id: j.id, t, ms: performance.now() - t0 }, [t.buffer]);
+    } else if (j.kind === 'town') {
+      const map = buildTown(S, blocks),
+        ground = floor(S, painter);
+      post({ id: j.id, map, ground, ms: performance.now() - t0 }, [map.buffer, ground.buffer]);
     } else if (j.kind === 'detail') {
       const d = makeDetail();
       post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.a.buffer, d.b.buffer, d.c.buffer]);

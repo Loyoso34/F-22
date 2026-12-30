@@ -481,7 +481,7 @@ export function resort(s: Site, p: P2[], y: number, keep: readonly Box2[], salt:
   const r = s.dice(460 + salt),
     D = new Deck(inset(p, 1.3), y),
     { x0, x1, z0, z1 } = D.box,
-    tone = r.pick([60, 50, 44, 0]);
+    tone = r.pick([50, 44, 1, 42, 60, 43]);
   surface(s, p, y, r.pick([PAVE.STONE, PAVE.STONE, PAVE.WOOD]), tone);
   parapet(s, p, y, 1.15, 0, 0.4);
   for (const k of keep) D.used.push({ x0: k.x0 - 1.5, x1: k.x1 + 1.5, z0: k.z0 - 1.5, z1: k.z1 + 1.5 });
@@ -512,9 +512,9 @@ export function resort(s: Site, p: P2[], y: number, keep: readonly Box2[], salt:
     turf = r.pick([57, 58, 59]),
     c = play < 2 && D.put(r.chance(0.5) ? x0 : x1, r.chance(0.5) ? z0 : z1, play ? 20 : 10, play ? 10 : 20, 0.6, 12);
   if (c) court(s, c[0], c[1], y, !!play, turf);
-  each(s, 3, 9 + salt * 12, (i, t) => {
-    const w = t.range(6, 15),
-      d = t.range(5, 11),
+  each(s, clamp(Math.round(area(p) / 700), 3, 8), 9 + salt * 12, (i, t) => {
+    const w = t.range(8, 19),
+      d = t.range(6, 13),
       q = D.put(x0 + (x1 - x0) * t.next(), z0 + (z1 - z0) * t.next(), w, d, 0.8, 9);
     if (!q) return;
     bed(
@@ -535,7 +535,7 @@ export function resort(s: Site, p: P2[], y: number, keep: readonly Box2[], salt:
   });
   if (s.lod > 1) return;
   const g = D.put(ax, az, 9, 4.4, 0.6, 9);
-  if (g) pergola(s, g[0], g[1], 9, 4.4, y, tone === 0 ? 0 : 53);
+  if (g) pergola(s, g[0], g[1], 9, 4.4, y, tone === 60 ? 0 : 53);
   for (let i = 0; i < 4; i++) {
     const q = D.put(ax + (flat ? (i / 3 - 0.5) * L * 1.3 : 0), az + (flat ? 0 : (i / 3 - 0.5) * L * 1.3), 3, 3, 0.3, 7);
     if (q) cabana(s, q[0], y, q[1], i & 1 ? 1 : -1);

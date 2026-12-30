@@ -12,7 +12,7 @@ import { LANDMARKS, landmark, onPlaza } from './landmarks';
 import { SITES, harbour } from './harbour';
 import { GRIDS, K, isArt, toGrid, toWorld } from './lattice';
 import type { BlockMap } from './lattice';
-import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, lotHash, place } from './lots';
+import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, isTall, lotHash, place } from './lots';
 import { vacant } from './vacant';
 import type { Block, House } from './lots';
 import { MAT, MeshBuf, baseFor } from './mesh';
@@ -22,7 +22,9 @@ import { cart, clubhouse, pin } from './clubhouse';
 import { courses } from './golf';
 import { CLS, CYCLE, Slots } from './slots';
 import { Site, park, skyscraper } from './towers';
-import { plan, shore } from './towers/plan';
+import { arcade, boutique } from './towers/low';
+import { towerLot } from './towers/plan';
+import { TOWN, survey } from './towers/town';
 import type { MeshData } from './mesh';
 
 /** Detail levels: 0 everything, 1 plain houses, 2 larger buildings as simple volumes, 3 skyline only; BALCONIES has nothing but their parts. */
@@ -155,9 +157,7 @@ class Out implements Build {
     );
   }
 }
-/** Districts whose towers may have balconies. */
-const TALL = new Set<number>([K.CORE, K.FINANCE, K.MIDTOWN, K.BEACH, K.BAYSIDE]),
-  HEAVY = 30000;
+const HEAVY = 30000;
 const seedOf = (b: Block, n: number) => (b.i * 7919 + b.j * 104729 + n * 1299709 + b.g.id * 31) & 0x3fffffff;
 
 /** Everything standing in one cell of the world. */
@@ -198,7 +198,7 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
         toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, W);
         if (W[0] < x0 || W[0] >= x0 + size || W[1] < z0 || W[1] >= z0 + size) continue;
         const k = blockAt(g, map, i, j);
-        if (!k || (near && !TALL.has(k.k))) continue;
+        if (!k || (near && !isTall(k.k))) continue;
         q.taken.length = 0;
         block(q, S, k, cx, cz);
         if (level < 2)
@@ -284,7 +284,7 @@ export function footprints(
   cx: number,
   cz: number,
 ): { occupied(x: number, z: number, m: number): boolean; readonly trees: readonly number[] } {
-  const towers = TALL.has(k.k),
+  const towers = isTall(k.k),
     q = new Out(towers ? 0 : 2, towers ? 1 : 2);
   q.b.mute = true;
   lots(q, S, k, cx, cz);
@@ -298,7 +298,15 @@ function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
   }
   lots(q, S, k, cx, cz);
 }
-function lots(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
+/** `each` is called after every larger building, with the state before it. */
+function lots(
+  q: Out,
+  S: WorldShape,
+  k: Block,
+  cx: number,
+  cz: number,
+  each?: (before: ReturnType<Out['mark']>) => void,
+) {
   const { b, lod } = q,
     spec = LOTS[k.k],
     big = !isHouses(k.k);
@@ -346,7 +354,39 @@ function lots(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
       const back = q.mark();
       lot(q, k, i, row, s, LW, D, x, z, frame);
       if (q.onRoad(S, back, cx, cz)) q.undo(back);
+      else each?.(back);
     }
+}
+/** Which towers stand where downtown and along the ocean, for the glass that mirrors them; see towers/town.ts. */
+export function buildTown(S: WorldShape, map: BlockMap): Uint8Array {
+  const to = new Uint8Array(TOWN.nx * TOWN.nz * 8),
+    q = new Out(3, 1),
+    x1 = TOWN.x + TOWN.nx * TOWN.cell,
+    z1 = TOWN.z + TOWN.nz * TOWN.cell,
+    inside = (x: number, z: number) => x > TOWN.x && x < x1 && z > TOWN.z && z < z1,
+    measure = (x: number, z: number, make: (done: (m: { ni: number }) => void) => void) => {
+      const start = q.mark();
+      make((m) => survey(q.b, m.ni, x, z, q.b.oy, to));
+      q.undo(start);
+    };
+  for (const g of GRIDS.slice(0, 2))
+    for (let j = g.j0; j < g.j0 + g.nj; j++)
+      for (let i = g.i0; i < g.i0 + g.ni; i++) {
+        if (!isTall(map.kind(g, i, j))) continue;
+        toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, W);
+        const [x, z] = W;
+        if (inside(x, z)) measure(x, z, (done) => lots(q, S, blockAt(g, map, i, j)!, x, z, done));
+      }
+  for (const l of LANDMARKS)
+    if (inside(l.x, l.z))
+      measure(l.x, l.z, (done) => {
+        const m = q.mark();
+        q.b.frame(0, S.at(l.x, l.z), 0, l.a);
+        landmark(q, l.kind, 77 + l.x);
+        q.b.frame(0, S.at(l.x, l.z), 0);
+        done(m);
+      });
+  return to;
 }
 function lot(
   q: Out,
@@ -366,30 +406,19 @@ function lot(
     r = new Dice(s, 12),
     kd = k.k,
     sg = row ? -1 : 1;
-  if (kd === K.CORE || kd === K.FINANCE || kd === K.MIDTOWN) {
-    const W2 = w - 8.5 - 2,
-      p = plan(kd, k.i, k.j, i, x, z);
-    frame((i ? 1 : -1) * 4.25, 0);
-    if (sparse && (p.kind !== 'tower' || p.H < 25)) return;
-    if (p.kind === 'park') park(new Site(q, s), W2, d - 3);
-    else if (p.kind === 'site') construction(q, s, W2, d - 3, p.H * 0.8);
-    else if (p.kind === 'mid') midrise(q, s, W2 * 0.86, d * 0.7, 3 + r.int(6), { office: r.chance(0.4) });
-    else if (p.kind === 'shops') shops(q, s, W2 * 0.8, d * 0.5, false);
-    else skyscraper(q, s, W2, d - 3, p);
-    return;
-  }
-  if (kd === K.BEACH || kd === K.BAYSIDE) {
-    const beach = kd === K.BEACH,
-      p = shore(kd, (k.swap ? k.j : k.i) * (beach ? 2 : 3) + i, k.swap ? k.i : k.j, z),
-      W2 = beach ? w - 9 : w - 6,
-      D = beach ? d - 6 : Math.min(d, 74) - 6;
-    if (beach) frame(0, 2);
-    if (sparse && (p.kind !== 'tower' || p.H < 25)) return;
-    if (p.kind === 'park') park(new Site(q, s), W2, D);
-    else if (p.kind === 'site') construction(q, s, W2, D, p.H * 0.8);
-    else if (p.kind === 'mid')
-      midrise(q, s, w * 0.72, d * (beach ? 0.55 : 0.44), 4 + r.int(6), { deco: beach && z > 0 && r.chance(0.6) });
-    else skyscraper(q, s, W2, D, p);
+  if (isTall(kd)) {
+    const t = towerLot(k, i, w, d, x, z),
+      beach = kd === K.BEACH;
+    frame(t.p, t.r);
+    if (sparse && (t.kind !== 'tower' || t.H < 25)) return;
+    if (t.kind === 'park') park(new Site(q, s), t.W, t.D);
+    else if (t.kind === 'site') construction(q, s, t.W, t.D, t.H * 0.8);
+    else if (t.kind === 'shops') arcade(new Site(q, s), { w: t.W, d: t.D });
+    else if (t.kind === 'mid')
+      // the old hotels at the south end of the beach stay
+      if (beach && z > 0 && r.chance(0.6)) midrise(q, s, t.W * 0.86, d * 0.62, 3 + r.int(6), { deco: true });
+      else boutique(new Site(q, s), { w: t.W, d: t.D }, t.H);
+    else skyscraper(q, s, t.W, t.D, t);
     return;
   }
   if (sparse) return;

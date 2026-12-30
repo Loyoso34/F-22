@@ -452,7 +452,7 @@ const blade: Make = (s) => {
     YA = storeys(y0, 196, RX.VERANDA),
     YB = storeys(y0, 164, RX.SILVER);
   const wall = (_: number, nx: number): SideLook | undefined =>
-    Math.abs(nx) > 0.9 ? { rx: nx > 0 ? RX.GREEN : RX.WALL, col: nx > 0 ? 33 : 0 } : undefined;
+    Math.abs(nx) > 0.9 ? { rx: nx > 0 ? RX.SPINE : RX.WALL, col: 0 } : undefined;
   s.tube(A, y0, YA, RX.VERANDA, 0, { side: wall });
   gable(s, rect(1.2, 18, -31, z - 2), -1, 0, y0, YA, YA + 11, 0, ENDS[1]);
   gable(s, rect(1.2, 18, -5.2, z - 2), 1, 0, y0, YA, YA + 11, 0, RX.WALL);

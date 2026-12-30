@@ -34,7 +34,7 @@ export class Site {
   }
   /** Points for a round outline that has `n` of them close by. */
   seg(n: number) {
-    return Math.max(8, Math.round(n * [1, 0.75, 0.5, 0.34][this.lod]));
+    return Math.max(8, Math.round(n * [1, 0.7, 0.42, 0.3][this.lod]));
   }
   /** Walls with their balconies. */
   shaft(rings: readonly Ring[], o: Omit<Skin, 'seed'>) {
@@ -43,7 +43,7 @@ export class Site {
     if (!this.lod) balconies(this.b, rings, sides, this.id, o.v0);
   }
   /** Straight shaft from y0 to y1, solid, without a roof. */
-  tube(p: P2[], y0: number, y1: number, rx: number, col: number, more: Partial<Skin> = {}) {
+  tube(p: P2[], y0: number, y1: number, rx: number, col: number, more: Partial<Skin> = {}, solid = true) {
     this.shaft(
       [
         { y: y0, p },
@@ -51,7 +51,7 @@ export class Site {
       ],
       { rx, col, ...more },
     );
-    this.block(p, y0, y1);
+    if (solid) this.block(p, y0, y1);
   }
   /** Something to collide with. */
   block(p: P2[], y0: number, y1: number) {
@@ -68,6 +68,16 @@ export class Site {
         [0.4, 0.94],
       ])
         this.q.solid(x, z, (w / 2) * a, (d / 2) * c, y0, y1);
+  }
+  /** The same for a bent slab, whose outline runs along the front and comes back along the rear. */
+  bent(p: P2[], y0: number, y1: number, parts = 5) {
+    const n = p.length / 2 - 1;
+    for (let i = 0; i < parts; i++) {
+      const a = Math.round((i / parts) * n),
+        c = Math.round(((i + 1) / parts) * n),
+        o = bounds([...p.slice(a, c + 1), ...p.slice(p.length - 1 - c, p.length - a)]);
+      this.q.solid((o.x0 + o.x1) / 2, (o.z0 + o.z1) / 2, (o.x1 - o.x0) / 2, (o.z1 - o.z0) / 2, y0, y1);
+    }
   }
   /** Builds around another point of the lot, turned by `a`. */
   within(x: number, z: number, a: number, make: () => void) {
@@ -139,9 +149,15 @@ export class Deck {
 }
 
 // ---------------------------------------------------------------- water and planting
+/** The outline with at most `n` of its points. */
+const thin = (p: P2[], n: number): P2[] => {
+  const k = Math.ceil(p.length / n);
+  return k < 2 ? p : p.filter((_, i) => i % k === 0);
+};
 /** Raised basin: water, coping and outer wall. `h` is the height of its rim above y; `edge` false for one without a coping. */
-export function pool(s: Site, p: P2[], y: number, h = 0.5, col = 45, edge = true) {
+export function pool(s: Site, outline: P2[], y: number, h = 0.5, col = 45, edge = true) {
   const { b, id } = s,
+    p = thin(outline, [24, 12, 8, 8][s.lod]),
     o = edge ? inset(p, -0.55) : p;
   s.upto(2, () => {
     b.use(MAT.POOL, col, (id & 127) + 110, 1);
@@ -155,8 +171,9 @@ export function pool(s: Site, p: P2[], y: number, h = 0.5, col = 45, edge = true
   });
 }
 /** Bed with a rim: lawn, hedge or shrubs. */
-export function bed(s: Site, p: P2[], y: number, h = 0.5, kind: number = MAT.LAWN, last = 1) {
-  const { b, id } = s;
+export function bed(s: Site, outline: P2[], y: number, h = 0.5, kind: number = MAT.LAWN, last = 1) {
+  const { b, id } = s,
+    p = thin(outline, s.lod ? 8 : 14);
   s.upto(last, () => {
     b.use(kind, kind === MAT.LAWN ? 32 : 33, id);
     fill(b, p, y + h);
@@ -172,11 +189,21 @@ export function hedge(s: Site, x: number, z: number, w: number, d: number, y: nu
   s.upto(last, () =>
     b.whole(() => {
       b.use(MAT.HEDGE, 33, id);
-      if (s.lod) b.box(x, z, w, d, y, y + h);
-      else {
-        b.box(x, z, w - 0.2, d - 0.2, y + 0.4, y + h);
-        b.use(MAT.CONCRETE, 1, id);
-        b.box(x, z, w, d, y, y + 0.45, false);
+      const [a, c, e, f] = [x - w / 2, x + w / 2, z - d / 2, z + d / 2];
+      if (s.lod) {
+        b.flat(a, e, c, f, y + h);
+        return;
+      }
+      b.box(x, z, w - 0.2, d - 0.2, y + 0.1, y + h);
+      // the planter, on its long sides
+      b.use(MAT.CONCRETE, 1, id);
+      const H = y + 0.45;
+      if (w > d) {
+        b.quad([c, y, e], [a, y, e], [a, H, e], [c, H, e]);
+        b.quad([a, y, f], [c, y, f], [c, H, f], [a, H, f]);
+      } else {
+        b.quad([a, y, e], [a, y, f], [a, H, f], [a, H, e]);
+        b.quad([c, y, f], [c, y, e], [c, H, e], [c, H, f]);
       }
     }),
   );
@@ -201,7 +228,7 @@ export function pergola(s: Site, x: number, z: number, w: number, d: number, y: 
       return;
     }
     const n = Math.max(2, Math.round(L / 3.6)),
-      k = Math.round(L / 0.55);
+      k = Math.round(L / 0.7);
     b.whole(() => {
       for (let i = 0; i <= n; i++)
         for (const e of [-1, 1]) {
@@ -214,9 +241,19 @@ export function pergola(s: Site, x: number, z: number, w: number, d: number, y: 
         b.beam([X, y + h, Z], [U, y + h, V], 0.2);
       }
       for (let i = 0; i <= k; i++) {
-        const [X, Z] = P((i / k - 0.5) * L, -D / 2 - 0.2),
-          [U, V] = P((i / k - 0.5) * L, D / 2 + 0.2);
-        b.beam([X, y + h + 0.17, Z], [U, y + h + 0.17, V], 0.07, 0.16);
+        const [X, Z] = P((i / k - 0.5) * L, 0),
+          t = 0.05,
+          l = D / 2 + 0.2,
+          [x0, x1, z0, z1] = long ? [X - t, X + t, Z - l, Z + l] : [X - l, X + l, Z - t, Z + t],
+          [a, c] = [y + h + 0.09, y + h + 0.25];
+        b.flat(x0, z0, x1, z1, c);
+        if (long) {
+          b.quad([x0, a, z0], [x0, a, z1], [x0, c, z1], [x0, c, z0]);
+          b.quad([x1, a, z1], [x1, a, z0], [x1, c, z0], [x1, c, z1]);
+        } else {
+          b.quad([x1, a, z0], [x0, a, z0], [x0, c, z0], [x1, c, z0]);
+          b.quad([x0, a, z1], [x1, a, z1], [x1, c, z1], [x0, c, z1]);
+        }
       }
     });
   });
@@ -275,7 +312,6 @@ export function loungers(s: Site, x: number, y: number, z: number, turn = 0) {
         const [l, r] = [k - 0.33, k + 0.33];
         b.quad(P(l, 0.32, 0.4), P(r, 0.32, 0.4), P(r, 0.32, -0.95), P(l, 0.32, -0.95));
         b.quad(P(l, 0.7, 0.95), P(r, 0.7, 0.95), P(r, 0.32, 0.4), P(l, 0.32, 0.4));
-        b.quad(P(r, 0.1, -0.95), P(l, 0.1, -0.95), P(l, 0.32, -0.95), P(r, 0.32, -0.95));
         b.quad(P(l, 0.1, 0.95), P(r, 0.1, 0.95), P(r, 0.7, 0.95), P(l, 0.7, 0.95));
       }
     }),
@@ -291,11 +327,16 @@ export function cabana(s: Site, x: number, y: number, z: number, back: number) {
         b.flat(x - 1.5, z - 1.5, x + 1.5, z + 1.5, y + 2.6);
         return;
       }
-      b.box(x, z, 3, 3, y + 2.45, y + 2.6, true, true);
-      b.box(x, z + back * 1.42, 2.9, 0.08, y, y + 2.45);
+      b.box(x, z, 3, 3, y + 2.45, y + 2.6);
+      const f = z + back * 1.42;
+      b.quad([x + 1.45, y, f], [x - 1.45, y, f], [x - 1.45, y + 2.5, f], [x + 1.45, y + 2.5, f]);
+      b.quad([x - 1.45, y, f], [x + 1.45, y, f], [x + 1.45, y + 2.5, f], [x - 1.45, y + 2.5, f]);
       for (const i of [-1.4, 1.4]) b.beam([x + i, y, z - back * 1.4], [x + i, y + 2.45, z - back * 1.4], 0.12);
       b.use(MAT.CONCRETE, 60, id);
-      b.box(x, z + back * 0.4, 2, 1.5, y, y + 0.5);
+      const g = z - back * 0.35;
+      b.flat(x - 1, Math.min(g, f), x + 1, Math.max(g, f), y + 0.5);
+      if (back > 0) b.quad([x + 1, y, g], [x - 1, y, g], [x - 1, y + 0.5, g], [x + 1, y + 0.5, g]);
+      else b.quad([x - 1, y, g], [x + 1, y, g], [x + 1, y + 0.5, g], [x - 1, y + 0.5, g]);
     }),
   );
 }
@@ -319,14 +360,14 @@ export function court(s: Site, x: number, z: number, y: number, turn: boolean, c
     else L(x - w / 2 + 0.6, z - 0.05, x + w / 2 - 0.6, z + 0.05);
     b.use(MAT.STEEL, 7, id);
     b.whole(() => {
-      for (let i = 0; i <= 4; i++)
+      for (let i = 0; i <= 3; i++)
         for (const k of [-1, 1]) {
-          const X = x + (turn ? (i / 4 - 0.5) * w : (k * w) / 2),
-            Z = z + (turn ? (k * d) / 2 : (i / 4 - 0.5) * d);
+          const X = x + (turn ? (i / 3 - 0.5) * w : (k * w) / 2),
+            Z = z + (turn ? (k * d) / 2 : (i / 3 - 0.5) * d);
           b.beam([X, y, Z], [X, y + 3, Z], 0.08);
         }
       for (const k of [-1, 1])
-        for (const h of [1.5, 3])
+        for (const h of [3])
           b.beam(
             turn ? [x - w / 2, y + h, z + (k * d) / 2] : [x + (k * w) / 2, y + h, z - d / 2],
             turn ? [x + w / 2, y + h, z + (k * d) / 2] : [x + (k * w) / 2, y + h, z + d / 2],
@@ -340,12 +381,12 @@ export function court(s: Site, x: number, z: number, y: number, turn: boolean, c
 /** Fan in a round housing, seen from above. */
 function fan(s: Site, x: number, z: number, r: number, y: number) {
   const { b, id } = s,
-    c = (q: number) => oval(2 * q, 2 * q, s.lod ? 8 : 12).map(([X, Z]) => [X + x, Z + z]);
+    c = (q: number) => oval(2 * q, 2 * q, 10).map(([X, Z]) => [X + x, Z + z]);
   b.use(MAT.STEEL, 61, id);
   b.prism(c(r), y, y + 0.5, 0, true);
-  if (!s.lod) b.prism(c(r * 0.93).reverse(), y + 0.1, y + 0.5, 0, true);
+  b.prism(c(r * 0.93).reverse(), y + 0.1, y + 0.5, 0, true);
   b.use(MAT.STEEL, 54, id);
-  b.cap(c(r * 0.95), y + (s.lod ? 0.5 : 0.18));
+  b.cap(c(r * 0.95), y + 0.18);
 }
 /** Cooling towers, chillers and air handlers lined up in a yard, with pipes between them and a walkway down the middle. */
 export function machines(s: Site, x: number, z: number, w: number, d: number, y: number, salt: number) {
@@ -374,7 +415,7 @@ export function machines(s: Site, x: number, z: number, w: number, d: number, y:
         b.box(X, Z, bw, bd, y + (s.lod ? 0 : 0.3), y + h);
       });
       if (kind < 2)
-        s.upto(1, () =>
+        s.upto(0, () =>
           b.whole(() => {
             const n = kind ? Math.max(2, Math.floor((len - 0.5) / 1.9)) : 1;
             for (let i = 0; i < n; i++) {
@@ -447,17 +488,14 @@ export function plantRoom(
     b.use(MAT.STEEL, 61, id);
     b.box(x - w * 0.24, z + d * 0.1, 1.4, 1.4, y + h - 0.45, y + h + 0.5);
     b.whole(() => {
-      for (const k of [-0.22, 0.22])
-        b.beam([x - w * 0.3 + k, y, z - d / 2 - 0.12], [x - w * 0.3 + k, y + h + 0.9, z - d / 2 - 0.12], 0.05);
-      for (let i = 1; i * 0.6 < h; i++)
-        b.beam(
-          [x - w * 0.3 - 0.22, y + i * 0.6, z - d / 2 - 0.12],
-          [x - w * 0.3 + 0.22, y + i * 0.6, z - d / 2 - 0.12],
-          0.04,
-        );
+      const X = x - w * 0.3,
+        Z = z - d / 2 - 0.12,
+        bar = (a: number, c: number, e: number, f: number) => b.quad([c, e, Z], [a, e, Z], [a, f, Z], [c, f, Z]);
+      for (const k of [-0.22, 0.22]) b.beam([X + k, y, Z], [X + k, y + h + 0.9, Z], 0.05);
+      for (let i = 1; i * 0.6 < h; i++) bar(X - 0.22, X + 0.22, y + i * 0.6 - 0.02, y + i * 0.6 + 0.02);
     });
     for (let i = 0; i < 3; i++)
-      b.cyl(x + w * (0.1 + i * 0.11), z + d * 0.28, 0.24, 0.24, y + h - 0.45, y + h + 0.75, 8);
+      b.cyl(x + w * (0.1 + i * 0.11), z + d * 0.28, 0.24, 0.24, y + h - 0.45, y + h + 0.75, 6);
   });
   return y + h;
 }

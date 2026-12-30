@@ -24,7 +24,7 @@ export interface Recipe {
   span: number;
   /** mirror reflection of the glass, looked at square on */
   f1: number;
-  /** width of a room, negative in homes and hotels */
+  /** width of a room, negative in homes and hotels, 0 behind glass that is lit as a whole at night */
   room: number;
   /** what is seen through the glass by day, on average */
   tint: RGB;
@@ -69,7 +69,7 @@ const list: [string, Partial<Recipe>][] = [
   ['SILVER', { f1: 0.32, tint: [0.045, 0.058, 0.07], fh: 4.1, span: 0.22, every: 17 }],
   ['AQUA', { f1: 0.21, tint: [0.034, 0.075, 0.08], span: 0.2, slab: 0.1 }],
   ['OCEAN', { f1: 0.27, tint: [0.02, 0.046, 0.075], fh: 4.05, span: 0.24, bay: 1.6, pane: 1.6, every: 14 }],
-  ['GREY', { f1: 0.18, tint: [0.036, 0.04, 0.045], span: 0.24, pier: 0.09, slab: 0.1, frame: [0.05, 0.052, 0.055] }],
+  ['GREY', { f1: 0.23, tint: [0.052, 0.058, 0.066], span: 0.2, pier: 0.09, slab: 0.1, frame: [0.09, 0.092, 0.095] }],
   // fins and ledges
   [
     'BRONZE',
@@ -373,6 +373,7 @@ const list: [string, Partial<Recipe>][] = [
       bar: 0.05,
       span: 0,
       f1: 0.1,
+      room: 0,
       tint: [0.11, 0.12, 0.125],
       rough: 0.4,
     },

@@ -259,6 +259,17 @@ export class MeshBuf {
     }
     this.loose = false;
   }
+  /** Hands over every triangle from index `ni` on: corners in metres from the origin of the buffer, kind of surface, colour and extra parameter. */
+  each(ni: number, take: (c: Float32Array, mat: number, col: number, ext: number) => void) {
+    const c = new Float32Array(9),
+      q = this.scale / POS_K;
+    for (let t = ni; t < this.ni; t += 3) {
+      for (let k = 0; k < 9; k++)
+        c[k] = this.p[this.i[t + ((k / 3) | 0)] * 4 + (k % 3)] * q + (k % 3 === 1 ? this.base : 0);
+      const d = this.i[t] * 4;
+      take(c, this.d[d], this.d[d + 1], this.d[d + 3]);
+    }
+  }
   /** What `make` adds is missing in the next coarser mesh: from far away it can be left out. */
   more(make: () => void) {
     this.as(EXTRA, make);

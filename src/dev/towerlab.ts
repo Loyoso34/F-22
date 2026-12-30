@@ -3,14 +3,17 @@ import * as THREE from 'three/webgpu';
 import { BALCONIES, MESH_K } from '../city/chunk';
 import { StructureKit } from '../city/material';
 import { MAT, MeshBuf } from '../city/mesh';
-import { skyscraper } from '../city/towers';
+import { Site, skyscraper } from '../city/towers';
+import { arcade, boutique } from '../city/towers/low';
 import type { Spec } from '../city/towers/plan';
 import { signature } from '../city/towers/signature';
 import type { Signature } from '../city/towers/signature';
+import { FLOOR, TOWN, survey } from '../city/towers/town';
 import { AssetLoader } from '../core/assets';
 import { DEG } from '../core/math';
 import { RenderEngine } from '../render/engine';
 import { put } from '../render/gpu';
+import { QUADS } from '../world/tilegen';
 import { World } from '../world/world';
 import { WORLD_FILES } from '../world/protocol';
 
@@ -32,8 +35,9 @@ interface Item extends Partial<Spec> {
   a?: number;
   W?: number;
   D?: number;
-  /** one of the single towers instead of a family */
+  /** one of the single towers instead of a family, or a low building */
   sign?: Signature;
+  low?: 'arcade' | 'boutique';
 }
 interface Shot {
   items?: Item[];
@@ -45,6 +49,8 @@ interface Shot {
   frames?: number;
   relief?: number;
 }
+/** where on the map of the town the towers are said to stand */
+const HERE = [617.5, -427.5];
 async function main() {
   const canvas = document.getElementById('c') as HTMLCanvasElement,
     e = await RenderEngine.create(canvas, {
@@ -105,6 +111,8 @@ async function main() {
                 },
               } as never;
               if (i.sign) signature(q, i.sign, i.seed, i.W ?? 72, i.D ?? 72);
+              else if (i.low === 'arcade') arcade(new Site(q, i.seed), { w: i.W ?? 76, d: i.D ?? 75 });
+              else if (i.low) boutique(new Site(q, i.seed), { w: i.W ?? 76, d: i.D ?? 75 }, i.H ?? 28);
               else
                 skyscraper(q, i.seed, i.W ?? 66, i.D ?? 78, {
                   ...{ kind: 'tower', H: 170, home: false, family: 0, base: 0, turn: false },
@@ -112,6 +120,29 @@ async function main() {
                 });
             }
           });
+      // what their glass mirrors: each other, paving, and a bay to the east
+      const map = new Uint8Array(TOWN.nx * TOWN.nz * 8),
+        side = QUADS * FLOOR.n,
+        ground = new Uint8Array(side * side * 4);
+      for (const i of list) {
+        const b = new MeshBuf(1),
+          q = { b, lod: 3, solid() {}, light() {}, keep() {} } as never;
+        b.frame(i.x, 0, i.z, i.a ?? 0);
+        if (i.low) continue;
+        if (i.sign) signature(q, i.sign, i.seed, i.W ?? 72, i.D ?? 72);
+        else
+          skyscraper(q, i.seed, i.W ?? 66, i.D ?? 78, {
+            ...{ kind: 'tower', H: 170, home: false, family: 0, base: 0, turn: false },
+            ...i,
+          });
+        survey(b, 0, HERE[0], HERE[1], 0, map);
+      }
+      for (let k = 0; k < side * side; k++) {
+        const x = FLOOR.x + ((k % side) + 0.5) * (FLOOR.tile / QUADS) - HERE[0],
+          c = x > 220 ? [70, 122, 128, 255] : x > 150 ? [85, 105, 62, 0] : [122, 120, 114, 0];
+        ground.set(c, k * 4);
+      }
+      kit.town.fill({ map, ground });
       add(0, (b) => {
         b.use(MAT.FLAT, 44, 1);
         b.flat(-500, -500, 500, 500, -0.05);
@@ -138,6 +169,7 @@ async function main() {
       q = new THREE.Quaternion().setFromRotationMatrix(m);
     e.resize(innerWidth, innerHeight, devicePixelRatio, 1);
     e.setCamera([O[0] + eye.x, O[1] + eye.y, O[2] + eye.z], q, o.fov ?? 50);
+    kit.town.origin([e.origin[0] - O[0] + HERE[0], 0, e.origin[2] - O[2] + HERE[1]]);
     kit.facades.relief.value.set(o.relief ?? 430, (o.relief ?? 430) * 0.67);
     e.cut();
     for (let i = 0; i < (o.frames ?? 3); i++) {

@@ -93,7 +93,7 @@ export const gable = (
   });
 };
 /** What the end walls of a slab are made of. */
-export const ENDS = [RX.ENDS, RX.SPINE, RX.ENDS, RX.SPINE, RX.ENDS, RX.GREEN] as const;
+export const ENDS = [RX.ENDS, RX.SPINE, RX.ENDS, RX.SPINE, RX.ENDS] as const;
 /** Line of light along an edge, for after dark. From afar it is wider and weaker, so that it does not break up. */
 export const strip = (s: Site, a: number[], c: number[], col = 60, power = 30) =>
   s.upto(2, () => {

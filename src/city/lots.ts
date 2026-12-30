@@ -88,6 +88,9 @@ export const LOTS: Record<number, [n: number, rows: number]> = {
   [K.FINANCE]: [2, 1],
   [K.MIDTOWN]: [2, 1],
 };
+/** Districts of towers. */
+export const isTall = (k: number): boolean =>
+  k === K.CORE || k === K.FINANCE || k === K.MIDTOWN || k === K.BEACH || k === K.BAYSIDE;
 export const isHouses = (k: number) =>
   k === K.SUBURB || k === K.VILLAGE || k === K.RESORT || k === K.DESERT || k === K.FARM;
 /** Where trees stand close together in parks and on golf courses: small groves within larger woods and clearings. */

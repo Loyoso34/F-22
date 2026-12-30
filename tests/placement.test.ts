@@ -112,7 +112,9 @@ describe('trees', () => {
           if (
             Math.abs(dx * q + dz * r) < s[i + 3] &&
             Math.abs(-dx * r + dz * q) < s[i + 4] &&
-            s[i + 5] < t[j + 1] + 2
+            s[i + 5] < t[j + 1] + 2 &&
+            // those of a roof garden stand on the building, behind its parapet
+            s[i + 6] > t[j + 1] + 1.3
           ) {
             bad.building++;
             break;

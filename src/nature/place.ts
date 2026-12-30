@@ -8,11 +8,12 @@ import { TURN, hoods } from '../city/hoods';
 import type { VLot } from '../city/hoods';
 import { LANDMARKS, onPlaza } from '../city/landmarks';
 import { BAY, MARGIN, ROWS } from '../city/parking';
-import { FLAG, GRIDS, K, gridAt, inStreet, toGrid, toWorld } from '../city/lattice';
+import { GRIDS, K, gridAt, inStreet, toGrid, toWorld } from '../city/lattice';
 import type { BlockMap } from '../city/lattice';
-import { LOTS, blockAt, grove, house, isHouses, lotHash, onLand, place, street } from '../city/lots';
+import { LOTS, blockAt, grove, house, isHouses, lotHash, place, street } from '../city/lots';
 import type { Block, House } from '../city/lots';
 import { portTrees } from '../city/port';
+import { vacant } from '../city/vacant';
 import { DISTRICTS, PALMS, SUPPORT_TREES, obstacleLimit } from '../world/design';
 import { fbm2, hash01, noise2 } from '../world/noise';
 import { Poly } from '../world/shape';
@@ -388,19 +389,22 @@ function garden(S: WorldShape, b: Block, r: Rng, add: Add, cx: number, cz: numbe
       at(b.p0 + p, b.q0 + q, tree(), 0.5 + 0.35 * r.next());
     }
   }
-  // open lots at the water are small parks
-  if (dense && b.flags & FLAG.WATER)
+  // lots without a building are small parks: groups of trees between the walks that the ground shader draws from corner to corner
+  if (dense)
     for (let i = 0; i < n * rows; i++) {
+      const row = Math.floor(i / n);
+      if (!vacant(S, b, i % n, row)) continue;
       const pc = b.p0 + ((i % n) + 0.5) * LW,
-        qc = b.q0 + (Math.floor(i / n) + 0.5) * D;
-      if (onLand(S, b, pc, qc, LW, D)) continue;
-      for (let j = 0; j < 16; j++)
-        at(
-          pc + (r.next() - 0.5) * (LW - 6),
-          qc + (r.next() - 0.5) * (D - 6),
-          j < 10 ? tree() : palm(),
-          0.6 + 0.4 * r.next(),
-        );
+        qc = b.q0 + (row + 0.5) * D;
+      if (LANDMARKS.some((l) => (place(b, pc, qc, W), hyp(l.x - W[0], l.z - W[1]) < l.r))) continue;
+      for (let j = 0; j < 22; j++) {
+        const p = (r.next() - 0.5) * (LW - 6),
+          q = (r.next() - 0.5) * (D - 6),
+          t = j < 15 ? tree() : palm(),
+          s = 0.6 + 0.45 * r.next();
+        if (hyp(p, q) < 11 || Math.abs(Math.abs(p / LW) - Math.abs(q / D)) * Math.min(LW, D) < 4) continue;
+        at(pc + p, qc + q, t, s);
+      }
     }
   if (k === K.BEACH)
     for (let t = 6; t < b.P; t += 7) if (r.next() < 0.75) at(t, -4 - 14 * r.next(), SP.COCONUT, 0.7 + 0.4 * r.next());

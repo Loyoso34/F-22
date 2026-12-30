@@ -57,7 +57,7 @@ export function porch(s: Site, x: number, z: number, w: number, d: number, h: nu
     for (const k of [-1, 1]) b.box(x + k * (w / 2 - 1.4), z - d / 2 + 1.6, 0.7, 2.2, 0, h, false);
     b.use(MAT.NEON, 60, id, 26);
     b.box(x, z - d / 2 - 0.03, w - 1, 0.06, h + 0.16, h + 0.32, false);
-    const n = 1 + r.int(3);
+    const n = 1 + r.int(2);
     for (let i = 0; i < n; i++) b.whole(() => smallCar(b, x + (i - 1) * 5.4 + 1, z - d * 0.12, i % 2 === 0, id + i));
   });
 }
