@@ -11,6 +11,7 @@ import {
   clamp as between,
   cos,
   exp,
+  exp2,
   float,
   floor,
   fract,
@@ -71,7 +72,7 @@ const RINGS = [FLAME0, -0.95, -0.7, -0.5, -0.34, -0.17, -0.01, 0.1, 0.3, 0.6, 0.
  */
 const BODY = 2700,
   KNOTS = 25000,
-  FIRE = 15000;
+  FIRE = 26000;
 
 /** Exhaust of both engines: the fire inside the nozzle, the glowing jet with its shock cells when the afterburner burns, and refracting hot air always. */
 export class Plumes {
@@ -361,7 +362,7 @@ export class Plumes {
       // Its true brightness, up to the point where film would still show its colours
       const lum = F.pre.mul(NIT).mul(R[3].w).toVar(),
         // a ray along the jet collects light over many metres; some of it is lost on the way
-        long = saturate(abs(d.z).mul(1.5).sub(0.5)).mul(F.night.mul(-0.17).sub(0.6)).add(1),
+        long = saturate(abs(d.z).mul(1.5).sub(0.5)).mul(F.night.mul(-0.1).sub(0.82)).add(1),
         glow = held(body.mul(dt).mul(long), lum.mul(BODY), exposure, mix(float(1.1), float(0.72), F.night), 0.5)
           .add(held(knots.mul(dt), lum.mul(KNOTS), exposure, mix(float(6), float(4.6), F.night), 3))
           .toVar(),
@@ -407,7 +408,7 @@ export class Plumes {
           r = length(p.xy).toVar();
         // the flame hangs on the two rings and twelve struts of the flame holder and closes up on its way out; behind the hub it stays dark
         const a = eddy(vec3(p.xy.mul(1.15), p.z.mul(0.24)).add(R[5].xyz.yxz)).toVar(),
-          b = eddy(vec3(p.yx.mul(2.9), p.z.mul(0.55)).add(R[6].xyz)).toVar(),
+          b = eddy(vec3(p.yx.mul(2.6), p.z.mul(1.5)).add(R[6].xyz)).toVar(),
           rr = r.add(a.r.sub(0.5).mul(0.09)).toVar(),
           wide = s.mul(0.09).add(0.035).toVar(),
           ring = exp(rr.sub(0.4).div(wide).pow2().negate()).add(exp(rr.sub(0.29).div(wide).pow2().negate())),
@@ -420,27 +421,49 @@ export class Plumes {
           held0 = saturate(ring.add(spoke.mul(0.9))),
           full = smoothstep(0.1, 1.15, s).toVar(),
           hub = smoothstep(full.mul(-0.03).add(0.18), 0.05, rr).mul(full.mul(-0.4).add(0.95)).oneMinus(),
-          rag = a.a.mul(0.9).add(b.a.mul(0.75)).toVar();
+          rag = a.a.mul(0.6).add(b.g.mul(0.6)).toVar(),
+          // it dies soon behind the throat, but licks over the flaps in tongues
+          out = max(p.z.add(a.g.sub(0.5).mul(0.65)).add(b.b.sub(0.5).mul(0.3)), 0).toVar();
         const dense = mix(held0, float(0.85), full.mul(0.75))
             .mul(hub)
             .mul(rag.mul(1.25).add(0.2))
             .mul(within)
-            .mul(exp(max(p.z, 0).mul(-5.5)))
+            .mul(exp(out.mul(-5.5)))
             .toVar(),
           take = exp(dense.mul(dt).mul(-2.3)).oneMinus().mul(clear).toVar(),
-          // threads of white heat in orange fire
-          heat = saturate(rag.mul(1.2).sub(0.3).add(a.b.sub(0.5).mul(0.55)).sub(max(p.z, 0).mul(0.75))).toVar();
+          // broad soft patches of white heat in orange fire, with a few threads in them. It is cooler along the walls, and a dark core
+          // trails behind the hub, torn by the eddies
+          core = exp(
+            length(p.xy.add(a.rg.sub(0.5).mul(0.3)))
+              .div(0.16)
+              .pow2()
+              .negate(),
+          ).mul(b.b.add(0.5)),
+          heat = a.b
+            .mul(1.25)
+            .add(a.a.mul(0.35))
+            .add(b.r.mul(0.45))
+            .sub(0.46)
+            .sub(out.mul(0.75))
+            .sub(core.mul(0.9))
+            .sub(smoothstep(0.55, 1, max(q.x, q.y)).mul(0.25))
+            .toVar();
+        // soot shines the brighter and the whiter the hotter it is
         sum.addAssign(
-          mix(
-            mix(vec3(0.3, 0.045, 0.002), vec3(1.05, 0.36, 0.02), smoothstep(0, 0.5, heat)),
-            vec3(2.9, 1.75, 0.42),
-            smoothstep(0.5, 1, heat),
-          ).mul(take),
+          vec3(1.7, 0.52, 0.024)
+            .mul(
+              exp2(
+                min(heat, 0.85)
+                  .sub(0.5)
+                  .mul(vec3(4, 5.2, 9)),
+              ),
+            )
+            .mul(take),
         );
         clear.subAssign(take);
       });
-      // The far side of the hull lies on the flaps and side walls: lit by the fire and red-hot themselves, bright orange at the throat
-      // and a dull red at their edges. Beyond those there is nothing left to glow
+      // The far side of the hull lies on the flaps and side walls: lit by the fire, of which they see less and less on the way out, and
+      // red-hot themselves, so they are bright orange at the throat and a dull red at their edges. Beyond those nothing is left to glow
       const w = vL.toVar(),
         tip = saturate(abs(w.x).div(-LIPS.half).add(1)),
         ends = select(
@@ -456,14 +479,14 @@ export class Plumes {
         soot = eddy(vec3(w.x.mul(1.7), w.y.sign().mul(0.31), w.z.mul(0.35)))
           .r.mul(0.5)
           .add(0.75),
-        cool = smoothstep(-0.05, 0.75, w.z);
-      const flaps = mix(vec3(0.4, 0.1, 0.007), vec3(0.09, 0.013, 0.002), cool)
+        near = float(1).div(max(w.z, 0).div(0.17).pow2().add(1));
+      const flaps = mix(vec3(0.07, 0.011, 0.002), vec3(0.72, 0.22, 0.013), near)
         .mul(soot)
         .mul(wall.mul(clear));
       clear.mulAssign(wall.oneMinus());
       const lum = F.pre.mul(NIT).mul(level).toVar(),
-        glow = held(sum, lum.mul(FIRE), exposure, mix(float(2.4), float(1.7), F.night), 4)
-          .add(held(flaps, lum.mul(FIRE), exposure, float(1.5), 4))
+        glow = held(sum, lum.mul(FIRE), exposure, mix(float(4), float(2.3), F.night), 5)
+          .add(held(flaps, lum.mul(FIRE), exposure, mix(float(4), float(2.3), F.night), 4))
           .toVar(),
         hide = clear
           .oneMinus()
