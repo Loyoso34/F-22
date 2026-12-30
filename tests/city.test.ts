@@ -10,9 +10,15 @@ interface Job {
 }
 /** Every cell has one triangle for every degree of fullness. */
 const cell = () => ({
-  m: { tris: STEPS - 1, y: 0, cuts: Uint32Array.from({ length: STEPS }, (_, i) => i * 3) },
+  m: {
+    tris: STEPS - 1,
+    y: 0,
+    cuts: Uint32Array.from({ length: STEPS }, (_, i) => i * 3),
+    v: new Uint32Array(15),
+    idx: new Uint16Array((STEPS - 1) * 3),
+  },
   solids: new Float32Array(0),
-  lights: [],
+  lights: new Float32Array(0),
   cars: null,
   parked: null,
 });

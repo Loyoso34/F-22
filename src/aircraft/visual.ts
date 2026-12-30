@@ -88,7 +88,7 @@ export async function loadAircraft(a: AssetLoader): Promise<AircraftAssets> {
     a.rdt('aircraft/cockpit_atlas.rdt'),
   ]);
   const geo = await readGlb(glb);
-  const o = { mip: true, aniso: 8 };
+  const o = { mip: true, aniso: 8, once: true };
   return {
     man,
     geo,

@@ -30,7 +30,7 @@ import {
   vec3,
   vec4,
 } from './tsl';
-import { rawMaterial, squares } from './gpu';
+import { giveAway, rawMaterial, squares } from './gpu';
 import type { FrameUniforms } from './lighting';
 import { LAYER } from './shadows';
 import { makeCurve, mirrored, toClipNear } from './space';
@@ -267,6 +267,7 @@ export class LightSprites {
       hi = Math.max(hi, data[i]);
     }
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, live ? 0 : (lo + hi) / 2, 0), radius);
+    if (!live) giveAway(g);
     const m = new THREE.Mesh(g, live ? this.live : this.material);
     m.layers.set(LAYER.MAIN);
     m.layers.enable(LAYER.MIRROR);

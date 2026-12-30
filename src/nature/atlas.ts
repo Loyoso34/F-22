@@ -43,6 +43,7 @@ export class TreeAtlas {
   readonly shape = makeTarget(W, H, { mip: true, type: THREE.UnsignedByteType, name: 'treeShape' });
   constructor(leaves: Uint8Array) {
     this.leaves = dataTexture(leaves, LEAF_N, LEAF_N, THREE.RGBAFormat, THREE.UnsignedByteType, {
+      once: true,
       mip: true,
       aniso: 4,
     });

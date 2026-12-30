@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CELL, MESH_K, buildChunk } from '../src/city/chunk';
 import { useRoads } from '../src/city/corridor';
 import { BlockMap } from '../src/city/lattice';
-import { MAT, MeshBuf, POS_K, STEPS, degree } from '../src/city/mesh';
+import { MAT, MeshBuf, POS_K, STEPS, degree, rungs } from '../src/city/mesh';
 import type { MeshData, Order } from '../src/city/mesh';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import { WorldShape } from '../src/world/shape';
@@ -80,6 +80,24 @@ describe('order of the details', () => {
   });
   it('leaves nothing behind of what has been taken back', () => {
     expect(seen(m, m.idx.length).has(8)).toBe(false);
+  });
+  it('is drawn in a few lengths only, never in one that is too short', () => {
+    const steep = Uint32Array.from({ length: STEPS }, (_, i) => Math.round(3000 * 1.05 ** i) * 3),
+      flat = new Uint32Array(STEPS).fill(900);
+    for (const c of [cuts, lots.cuts!, far.cuts!, steep, flat, new Uint32Array(STEPS)]) {
+      const r = rungs(c);
+      expect(r[0]).toBe(0);
+      expect(r[STEPS - 1]).toBe(STEPS - 1);
+      for (let d = 1; d < STEPS; d++) {
+        expect(r[d]).toBeGreaterThanOrEqual(d);
+        expect(r[d]).toBeLessThanOrEqual(d + 4);
+        expect(r[d]).toBeGreaterThanOrEqual(r[d - 1]);
+        expect(r[r[d]]).toBe(r[d]);
+        expect(c[r[d]]).toBeLessThanOrEqual(c[d] * 1.08 + 1200);
+      }
+    }
+    expect(new Set(rungs(steep)).size).toBeLessThan(STEPS * 0.6);
+    expect(new Set(rungs(flat)).size).toBe(15);
   });
   it('draws a surface earlier the larger it is', () => {
     expect(degree(1e4)).toBe(1);

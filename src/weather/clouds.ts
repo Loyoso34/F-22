@@ -255,6 +255,7 @@ export class Clouds {
     this.levels = coverLevels(d.map);
     this.mapT = dataTexture(d.map, MAP_N, MAP_N, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true });
     this.reachT = dataTexture(reachMap(d.map), REACH_N, REACH_N, THREE.RGBAFormat, THREE.UnsignedByteType, {
+      once: true,
       repeat: true,
       filter: THREE.NearestFilter,
     });

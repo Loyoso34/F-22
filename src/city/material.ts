@@ -35,6 +35,10 @@ import {
   uint,
   uniform,
   uniformArray,
+  unpackSnorm2x16,
+  unpackSnorm4x8,
+  unpackUnorm2x16,
+  uvec4,
   varying,
   varyingProperty,
   vec2,
@@ -45,12 +49,12 @@ import {
 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { Rdt } from '../core/rdt';
-import { dataTexture, rawMaterial } from '../render/gpu';
+import { dataTexture, giveAway, rawMaterial } from '../render/gpu';
 import { makeCurve, repeats, toClip, toClipNear, toned } from '../render/space';
 import { groundLight } from '../world/terrain';
 import type { SurfaceDeps } from '../world/terrain';
-import { MAT, PALETTE } from './mesh';
-import type { MeshData } from './mesh';
+import { MAT, PALETTE, UV_K, WORDS, pack } from './mesh';
+import type { MeshData, Packed } from './mesh';
 import { LAYER } from '../render/shadows';
 import { NIT } from '../render/units';
 
@@ -105,7 +109,7 @@ export const carHashNode = (id: N, lane: N): N => {
 /** Lettering of shop and company signs (tools/city/signs.py): a distance field of 4 x 16 names. */
 let signs: THREE.Texture | null = null;
 export function setSigns(r: Rdt) {
-  signs = dataTexture(r.data, r.w, r.h, THREE.RedFormat, THREE.UnsignedByteType, { mip: true });
+  signs = dataTexture(r.data, r.w, r.h, THREE.RedFormat, THREE.UnsignedByteType, { mip: true, once: true });
 }
 /** Coverage of name `i` at x, y, both 0..1 inside its cell; `f` is the pixel footprint in cell heights. */
 const lettering = (i: N, x: N, y: N, f: N): N => {
@@ -141,6 +145,33 @@ export const puddle = (W: N, a: N, b: N, c: N, wet: N, j: N): N => {
   ).mul(smoothstep(0.02, 0.3, wet));
 };
 
+/** The parts of a vertex in the vertex shader; see `pack`. */
+const vert = {
+  /** -1..1 */
+  get position(): N {
+    const v = attribute('vert', 'uvec4');
+    return vec3(unpackSnorm2x16(v.x), unpackSnorm2x16(v.y).x);
+  },
+  /** direction, and light that reaches the corner */
+  get normal(): N {
+    return unpackSnorm4x8(attribute('vert', 'uvec4').z);
+  },
+  /** metres */
+  get uv(): N {
+    return unpackUnorm2x16(attribute('vert', 'uvec4').w).mul(65535 / UV_K);
+  },
+  /** kind of surface, colour, and two that mean something else on every kind */
+  get ids(): N {
+    const d = attribute('ids', 'uint');
+    return uvec4(
+      d.bitAnd(uint(255)),
+      d.shiftRight(uint(8)).bitAnd(uint(255)),
+      d.shiftRight(uint(16)).bitAnd(uint(255)),
+      d.shiftRight(uint(24)),
+    );
+  },
+};
+
 export class StructureKit {
   readonly palette = uniformArray(
     PALETTE.map((c) => new THREE.Vector3(...c)),
@@ -159,20 +190,19 @@ export class StructureKit {
     this.shadow = this.buildShadow();
     this.paint = this.buildPaint();
   }
-  static geometry(m: MeshData): THREE.BufferGeometry {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(m.pos, 4, true));
-    g.setAttribute('normal', new THREE.BufferAttribute(m.nrm, 4, true));
-    g.setAttribute('uv', new THREE.BufferAttribute(m.uv, 2, true));
-    const i = new THREE.BufferAttribute(m.ids, 4);
-    i.gpuType = THREE.IntType as never;
-    g.setAttribute('ids', i);
-    g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+  static geometry(m: MeshData | Packed): THREE.BufferGeometry {
+    const { v, idx } = 'v' in m ? m : pack(m),
+      g = new THREE.BufferGeometry(),
+      b = new THREE.InterleavedBuffer(v, WORDS);
+    g.setAttribute('vert', new THREE.InterleavedBufferAttribute(b, 4, 0));
+    g.setAttribute('ids', new THREE.InterleavedBufferAttribute(b, 1, 4));
+    g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
+    giveAway(g);
     return g;
   }
   /** Wrap mesh data in scene objects: one visible mesh and one shadow caster. `scale` must match the MeshBuf. */
-  make(m: MeshData, scale: number, name: string, cast = true): THREE.Group {
+  make(m: MeshData | Packed, scale: number, name: string, cast = true): THREE.Group {
     const g = StructureKit.geometry(m),
       o = new THREE.Group(),
       k = (32767 / 64) * scale;
@@ -211,7 +241,7 @@ export class StructureKit {
     return this.make(m, 1, 'specimen');
   }
   /** Painted lines laid over pavement. */
-  makePaint(m: MeshData, scale: number, name: string): THREE.Mesh {
+  makePaint(m: MeshData | Packed, scale: number, name: string): THREE.Mesh {
     const g = StructureKit.geometry(m),
       k = (32767 / 64) * scale,
       o = new THREE.Mesh(g, this.paint);
@@ -228,12 +258,12 @@ export class StructureKit {
       curve = makeCurve(F),
       vP = varyingProperty('vec3', 'dP'),
       vS = varyingProperty('vec3', 'dS'),
-      id = varying(vec4(attribute('ids', 'uvec4')), 'dI');
+      id = varying(vec4(vert.ids), 'dI');
     id.setInterpolation?.('flat', 'either');
     const vertex = Fn(() => {
-      const p = modelWorldMatrix.mul(vec4(attribute('position', 'vec4').xyz, 1)).xyz.toVar(),
-        n = normalize(attribute('normal', 'vec4').xyz),
-        t = attribute('uv', 'vec2').mul(65535 / 32),
+      const p = modelWorldMatrix.mul(vec4(vert.position, 1)).xyz.toVar(),
+        n = normalize(vert.normal.xyz),
+        t = vert.uv,
         hw = t.x.mul(0.05),
         w = hw.add(max(length(p.sub(F.camPos)).mul(F.pixel).mul(1.2), 0.03)).toVar();
       p.addAssign(n.mul(w));
@@ -289,8 +319,8 @@ export class StructureKit {
     // roads that lie on the ground have nothing to shade but themselves
     const curve = makeCurve(this.d.light.frame),
       v = Fn(() => {
-        const id = attribute('ids', 'uvec4'),
-          c = toClip(curve(modelWorldMatrix.mul(vec4(attribute('position', 'vec4').xyz, 1)).xyz)).toVar();
+        const id = vert.ids,
+          c = toClip(curve(modelWorldMatrix.mul(vec4(vert.position, 1)).xyz)).toVar();
         return vec4(c.xyz, select(id.x.equal(MAT.ROAD).and(id.w.greaterThanEqual(64)), float(-1), c.w));
       })();
     return rawMaterial('structureShadow', v, vec4(1), { side: THREE.DoubleSide, still: true });
@@ -306,7 +336,7 @@ export class StructureKit {
   moverShadow(name: string, pose: (p: N) => { p: N; keep: N }) {
     const curve = makeCurve(this.d.light.frame),
       v = Fn(() => {
-        const s = pose(attribute('position', 'vec4').xyz.mul(32767 / 64)),
+        const s = pose(vert.position.mul(32767 / 64)),
           c = toClip(curve(s.p)).toVar();
         return vec4(c.xyz, select(s.keep.lessThan(0.5), float(-1), c.w));
       })();
@@ -326,14 +356,14 @@ export class StructureKit {
     const vP = varyingProperty('vec3', 'sP'),
       vN = varyingProperty('vec4', 'sN'),
       vU = varyingProperty('vec2', 'sU');
-    const id = varying(vec4(attribute('ids', 'uvec4')), 'sI');
+    const id = varying(vec4(vert.ids), 'sI');
     id.setInterpolation?.('flat', 'either');
     const vertex = Fn(() => {
-      const p = modelWorldMatrix.mul(vec4(attribute('position', 'vec4').xyz, 1)).xyz.toVar(),
-        n = attribute('normal', 'vec4');
-      vU.assign(attribute('uv', 'vec2').mul(65535 / 32));
+      const p = modelWorldMatrix.mul(vec4(vert.position, 1)).xyz.toVar(),
+        n = vert.normal;
+      vU.assign(vert.uv);
       if (mv) {
-        const s = mv.pose(attribute('position', 'vec4').xyz.mul(32767 / 64), n.xyz);
+        const s = mv.pose(vert.position.mul(32767 / 64), n.xyz);
         p.assign(s.p);
         vP.assign(p);
         vN.assign(vec4(s.n, n.w));
@@ -342,7 +372,7 @@ export class StructureKit {
         return vec4(c.xyz, select(s.keep.lessThan(0.5), float(-1), c.w));
       }
       // roads lying on the ground must win against coarser terrain far away
-      const ids = attribute('ids', 'uvec4'),
+      const ids = vert.ids,
         low = ids.x.equal(uint(MAT.ROAD)).and(ids.w.greaterThan(uint(63)));
       vP.assign(p);
       vN.assign(vec4(modelWorldMatrix.mul(vec4(n.xyz, 0)).xyz, n.w));

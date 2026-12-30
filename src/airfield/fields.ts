@@ -7,6 +7,7 @@ import type { StructureKit } from '../city/material';
 import type { LightSprites } from '../render/lights';
 import { LAYER } from '../render/shadows';
 import { AirfieldSurface } from './surface';
+import type { Sent } from '../city/mesh';
 import type { FieldBuild } from './build';
 import { inSolid } from './solid';
 import type { Solid } from './solid';
@@ -73,7 +74,7 @@ export class Airfields {
   }
   private all?: Promise<unknown>;
   private async build(a: Airfield) {
-    const b = await this.w.pool.request<FieldBuild>({ kind: 'field', field: a.id } as never, 8e5),
+    const b = await this.w.pool.request<Sent<FieldBuild>>({ kind: 'field', field: a.id } as never, 8e5),
       g = new THREE.Group(),
       l: Live = {
         group: g,

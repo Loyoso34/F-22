@@ -210,7 +210,7 @@ export class VectorBatch {
 
 let fontTex: THREE.DataTexture | null = null;
 export function setFont(r: Rdt) {
-  fontTex = dataTexture(r.data, r.w, r.h, THREE.RedFormat, THREE.UnsignedByteType, { mip: false });
+  fontTex = dataTexture(r.data, r.w, r.h, THREE.RedFormat, THREE.UnsignedByteType, { once: true });
   (fontTex as THREE.Texture).unpackAlignment = 1;
 }
 

@@ -25,7 +25,12 @@ export function makeNoiseTextures(n = 256): { noise: THREE.DataTexture; sharp: T
     d[i * 4 + 3] = rng.int(256);
   }
   const make = (name: string, aniso: number) => {
-    const t = dataTexture(d, n, n, THREE.RGBAFormat, THREE.UnsignedByteType, { repeat: true, mip: true, aniso });
+    const t = dataTexture(d, n, n, THREE.RGBAFormat, THREE.UnsignedByteType, {
+      repeat: true,
+      mip: true,
+      aniso,
+      once: true,
+    });
     t.name = name;
     return t;
   };

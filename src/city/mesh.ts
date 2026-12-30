@@ -99,11 +99,7 @@ export type Order = keyof typeof SMALL;
 const MAIN = 0,
   EXTRA = 1,
   FIXED = 2;
-export interface MeshData {
-  pos: Int16Array;
-  nrm: Int8Array;
-  uv: Uint16Array;
-  ids: Uint8Array;
+interface Shape {
   idx: Uint32Array | Uint16Array;
   count: number;
   tris: number;
@@ -114,9 +110,37 @@ export interface MeshData {
   /** how many of the indices to draw at each of STEPS degrees of fullness, 0 the least and the last one everything; see `MeshBuf.done` */
   cuts?: Uint32Array;
 }
+/** A mesh while it is being built. */
+export interface MeshData extends Shape {
+  pos: Int16Array;
+  nrm: Int8Array;
+  uv: Uint16Array;
+  ids: Uint8Array;
+}
+/** A mesh as it is drawn: every vertex is WORDS numbers of 32 bits, two for its place and one each for normal, uv and ids. */
+export interface Packed extends Shape {
+  v: Uint32Array;
+}
+export const WORDS = 5;
 export const STEPS = 67;
 /** Degree at which pieces with a surface of `m2` square metres and more are drawn: from 1 for 1024 m² on four for every halving. */
 export const degree = (m2: number) => clamp(Math.ceil(41 - 4 * Math.log2(m2 + 1e-9)), 1, STEPS - 1);
+/**
+ * Which degree of fullness to draw a mesh with instead of each: the next one up out of a few, so that every mesh is only ever asked for in a
+ * handful of lengths. Safari checks the indices of each draw it has not met before on the graphics processor, in the middle of the picture;
+ * with a length of its own for every degree it had to do that for half a town whenever the camera moved. Pieces come up to four degrees
+ * sooner than they have to, at half the size, for at most a share of 8 % and 400 triangles more. The least degree stays as it is: it looks
+ * like the next coarser mesh.
+ */
+export function rungs(cuts: Uint32Array): Uint8Array {
+  const to = new Uint8Array(cuts.length);
+  let top = cuts.length - 1;
+  for (let d = top; d >= 0; d--) {
+    if (!d || top - d > 4 || cuts[d] * 1.08 + 1200 < cuts[top]) top = d;
+    to[d] = top;
+  }
+  return to;
+}
 const reach = (pos: Int16Array, n: number, scale: number) => {
   let r = 0;
   for (let i = 0; i < n * 4; i += 4)
@@ -700,10 +724,35 @@ export function gather(
   }
   return all;
 }
-export const transfer = (m: MeshData): Transferable[] => [
-  m.pos.buffer,
-  m.nrm.buffer,
-  m.uv.buffer,
-  m.ids.buffer,
-  m.idx.buffer,
-];
+/**
+ * Everything about a vertex side by side. three.js would widen single bytes to 32 bits each on their way to the graphics processor, which
+ * made a vertex 32 bytes long; packed like this it has 20, and a mesh is two buffers instead of five.
+ */
+export function pack(m: MeshData): Packed {
+  const { pos, nrm, uv, ids, ...rest } = m,
+    n = m.count,
+    words = (a: Int16Array | Int8Array | Uint16Array | Uint8Array, k: number) =>
+      new Uint32Array(a.buffer, a.byteOffset, n * k),
+    p = words(pos, 2),
+    q = words(nrm, 1),
+    t = words(uv, 1),
+    d = words(ids, 1),
+    v = new Uint32Array(n * WORDS);
+  for (let i = 0, o = 0; i < n; i++) {
+    v[o++] = p[i * 2];
+    v[o++] = p[i * 2 + 1];
+    v[o++] = q[i];
+    v[o++] = t[i];
+    v[o++] = d[i];
+  }
+  return { ...rest, v };
+}
+export const transfer = (m: Packed): Transferable[] => [m.v.buffer, m.idx.buffer];
+/** What arrives from a worker: the same, with its meshes packed. */
+export type Sent<T> = T extends MeshData
+  ? Packed
+  : T extends ArrayBufferView
+    ? T
+    : T extends object
+      ? { [K in keyof T]: Sent<T[K]> }
+      : T;

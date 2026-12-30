@@ -2,17 +2,20 @@ import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
 import { discard } from '../render/gpu';
 import type { LightSprites } from '../render/lights';
+import { room, surplus } from '../world/stock';
+import type { Stocked } from '../world/stock';
 import type { World } from '../world/world';
 import { CELL, MESH_K, SOLID_N } from './chunk';
-import { STEPS, degree } from './mesh';
+import { STEPS, degree, rungs } from './mesh';
 import type { ChunkOut } from './chunk';
+import type { Sent } from './mesh';
 import type { UrbanGround } from './ground';
 import { mayBeBuilt } from './lattice';
 import type { StructureKit } from './material';
 import type { Traffic } from './traffic';
 import { hyp, hyp3, sat } from '../core/math';
 
-interface Node {
+interface Node extends Stocked {
   lv: number;
   x: number;
   y: number;
@@ -23,12 +26,13 @@ interface Node {
   solids: Float32Array | null;
   /** empty, being built, ready, built but still in the line for the graphics processor */
   state: 0 | 1 | 2 | 3;
-  used: number;
   tris: number;
   cars: Float32Array | null;
   parked: Float32Array | null;
   /** how much of the mesh to draw at every degree of fullness, and how far away it is */
   cuts?: Uint32Array;
+  /** see `rungs` */
+  rung?: Uint8Array;
   d: number;
   top?: number;
 }
@@ -49,6 +53,8 @@ const LOAD = 36000,
   HEAVY = 720;
 /** Buildings farther away throw no shadow. */
 const SHADE = 3500;
+/** Room for cells that are out of use. */
+const SPARE = room(16);
 /** Streams the built environment: a three-level tree of cells whose finest level comes in two degrees of detail. */
 export class City {
   private readonly nodes = new Map<number, Node>();
@@ -98,6 +104,7 @@ export class City {
         solids: null,
         state: 0,
         used: 0,
+        bytes: 0,
         tris: 0,
         cars: null,
         parked: null,
@@ -109,7 +116,7 @@ export class City {
       }
       this.nodes.set(key, n);
     }
-    n.used = this.tick;
+    n.used = this.w.clock;
     return n;
   }
   private want(n: Node) {
@@ -120,9 +127,9 @@ export class City {
     n.state = 1;
     this.loading++;
     const near = [4000, 3000, 2000, 6000][n.lv];
-    this.w.pool.run<ChunkOut>(
+    this.w.pool.run<Sent<ChunkOut>>(
       { kind: 'chunk', level: n.lv, cx: n.x, cz: n.z } as never,
-      () => (this.tick - n.used > 40 ? -1 : 3e5 + near - hyp(n.x - this.cam[0], n.z - this.cam[2]) * 0.2),
+      () => (this.w.clock - n.used > 0.7 ? -1 : 3e5 + near - hyp(n.x - this.cam[0], n.z - this.cam[2]) * 0.2),
       (r) => {
         n.state = r.m ? 3 : 2;
         n.solids = r.solids;
@@ -132,7 +139,9 @@ export class City {
         if (r.m) {
           n.o = this.kit.make(r.m, MESH_K[n.lv], 'city' + n.lv, n.lv < 3);
           n.tris = r.m.tris;
+          n.bytes = r.m.v.byteLength + r.m.idx.byteLength + r.lights.byteLength;
           n.cuts = r.m.cuts;
+          n.rung = n.cuts && rungs(n.cuts);
           n.o.visible = false;
           this.root.add(n.o);
           this.line.push(n);
@@ -205,7 +214,7 @@ export class City {
     }
     const o = this.nodes.get(((i + 2048) * 4096 + (j + 2048)) * 4 + (a.lv ^ 1));
     if (o?.state === 2) {
-      o.used = this.tick;
+      o.used = this.w.clock;
       this.show(o);
       return true;
     }
@@ -280,8 +289,8 @@ export class City {
       if (n.lamps) n.lamps.visible = night > 0.02;
       if (n.lv < 2) this.traffic.show(n);
     }
-    if (this.tick % 30 === 0)
-      for (const n of this.nodes.values()) if (this.tick - n.used > 600 && n.state !== 1 && n.lv < 3) this.drop(n);
+    if (this.tick % 12 === 0)
+      for (const n of surplus(this.nodes.values(), this.w.clock, SPARE)) if (n.state !== 1) this.drop(n);
   }
   /** Before a picture is drawn: leave out what cannot be made out in it. See `RenderEngine.onView`. */
   private trim(width: number, angle: number, stretch: number) {
@@ -294,7 +303,7 @@ export class City {
         if (f < 1) c = Math.min(c, Math.round(f * (n.lv ? STEPS - 1 : FINE)));
       }
       const [a, shade] = n.o.children,
-        count = n.cuts[c];
+        count = n.cuts[n.rung![c]];
       (a as THREE.Mesh).geometry.setDrawRange(0, count || 1);
       a.visible = count > 0;
       if (shade) shade.visible = count > 0 && n.d < SHADE;

@@ -7,6 +7,7 @@ import { Deck } from '../input/deck';
 import { CockpitTouch } from '../input/cockpit';
 import { Tilt } from '../input/gyro';
 import { PilotControls } from '../input/pilot';
+import { Flow, workOf } from '../perf/flow';
 import { FrameStats, Governor } from '../perf/governor';
 import { DeviceTest } from '../perf/device';
 import { Overlay } from '../perf/overlay';
@@ -43,6 +44,7 @@ export class Game {
   readonly panels: Panels;
   readonly settings: SettingsSheet;
   readonly governor = new Governor();
+  readonly flow: Flow;
   readonly stats = new FrameStats();
   readonly overlay: Overlay;
   readonly device: DeviceTest;
@@ -50,7 +52,7 @@ export class Game {
   /** while shaders are being compiled the world streams, but nothing is drawn and no render target may change */
   hold = false;
   /** the page is being unloaded: browsers then report it as hidden, which must not look like a flight left in the background */
-  private leaving = false;
+  leaving = false;
   /** the page is going to load itself again, and this flight goes on after that */
   goOn = false;
   /** ms the page has spent in the background, where neither drawing nor loading goes on; and since when, while it is there */
@@ -87,6 +89,7 @@ export class Game {
     readonly ui: HTMLElement,
   ) {
     const v = set.v;
+    this.flow = new Flow(workOf(s.e.renderer));
     this.controls = new PilotControls(v);
     this.menu = new MenuUi(set);
     this.settings = new SettingsSheet(set, s.e.info.api === 'webgpu' ? 'WebGPU' : 'WebGL 2');
@@ -182,6 +185,7 @@ export class Game {
     this.cam.onCut = () => s.e.cut();
     set.on((_s, k) => this.applySettings(k));
     this.governor.onChange = () => this.resize();
+    this.flow.onDone = (ms) => this.governor.gpuSample(ms);
     addEventListener('resize', () => this.resize());
     visualViewport?.addEventListener('resize', () => this.resize());
     document.addEventListener('visibilitychange', () => {
@@ -193,6 +197,7 @@ export class Game {
       } else {
         if (this.awaySince) this.away += performance.now() - this.awaySince;
         this.awaySince = this.last = 0;
+        this.flow.clear();
         this.sound?.active(true);
         void this.wake();
       }
@@ -532,6 +537,7 @@ export class Game {
       this.last = now;
       return;
     }
+    if (this.flow.full()) return;
     const ms = now - this.last;
     this.last = now;
     if (ms <= 0) return;
@@ -556,7 +562,7 @@ export class Game {
     if (ms < 250) this.stats.add(ms, cpu);
     if (!this.hold && (this.state === 'flight' || this.state === 'menu' || this.state === 'replay'))
       this.governor.frame(ms, cpu);
-    this.measureGpu();
+    if (!this.blind && !this.hold) this.flow.push();
     this.overlay.update(dt);
   }
   /** Draws a few complete frames one by one and reports each of them when the GPU has finished it. */
@@ -574,26 +580,6 @@ export class Game {
     this.hold = false;
     this.resize();
   }
-  private gpuBusy = false;
-  private gpuN = 0;
-  /** Time from submission to completion of a frame, sampled a few times per second where WebGPU offers it. */
-  private measureGpu() {
-    if (this.gpuBusy || ++this.gpuN % 6) return;
-    const d = (this.s.e.renderer.backend as unknown as { device?: GPUDevice }).device;
-    if (!d?.queue) return;
-    this.gpuBusy = true;
-    const t0 = performance.now();
-    d.queue.onSubmittedWorkDone().then(
-      () => {
-        this.gpuBusy = false;
-        this.governor.gpuSample(performance.now() - t0);
-      },
-      () => {
-        this.gpuBusy = false;
-      },
-    );
-  }
-
   /** One frame of game time. Also called directly by automated tests. */
   step(dt: number, draw = true) {
     const { s, controls: c, set } = this,

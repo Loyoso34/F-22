@@ -70,6 +70,20 @@ const MAX = 9000,
   MODELS = 420,
   FINE_NEAR = 75,
   FINE = 90;
+/** A parked car so far away that it is never drawn. */
+const NOBODY = [1e6, 0, 0, CLS.PARKED + 0.5, 1, 0, 0, 0, 1, 0, 1, 0, 0, -1, 1, 0.0012];
+/** Sends the first `n` cars of a list and enough of nobody's to make the count a multiple of `by`, see `rungs`. Returns that count. */
+function round(b: THREE.InstancedInterleavedBuffer, n: number, by: number) {
+  const a = b.array as Float32Array,
+    all = Math.min(a.length / SLOT, Math.ceil(n / by) * by);
+  for (let i = n; i < all; i++) a.set(NOBODY, i * SLOT);
+  if (n) {
+    b.clearUpdateRanges();
+    b.addUpdateRange(0, all * SLOT);
+    b.needsUpdate = true;
+  }
+  return all;
+}
 
 export class Traffic {
   /** fraction and whole part of the slots passed, per class */
@@ -563,11 +577,9 @@ export class Traffic {
       n += k;
     }
     this.count = n;
-    this.buf.clearUpdateRanges();
-    if (n) this.buf.addUpdateRange(0, n * SLOT);
-    this.buf.needsUpdate = true;
+    const all = round(this.buf, n, 256);
     for (const m of [this.far, this.lamps]) {
-      (m.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
+      (m.geometry as THREE.InstancedBufferGeometry).instanceCount = all;
       m.visible = n > 0;
     }
   }
@@ -614,12 +626,7 @@ export class Traffic {
       }
     }
     this.standing = n;
-    this.pbuf.clearUpdateRanges();
-    if (n) {
-      this.pbuf.addUpdateRange(0, n * SLOT);
-      this.pbuf.needsUpdate = true;
-    }
-    (this.parked.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
+    (this.parked.geometry as THREE.InstancedBufferGeometry).instanceCount = round(this.pbuf, n, 64);
     this.parked.visible = n > 0;
   }
   /** The list a vehicle of a type belongs to, by the square of its distance. */
@@ -664,13 +671,8 @@ export class Traffic {
     this.close = 0;
     for (const t of this.types) {
       this.close += t.n;
-      t.geo.instanceCount = t.n;
+      t.geo.instanceCount = round(t.buf, t.n, 8);
       t.mesh.visible = t.cast.visible = t.n > 0;
-      if (t.n) {
-        t.buf.clearUpdateRanges();
-        t.buf.addUpdateRange(0, t.n * SLOT);
-        t.buf.needsUpdate = true;
-      }
     }
   }
 }

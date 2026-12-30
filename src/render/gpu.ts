@@ -25,6 +25,50 @@ function keepDepthSamplers(backend: N) {
   };
 }
 
+/** Vertex data that only the graphics processor needs. */
+const given = new WeakSet<object>();
+/**
+ * The shape of `g` will not change and nothing here reads it again: our copy goes as soon as the graphics processor has its own.
+ * three.js would keep both for as long as the shape exists, and a city is hundreds of megabytes of shapes.
+ */
+export function giveAway(g: THREE.BufferGeometry) {
+  for (const a of [...Object.values(g.attributes), g.index] as N[])
+    if (a) given.add(a.isInterleavedBufferAttribute ? a.data : a);
+}
+/** three.js notes the size of new vertex data right after it has handed the data over. Its kind of array is asked for later, its contents are not. */
+function letGo(info: N) {
+  for (const k of ['createAttribute', 'createIndexAttribute']) {
+    const note = info[k];
+    info[k] = (a: N) => {
+      note.call(info, a);
+      if (given.delete(a)) a.array = new a.array.constructor(0);
+    };
+  }
+}
+
+/** Seconds after which a shader's compiled text is let go; by then its pipelines are being built. */
+const SOURCE_KEPT = 5;
+/**
+ * three.js keeps the module of every shader for good, though it is only needed to build pipelines. A hundred and more of them take part of
+ * the memory a phone grants a page on the graphics processor, so they go when the pipelines are under way, and come back if one more is needed.
+ */
+function lendModules(backend: N) {
+  if (!backend.isWebGPUBackend) return;
+  backend.createProgram = (p: { stage: string; name: string; code: string }) => {
+    let m: GPUShaderModule | null = null;
+    backend.get(p).module = {
+      entryPoint: 'main',
+      get module() {
+        if (!m) {
+          m = (backend.device as GPUDevice).createShaderModule({ label: `${p.stage}_${p.name}`, code: p.code });
+          setTimeout(() => (m = null), SOURCE_KEPT * 1000);
+        }
+        return m;
+      },
+    };
+  };
+}
+
 export async function createRenderer(
   canvas: HTMLCanvasElement,
   force?: 'webgl2',
@@ -61,6 +105,8 @@ export async function createRenderer(
   }
   const b = (r as N).backend;
   keepDepthSamplers(b);
+  letGo(r.info);
+  lendModules(b);
   const info: GpuInfo = {
     api: b.isWebGPUBackend ? 'webgpu' : 'webgl2',
     adapter: '',
@@ -122,13 +168,20 @@ export function makeTarget(w: number, h: number, o: RtOptions = {}): THREE.Rende
   });
   return rt;
 }
+/** `once`: nothing here reads or changes the data later, so our copy goes as soon as the graphics processor has its own. */
 export function dataTexture(
   data: ArrayBufferView,
   w: number,
   h: number,
   format: THREE.PixelFormat,
   type: THREE.TextureDataType,
-  o: { filter?: THREE.MagnificationTextureFilter; repeat?: boolean; mip?: boolean; aniso?: number } = {},
+  o: {
+    filter?: THREE.MagnificationTextureFilter;
+    repeat?: boolean;
+    mip?: boolean;
+    aniso?: number;
+    once?: boolean;
+  } = {},
 ) {
   const t = new THREE.DataTexture(data as never, w, h, format, type);
   const f = o.filter ?? THREE.LinearFilter;
@@ -138,6 +191,11 @@ export function dataTexture(
   t.anisotropy = o.aniso ?? 1;
   t.wrapS = t.wrapT = o.repeat ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   t.needsUpdate = true;
+  if (o.once)
+    t.onUpdate = () => {
+      (t.image as { data: unknown }).data = null;
+      t.onUpdate = null;
+    };
   return t;
 }
 /** Convert float data to half floats. */

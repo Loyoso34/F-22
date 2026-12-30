@@ -66,6 +66,7 @@ export class World {
     e.light.occluders.push((p) => shade.visibility(p));
     const deps: SurfaceDeps = { light: e.light, shadows: e.shadows, atm: e.atm, ...e.noises, store, mirror: e.mirror },
       foam = dataTexture(detail.c, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, {
+        once: true,
         repeat: true,
         mip: true,
         aniso: 4,
@@ -128,9 +129,12 @@ export class World {
     this.ocean.sync();
     this.shade.update(e.camAbs, e.light.dir.value, e.origin);
     this.pool.pump();
+    this.clock += Math.max(dt, 1e-4);
     for (const f of this.onUpdate) f(e.camAbs, dt, time);
   }
 
+  /** Seconds of flight; every update has a time of its own. */
+  clock = 0;
   /** Height of the camera above the ground below it. */
   high = 0;
   private clear = 0;
