@@ -292,7 +292,7 @@ describe('meshes gathered into one', () => {
   it('arrive on the graphics processor as they were made', () => {
     const b = new MeshBuf(1);
     b.frame(-120, 0, 35, 0.7);
-    b.use(MAT.BRICK, 47, 201, 255).box(-100, 40, 12.3, 7.7, -2, 31, true, true);
+    b.use(MAT.STUCCO, 47, 201, 255).box(-100, 40, 12.3, 7.7, -2, 31, true, true);
     b.use(MAT.GLASS, 3, 7).cyl(300, -200, 4, 1, 0, 90);
     const m = b.done('size'),
       p = pack(m),
