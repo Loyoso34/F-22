@@ -46,6 +46,7 @@ function world() {
       shape: { base: () => 0 },
     },
     kit = {
+      facades: { relief: { value: new THREE.Vector2() } },
       specimen: () => new THREE.Group(),
       make: (m: { tris: number }, _: number, name: string) => {
         const g = new THREE.BufferGeometry(),

@@ -36,6 +36,11 @@ export const MAT = {
   TRUNK: 30,
   LEAF: 31,
   SHOP: 32,
+  /** facade of a tower, its recipe in `ext` (towers/recipes.ts), and the same for balustrades, which stay where they are when it moves back */
+  FACADE: 33,
+  RAIL: 34,
+  /** decks, ceilings and partitions of balconies: normal and uv of the wall in front of them, and instead of `ao` how far in they are, 0..1 */
+  NOOK: 35,
 } as const;
 /** Linear colours addressed by index from vertex data. */
 export const PALETTE: [number, number, number][] = [
@@ -87,14 +92,32 @@ export const PALETTE: [number, number, number][] = [
   [0.16, 0.36, 0.4],
   [0.3, 0.42, 0.3],
   [0.085, 0.1, 0.075], // 40 asphalt new, old, concrete, light concrete, coral stone, aqua, sage, olive drab
+  [0.47, 0.39, 0.28],
+  [0.55, 0.455, 0.345],
+  [0.61, 0.565, 0.48],
+  [0.5, 0.51, 0.52],
+  [0.085, 0.062, 0.043],
+  [0.31, 0.195, 0.11],
+  [0.045, 0.047, 0.05],
+  [0.013, 0.02, 0.038], // 48 champagne metal, travertine, limestone, brushed steel, dark bronze, teak, graphite, solar cells
+  [0.05, 0.21, 0.36],
+  [0.055, 0.15, 0.085],
+  [0.045, 0.12, 0.25],
+  [0.39, 0.155, 0.085],
+  [0.73, 0.7, 0.64],
+  [0.35, 0.36, 0.37], // 56 blue mosaic, court green, court blue, clay, warm white, zinc
 ];
 const N0 = 4096;
 /**
  * How the pieces of a mesh are put in order, and below how many square metres of surface one counts as an extra even if the next coarser
- * mesh shows it, too. By `size` extras follow from large to small, by `chance` in no order at all, and with `far` everything goes by size.
+ * mesh shows it, too. By `size` extras follow from large to small, and with `far` everything goes by size. By `chance` the large extras,
+ * which are houses, come first and in no order at all, and small parts after them by their size, see `partly`.
  */
-const SMALL = { size: 8, chance: 64, far: Infinity };
+const SMALL = { size: 8, chance: 10, far: Infinity };
 export type Order = keyof typeof SMALL;
+/** Degrees that hold whole houses in a mesh sorted by `chance`, and below how many square metres of surface a piece is a part of one. */
+export const HOUSES = 33;
+const PART = 40;
 /** Kinds of pieces: those of the main shape, extras that the next coarser mesh lacks, and those that belong to it however small they are. */
 const MAIN = 0,
   EXTRA = 1,
@@ -107,6 +130,8 @@ interface Shape {
   y: number;
   /** no vertex lies further from the origin of the mesh, in metres */
   rad: number;
+  /** height of the topmost one */
+  top?: number;
   /** how many of the indices to draw at each of STEPS degrees of fullness, 0 the least and the last one everything; see `MeshBuf.done` */
   cuts?: Uint32Array;
 }
@@ -125,6 +150,8 @@ export const WORDS = 5;
 export const STEPS = 67;
 /** Degree at which pieces with a surface of `m2` square metres and more are drawn: from 1 for 1024 m² on four for every halving. */
 export const degree = (m2: number) => clamp(Math.ceil(41 - 4 * Math.log2(m2 + 1e-9)), 1, STEPS - 1);
+/** The same in a mesh whose first degrees belong to whole houses. */
+export const partly = (size: number) => clamp(size + 19, HOUSES + 1, STEPS - 1);
 /**
  * Which degree of fullness to draw a mesh with instead of each: the next one up out of a few, so that every mesh is only ever asked for in a
  * handful of lengths. Safari checks the indices of each draw it has not met before on the graphics processor, in the middle of the picture;
@@ -146,6 +173,11 @@ const reach = (pos: Int16Array, n: number, scale: number) => {
   for (let i = 0; i < n * 4; i += 4)
     r = Math.max(r, pos[i] * pos[i] + pos[i + 1] * pos[i + 1] + pos[i + 2] * pos[i + 2]);
   return (Math.sqrt(r) * scale) / POS_K;
+};
+const peak = (pos: Int16Array, n: number) => {
+  let y = -32768;
+  for (let i = 1; i < n * 4; i += 4) if (pos[i] > y) y = pos[i];
+  return y;
 };
 export const POS_K = 64,
   UV_K = 32;
@@ -182,6 +214,14 @@ export class MeshBuf {
   ao = 1;
   /** heading of the current frame */
   heading = 0;
+  /** While this is set nothing is kept: for runs that only ask where things stand. */
+  mute = false;
+  /** Keep the parts of balconies and nothing else; without it they are left out. */
+  only(): this {
+    this.mute = this.near = true;
+    return this;
+  }
+  private near = false;
   frame(x: number, y: number, z: number, heading = 0) {
     this.heading = heading;
     this.ox = x;
@@ -205,6 +245,7 @@ export class MeshBuf {
     this.loose = false;
   }
   private mark() {
+    if (this.mute) return;
     this.pieces.push(this.ni);
     this.kinds.push(this.kind);
   }
@@ -225,6 +266,16 @@ export class MeshBuf {
   /** What `make` adds is a large thing made of many small pieces: none of them may be missing, unless all of it is an extra. */
   always(make: () => void) {
     this.as(this.kind === EXTRA ? EXTRA : FIXED, make);
+  }
+  /**
+   * `make` adds slabs, balustrades and partitions of balconies: they lie in the wall until it draws back, see `Facades.moved`, and form a mesh
+   * of their own that only cells close by have.
+   */
+  close(make: () => void) {
+    if (!this.near) return;
+    this.mute = false;
+    make();
+    this.mute = true;
   }
   private as(kind: number, make: () => void) {
     const was = this.kind;
@@ -260,6 +311,7 @@ export class MeshBuf {
   }
   /** Add a vertex in local coordinates; normal in local coordinates. */
   v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, w: number, ao = this.ao): number {
+    if (this.mute) return this.nv;
     if ((this.nv + 8) * 4 > this.p.length) this.grow();
     const { c, s } = this,
       k = this.nv++,
@@ -285,6 +337,7 @@ export class MeshBuf {
     this.n[k * 4 + 3] = ao * 127;
   }
   tri(a: number, b: number, c: number) {
+    if (this.mute) return;
     if (!this.depth && !this.loose) {
       this.mark();
       this.loose = true;
@@ -562,8 +615,10 @@ export class MeshBuf {
           m2 += Math.sqrt(x * x + y * y + z * z);
         }
         m2 *= k;
-        if (m2 < SMALL[by] || kind === EXTRA)
-          d = by === 'chance' ? 1 + Math.floor(chance * (STEPS - 1)) : degree(m2 * 2 ** (2 * chance - 1));
+        if (m2 < SMALL[by] || kind === EXTRA) {
+          const size = degree(m2 * 2 ** (2 * chance - 1));
+          d = by !== 'chance' ? size : m2 < PART ? partly(size) : 1 + Math.floor(chance * HOUSES);
+        }
       }
       from[n] = a;
       at[n++] = d;
@@ -597,6 +652,7 @@ export class MeshBuf {
       tris: this.ni / 3,
       y: this.base,
       rad: reach(this.p, this.nv, this.scale),
+      top: this.base + (peak(this.p, this.nv) * this.scale) / POS_K,
     };
   }
 }

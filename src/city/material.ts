@@ -12,7 +12,6 @@ import {
   exp,
   float,
   floor,
-  fn,
   fract,
   fwidth,
   length,
@@ -58,41 +57,10 @@ import { MAT, PALETTE, UV_K, WORDS, pack } from './mesh';
 import type { MeshData, Packed } from './mesh';
 import { LAYER } from '../render/shadows';
 import { NIT } from '../render/units';
+import { Facades } from './facade';
+import { bandAA, hash21, stripe } from './patterns';
 
-export { NIT };
-
-// ---------------------------------------------------------------- filtered patterns
-/** Coverage of a periodic stripe: x in periods, duty w, filter width f. Exact box filter; where pixels get too coarse for the pattern it is replaced by its mean, or it would draw false patterns that crawl. */
-export const stripe = fn(([x, w, f]) => {
-  const I = (v: N) =>
-      floor(v)
-        .mul(w)
-        .add(min(fract(v), w)),
-    g = max(f, 1e-4);
-  return mix(
-    saturate(
-      I(x.add(g.mul(0.5)))
-        .sub(I(x.sub(g.mul(0.5))))
-        .div(g),
-    ),
-    w,
-    smoothstep(0.5, 1, f),
-  );
-});
-/** Single soft-edged band between a and b. */
-export const bandAA = fn(([x, a, b, f]) => {
-  const g = max(f, 1e-4);
-  return saturate(
-    min(x.add(g.mul(0.5)), b)
-      .sub(max(x.sub(g.mul(0.5)), a))
-      .div(g),
-  );
-});
-export const hash21 = fn(([p]) => {
-  const q = fract(vec3(p.x, p.y, p.x).mul(vec3(0.1031, 0.103, 0.0973))).toVar();
-  q.addAssign(dot(q, q.yzx.add(33.33)));
-  return fract(q.x.add(q.y).mul(q.z));
-});
+export { NIT, bandAA, hash21, stripe };
 
 /** Shader side of `carHash` in slots.ts: same integers, same result. */
 export const carHashNode = (id: N, lane: N): N => {
@@ -181,6 +149,7 @@ export class StructureKit {
   /** fraction of windows lit after dark, changes with the hour */
   readonly litShare = uniform(0.4);
   readonly streetGlow = uniform(1);
+  readonly facades = new Facades();
   readonly material: THREE.NodeMaterial;
   readonly shadow: THREE.NodeMaterial;
   readonly paint: THREE.NodeMaterial;
@@ -324,8 +293,21 @@ export class StructureKit {
     const curve = makeCurve(this.d.light.frame),
       v = Fn(() => {
         const id = vert.ids,
-          c = toClip(curve(modelWorldMatrix.mul(vec4(vert.position, 1)).xyz)).toVar();
-        return vec4(c.xyz, select(id.x.equal(MAT.ROAD).and(id.w.greaterThanEqual(64)), float(-1), c.w));
+          p = modelWorldMatrix.mul(vec4(vert.position, 1)).xyz.toVar();
+        const n = vert.normal;
+        p.subAssign(normalize(vec3(n.x, 1e-5, n.z)).mul(this.facades.deep(id)));
+        const c = toClip(curve(p)).toVar();
+        return vec4(
+          c.xyz,
+          select(
+            id.x
+              .equal(MAT.ROAD)
+              .and(id.w.greaterThanEqual(64))
+              .or(id.x.greaterThanEqual(uint(MAT.RAIL)).and(id.x.lessThanEqual(uint(MAT.NOOK)))),
+            float(-1),
+            c.w,
+          ),
+        );
       })();
     return rawMaterial('structureShadow', v, vec4(1), { side: THREE.DoubleSide });
   }
@@ -359,14 +341,15 @@ export class StructureKit {
       vT = varyingProperty('vec4', 'sT');
     const vP = varyingProperty('vec3', 'sP'),
       vN = varyingProperty('vec4', 'sN'),
-      vU = varyingProperty('vec2', 'sU');
+      // the third is how far the wall of a tower has moved back, see `Facades`
+      vU = varyingProperty('vec3', 'sU');
     const id = varying(vec4(vert.ids), 'sI');
     id.setInterpolation?.('flat', 'either');
     const vertex = Fn(() => {
       const p = modelWorldMatrix.mul(vec4(vert.position, 1)).xyz.toVar(),
         n = vert.normal;
-      vU.assign(vert.uv);
       if (mv) {
+        vU.assign(vec3(vert.uv, 0));
         const s = mv.pose(vert.position.mul(32767 / 64), n.xyz);
         p.assign(s.p);
         vP.assign(p);
@@ -377,9 +360,13 @@ export class StructureKit {
       }
       // roads lying on the ground must win against coarser terrain far away
       const ids = vert.ids,
-        low = ids.x.equal(uint(MAT.ROAD)).and(ids.w.greaterThan(uint(63)));
+        low = ids.x.equal(uint(MAT.ROAD)).and(ids.w.greaterThan(uint(63))),
+        face = normalize(modelWorldMatrix.mul(vec4(n.xyz, 0)).xyz).toVar(),
+        gone = this.facades.moved(ids, p, F.camPos).toVar();
+      p.subAssign(normalize(vec3(face.x, 1e-5, face.z)).mul(gone));
+      vU.assign(vec3(vert.uv, gone));
       vP.assign(p);
-      vN.assign(vec4(modelWorldMatrix.mul(vec4(n.xyz, 0)).xyz, n.w));
+      vN.assign(vec4(face, n.w));
       return toClipNear(curve(p), select(low, float(0.002), float(0)));
     })();
     const fragment = Fn(() => {
@@ -399,7 +386,7 @@ export class StructureKit {
         W = vec3(P.x.add(F.originMod.x), P.y, P.z.add(F.originMod.y)).toVar();
       const col = (
         mv
-          ? select(id.y.greaterThan(62.5), vT.xyz, this.palette.element(min(id.y, 47).toInt()))
+          ? select(id.y.greaterThan(62.5), vT.xyz, this.palette.element(min(id.y, PALETTE.length - 1).toInt()))
           : this.palette.element(id.y.toInt())
       ).toVar();
       const wallA = select(abs(n.x).greaterThan(abs(n.z)), W.z, W.x).toVar(),
@@ -425,10 +412,14 @@ export class StructureKit {
       const night = F.night,
         up = step(0.6, n.y),
         along = vec3(vN.z, 0, vN.x.negate()),
-        uDir = sign(
+        // never 0, also where u stays the same, as on the partitions of balconies
+        uDir = select(
           dFdx(vU.x)
             .mul(dot(dFdx(P), along))
-            .add(dFdy(vU.x).mul(dot(dFdy(P), along))),
+            .add(dFdy(vU.x).mul(dot(dFdy(P), along)))
+            .lessThan(0),
+          float(-1),
+          float(1),
         ).toVar();
       /** lit window: which cell, how likely */
       const window = (cell: N, share: N, cover: N, wide: N, high: N, q: N, work: number | N = 0) => {
@@ -488,15 +479,36 @@ export class StructureKit {
             ),
           );
         });
-        const one = warm.mul(on.mul(h2.mul(h2).mul(h2).mul(2.0).add(0.16))).mul(inside),
+        const one = warm.mul(on.mul(h2.mul(h2).mul(h2).mul(2.0).add(0.16))),
           many = mix(
             mix(vec3(1.0, 0.68, 0.37), vec3(1.0, 0.86, 0.66), group),
             mix(vec3(1.0, 0.88, 0.72), vec3(0.9, 0.96, 1.0), group),
             work,
           ).mul(share.mul(0.66).mul(group.mul(group).mul(2.1).add(0.3)));
-        emit.addAssign(mix(one, many, far).mul(cover.mul(30)));
+        emit.addAssign(mix(one.mul(inside), many, far).mul(30).mul(cover));
+        // light of the lamps alone, for what stands in front of the window
+        return mix(one, many, far).mul(30);
       };
-      If(is(MAT.CURTAIN), () => {
+      // which way the surface really faces: parts of balconies carry the normal of the wall behind them
+      const way = mv ? n : normalize(cross(dFdx(P), dFdy(P))).toVar();
+      if (!mv) way.mulAssign(sign(dot(way, V)));
+      const sh = groundLight(this.d, P, normalize(vN.xyz)).toVar(),
+        Lc = light.lightAt(P.y).toVar(),
+        /** what only towers have: see `FacadeOut` */
+        tw = mv
+          ? null
+          : {
+              here: is(MAT.FACADE, MAT.RAIL, MAT.NOOK).toVar(),
+              gn: vec3(n).toVar(),
+              f1: float(0).toVar(),
+              inner: vec3(0).toVar(),
+              nook: float(0).toVar(),
+              nookL: vec3(0).toVar(),
+              free: float(1).toVar(),
+              lid: vec3(0).toVar(),
+              rail: float(0).toVar(),
+            };
+      const curtain = () => {
         // curtain wall: glass panels, opaque band at each floor slab, fine mullions
         const fh = 3.9,
           mw = 1.5,
@@ -532,7 +544,37 @@ export class StructureKit {
           fract(vec2(x.div(2), y)),
           1,
         );
-      })
+      };
+      (tw
+        ? If(tw.here, () => {
+            const c = {
+              u,
+              v,
+              fu,
+              fv,
+              V,
+              n: vec3(n),
+              uDir,
+              gone: vU.z,
+              way,
+              inn: vN.w.mul(this.facades.thick(ext)),
+              recipe: ext,
+              col,
+              seed,
+              grime,
+              fine: fineN,
+              alt: P.y,
+              sun: Lc.mul(sh),
+              light,
+              F,
+              litShare: this.litShare,
+              window,
+              out: { ...tw, alb, rough, metal, glass, emit },
+            };
+            If(M.equal(MAT.NOOK), () => this.facades.nook(c)).Else(() => this.facades.paint(c));
+          }).ElseIf(is(MAT.CURTAIN), curtain)
+        : If(is(MAT.CURTAIN), curtain)
+      )
         .ElseIf(is(MAT.BALCONY), () => {
           // apartment tower: white slab edges, glass balustrades, recessed glazing
           const fh = 3.2,
@@ -781,13 +823,47 @@ export class StructureKit {
           rough.assign(0.93);
         })
         .ElseIf(is(MAT.FLAT), () => {
-          alb.mulAssign(grime.sub(0.5).mul(0.55).add(1));
+          // ext: 0 roofing felt, 1 stone slabs, 2 gravel, 3 low planting, 4 the felt on towers, where rain water leaves its marks
+          const old = step(3.5, ext).toVar(),
+            felt = step(ext, 0.5).add(old).toVar(),
+            stone = step(abs(ext.sub(1)), 0.5).toVar(),
+            grit = step(abs(ext.sub(2)), 0.5).toVar(),
+            green = step(abs(ext.sub(3)), 0.5).toVar();
+          const slab = vec2(u, v).div(0.6).toVar(),
+            fs = max(fu, fv).div(0.6).toVar(),
+            // a darker course every six metres orders the whole and is still there when the single slabs have become too small
+            course = max(stripe(u.div(6), float(0.1), fu.div(6)), stripe(v.div(6), float(0.1), fv.div(6))),
+            tone = hash21(floor(slab).add(seed.mul(77)))
+              .sub(0.5)
+              .mul(smoothstep(0.8, 0.25, fs)),
+            joint = max(stripe(slab.x, float(0.02), fu.div(0.6)), stripe(slab.y, float(0.02), fv.div(0.6))),
+            seam = max(stripe(u.div(3.6), float(0.012), fu.div(3.6)), stripe(v.div(12), float(0.004), fv.div(12))),
+            // where it stands for a while before it finds the drains
+            pond = smoothstep(0.6, 0.72, grime)
+              .mul(smoothstep(0.2, 0.7, fineN).mul(0.4).add(0.6))
+              .mul(old)
+              .toVar();
           alb.mulAssign(
-            max(stripe(u.div(3.6), float(0.012), fu.div(3.6)), stripe(v.div(12), float(0.004), fv.div(12)))
-              .mul(-0.3)
-              .add(1),
+            grime
+              .sub(0.5)
+              .mul(felt.mul(0.55).add(0.22))
+              .add(1)
+              .sub(felt.mul(seam.mul(0.3)).add(pond.mul(0.2)))
+              .add(stone.mul(tone.mul(0.16).add(fineN.sub(0.5).mul(0.1)).sub(joint.mul(0.4)).sub(course.mul(0.2))))
+              .add(grit.mul(fineN.sub(0.5).mul(0.55))),
           );
-          rough.assign(0.9);
+          alb.assign(
+            mix(
+              alb,
+              mix(
+                vec3(0.07, 0.1, 0.03),
+                mix(vec3(0.17, 0.15, 0.065), vec3(0.16, 0.085, 0.055), step(0.55, fineN)),
+                grime,
+              ).mul(fineN.mul(0.7).add(0.65)),
+              green,
+            ),
+          );
+          rough.assign(mix(float(0.9), float(0.62), stone.add(pond.mul(0.6))));
         })
         .ElseIf(is(MAT.METAL), () => {
           const x = u.div(0.42),
@@ -884,7 +960,25 @@ export class StructureKit {
             w1 = texture(noise, W.xz.mul(repeats(5.3)).add(vec2(t.mul(0.03), t.mul(0.021)))).rg.sub(0.5),
             ca = texture(noise, W.xz.mul(repeats(2.9)).add(vec2(t.mul(-0.03), t.mul(0.04)))).b;
           n.assign(normalize(vec3(w1.x.mul(0.1), 1, w1.y.mul(0.1))));
-          alb.assign(vec3(0.1, 0.4, 0.46).mul(ca.mul(0.5).add(0.75)));
+          // ext 1, pools of towers: tiles shimmer through the water near by
+          const water = select(id.y.greaterThan(45.5), col, vec3(0.1, 0.4, 0.46)),
+            tile = W.xz.div(0.3).add(w1.mul(1.4)).toVar(),
+            ft = max(fu, fv).div(0.3);
+          alb.assign(
+            water.mul(
+              ca
+                .mul(0.5)
+                .add(0.75)
+                .add(
+                  hash21(floor(tile))
+                    .sub(0.5)
+                    .mul(0.3)
+                    .sub(max(stripe(tile.x, float(0.08), ft), stripe(tile.y, float(0.08), ft)).mul(0.22))
+                    .mul(smoothstep(0.9, 0.3, ft))
+                    .mul(step(0.5, ext)),
+                ),
+            ),
+          );
           rough.assign(0.06);
           f0.assign(0.02);
           emit.addAssign(vec3(0.05, 0.55, 0.75).mul(70).mul(step(0.35, seed)));
@@ -972,19 +1066,25 @@ export class StructureKit {
           alb.mulAssign(grime.sub(0.5).mul(0.34).add(fineN.sub(0.5).mul(0.12)).add(1));
         });
       // rain streaks and dust towards the ground on all walls
-      const wall = up.oneMinus().mul(step(n.y.abs(), 0.6));
-      alb.mulAssign(mix(float(1), grime.mul(0.35).add(0.8), wall.mul(glass.oneMinus())));
-      ao.mulAssign(mix(float(1), smoothstep(-1.5, 5, v).mul(0.45).add(0.55), wall.mul(step(M, 9.5))));
+      const wall = up.oneMinus().mul(step(n.y.abs(), 0.6)),
+        /** walls of buildings, in contrast to parts and vehicles */
+        house = tw ? select(tw.here, float(1), step(M, 9.5)).toVar() : step(M, 9.5);
+      alb.mulAssign(
+        mix(
+          float(1),
+          tw ? select(tw.here, grime.mul(0.18).add(0.9), grime.mul(0.35).add(0.8)) : grime.mul(0.35).add(0.8),
+          wall.mul(glass.oneMinus()),
+        ),
+      );
+      ao.mulAssign(mix(float(1), smoothstep(-1.5, 5, v).mul(0.45).add(0.55), wall.mul(house)));
       const wet = F.wet.mul(up).mul(glass.oneMinus()).toVar();
       alb.mulAssign(wet.mul(-0.45).add(1));
       rough.assign(mix(rough, float(0.18), wet.mul(0.8)));
-      const sh = groundLight(this.d, P, normalize(vN.xyz)).toVar(),
-        Lc = light.lightAt(P.y).toVar(),
-        upness = n.y.mul(0.5).add(0.5),
+      const upness = n.y.mul(0.5).add(0.5),
         bounce = light.floor.mul(upness.oneMinus()).mul(0.55);
       // the lower floors look at the houses across the street instead of the sky
       const across = wall
-        .mul(step(M, 9.5))
+        .mul(house)
         .mul(exp(v.max(0).mul(-1 / 38)))
         .mul(0.36)
         .toVar();
@@ -1003,25 +1103,32 @@ export class StructureKit {
           bounce: bounce.add(light.wall.mul(across.div(across.oneMinus()))),
         })
         .toVar();
+      if (tw)
+        If(tw.here, () => {
+          base.assign(base.mul(saturate(glass.add(tw.nook).oneMinus())).add(tw.nookL));
+        });
       If(glass.greaterThan(0.01), () => {
         // coated glass: mirror of sky and surroundings over a dark interior
-        const nv = saturate(dot(n, V)),
-          R = reflect(V.negate(), n).toVar(),
-          f1 = select(M.equal(MAT.CURTAIN), float(0.27), float(0.11)),
+        const g = tw ? select(tw.here, tw.gn, n).toVar() : n,
+          nv = saturate(dot(g, V)),
+          R = reflect(V.negate(), g).toVar(),
+          curt = select(M.equal(MAT.CURTAIN), float(0.27), float(0.11)),
+          f1 = tw ? select(tw.here, tw.f1, curt) : curt,
           fr = pow(nv.oneMinus(), 5).mul(f1.oneMinus()).add(f1).toVar(),
           env = light
             .envOn(normalize(vec3(R.x, max(R.y, -0.25), R.z)), float(0.1))
             .mul(mix(float(0.5), float(1), smoothstep(-0.3, 0.1, R.y)))
             .toVar();
+        if (tw) env.assign(mix(tw.lid, env, tw.free));
         const H = normalize(V.add(light.dir)),
-          nh = saturate(dot(n, H)),
+          nh = saturate(dot(g, H)),
           a2 = float(0.0022),
           dd = nh.mul(nh).mul(a2.sub(1)).add(1),
           sp = min(a2.div(dd.mul(dd).mul(Math.PI)), 400)
             .mul(0.25)
             .mul(fr)
-            .mul(saturate(dot(n, light.dir).mul(8)));
-        const inside = tint.mul(
+            .mul(saturate(dot(g, light.dir).mul(8)));
+        const plain = tint.mul(
           light
             .skyOn(n, P.y)
             .mul(ao)
@@ -1031,19 +1138,36 @@ export class StructureKit {
                 .mul(0.22),
             ),
         );
-        base.assign(
-          mix(
-            base,
-            mix(inside, env.mul(mix(vec3(1), tint.mul(5).clamp(0, 1.4), 0.45)), fr).add(Lc.mul(sh).mul(sp)),
-            glass,
-          ),
-        );
+        const seen = (coat: N, inside: N) =>
+          mix(inside, env.mul(coat), fr).add(Lc.mul(sh).mul(tw ? sp.mul(tw.free) : sp));
+        const pane = seen(mix(vec3(1), tint.mul(5).clamp(0, 1.4), 0.45), plain);
+        if (!tw) base.assign(mix(base, pane, glass));
+        else
+          If(tw.here, () => {
+            base.addAssign(seen(vec3(1), tw.inner).mul(glass));
+          }).Else(() => {
+            base.assign(mix(base, pane, glass));
+          });
       });
+      if (tw)
+        If(tw.rail.greaterThan(0.004), () => {
+          // frameless glass balustrades: hardly there when looked at square on, a mirror at a flat angle
+          const R = reflect(V.negate(), n).toVar(),
+            fr = pow(saturate(dot(n, V)).oneMinus(), 5)
+              .mul(0.9)
+              .add(0.1);
+          base.assign(
+            mix(base.mul(vec3(0.86, 0.9, 0.89)), light.envOn(normalize(vec3(R.x, max(R.y, -0.2), R.z)), float(0.1)), fr)
+              .sub(base)
+              .mul(tw.rail)
+              .add(base),
+          );
+        });
       // street-level lighting: strong near the ground, fading up the walls
       const lux = select(
         M.equal(MAT.SLAB),
         select(ext.greaterThan(0.5), float(0.5), hash21(vec2(seed, 3.7)).mul(7).add(2)),
-        mix(mix(exp(v.max(0).mul(-0.11)).mul(11), float(0.8), up), float(14), step(9.5, M)).mul(
+        mix(mix(exp(v.max(0).mul(-0.11)).mul(11), float(0.8), up), float(14), house.oneMinus()).mul(
           select(M.equal(MAT.ROAD), float(1.2), float(1)),
         ),
       );

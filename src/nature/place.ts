@@ -272,7 +272,8 @@ function crowding(T: number[][]): (t: number[]) => number {
     for (let q = Math.max(0, j - 1); q <= Math.min(n - 1, j + 1); q++)
       for (let p = Math.max(0, i - 1); p <= Math.min(n - 1, i + 1); p++)
         for (const o of bins[q * n + p])
-          if (o !== t && Math.abs(o[1] - t[1]) < a && Math.abs(o[3] - t[3]) < a) {
+          // those on a roof do not stand in the way of others down in the street
+          if (o !== t && Math.abs(o[1] - t[1]) < a && Math.abs(o[3] - t[3]) < a && Math.abs(o[2] - t[2]) < 16) {
             const [w, mid, half] = CROWN[o[5]],
               h = SIZE[o[5]][0] * o[4];
             s += 1.6 * w * o[4] * Math.min(1, Math.max(0, (o[2] + (mid + half) * h - y) / (2 * half * h)));
@@ -300,6 +301,11 @@ function garden(S: WorldShape, b: Block, r: Rng, add: Add, cx: number, cz: numbe
     artQ = [b.q0 > 10, b.q1 > 10],
     artP = [b.p0 > 10, b.p1 > 10];
   if (!spec && k !== K.LOT) return;
+  if (built) {
+    const t = built.trees;
+    for (let i = 0; i < t.length; i += 5)
+      add(cx + t[i], cz + t[i + 2], t[i + 3], t[i + 4] / SIZE[t[i + 3]][0], t[i + 1] + 0.1);
+  }
   const [n, rows] = spec ?? [1, 1],
     LW = L / n,
     D = Q / rows,

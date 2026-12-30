@@ -1,8 +1,8 @@
-import { smooth, hyp } from '../core/math';
+import { hyp } from '../core/math';
 import { LC, LM, LightList } from '../render/lights';
-import { hash01, fbm2 } from '../world/noise';
+import { hash01 } from '../world/noise';
 import type { WorldShape } from '../world/shape';
-import { construction, midrise, shops, storage, tankFarm, tower, warehouse } from './buildings';
+import { construction, midrise, shops, storage, tankFarm, warehouse } from './buildings';
 import type { Build } from './buildings';
 import { corridor } from './corridor';
 import { Dice, dock, dwelling, villa } from './houses';
@@ -21,11 +21,14 @@ import { buildWall, rubble, seawalls } from './seawall';
 import { cart, clubhouse, pin } from './clubhouse';
 import { courses } from './golf';
 import { CLS, CYCLE, Slots } from './slots';
+import { Site, park, skyscraper } from './towers';
+import { plan, shore } from './towers/plan';
 import type { MeshData } from './mesh';
 
-/** Detail levels: 0 everything, 1 plain houses, 2 larger buildings as simple volumes, 3 skyline only. */
-export const CELL = [512, 512, 1024, 4096] as const,
-  MESH_K = [1, 1, 2, 8] as const;
+/** Detail levels: 0 everything, 1 plain houses, 2 larger buildings as simple volumes, 3 skyline only; BALCONIES has nothing but their parts. */
+export const BALCONIES = 4,
+  CELL = [512, 512, 1024, 4096, 512] as const,
+  MESH_K = [1, 1, 2, 8, 1] as const;
 /** x, z, heading, half width, half depth, bottom, top; relative to the chunk centre horizontally */
 export const SOLID_N = 7;
 export interface ChunkOut {
@@ -34,6 +37,8 @@ export interface ChunkOut {
   lights: Float32Array;
   cars: Float32Array;
   parked: Float32Array;
+  /** a breakwater or the like, whose stones cost far more than what stands for them in the next coarser mesh */
+  heavy?: boolean;
 }
 const W: number[] = [0, 0],
   A: number[] = [0, 0],
@@ -47,6 +52,8 @@ class Out implements Build {
   readonly parked: number[] = [];
   /** x, z, heading, half width, half depth of what stands on the block at hand */
   readonly taken: number[] = [];
+  /** x, y, z, species, height of the trees on roofs, terraces and forecourts */
+  readonly trees: number[] = [];
   constructor(
     readonly lod: number,
     k: number,
@@ -69,6 +76,10 @@ class Out implements Build {
     this.at(x, z);
     this.taken.push(A[0], A[1], this.b.heading, hw, hd);
   }
+  tree(x: number, y: number, z: number, species: number, h: number) {
+    this.at(x, z);
+    this.trees.push(A[0], this.b.oy + y, A[1], species, h);
+  }
   /** Is this spot, relative to the chunk centre, within `m` metres of something built on the current block? */
   occupied(x: number, z: number, m: number) {
     const t = this.taken;
@@ -84,13 +95,21 @@ class Out implements Build {
   /** Remember what has been built so far, to be able to take back what follows. */
   mark() {
     const { b } = this;
-    return { nv: b.nv, ni: b.ni, s: this.solids.length, t: this.taken.length, l: this.lights.d.length };
+    return {
+      nv: b.nv,
+      ni: b.ni,
+      s: this.solids.length,
+      t: this.taken.length,
+      l: this.lights.d.length,
+      w: this.trees.length,
+    };
   }
   undo(m: ReturnType<Out['mark']>) {
     this.b.back(m.nv, m.ni);
     this.solids.length = m.s;
     this.taken.length = m.t;
     this.lights.d.length = m.l;
+    this.trees.length = m.w;
   }
   /** Does anything built since `m` reach over the edge of a main road, or into the deck of an elevated one? */
   onRoad(S: WorldShape, m: ReturnType<Out['mark']>, cx: number, cz: number) {
@@ -136,6 +155,9 @@ class Out implements Build {
     );
   }
 }
+/** Districts whose towers may have balconies. */
+const TALL = new Set<number>([K.CORE, K.FINANCE, K.MIDTOWN, K.BEACH, K.BAYSIDE]),
+  HEAVY = 30000;
 const seedOf = (b: Block, n: number) => (b.i * 7919 + b.j * 104729 + n * 1299709 + b.g.id * 31) & 0x3fffffff;
 
 /** Everything standing in one cell of the world. */
@@ -143,9 +165,12 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
   const size = CELL[level],
     x0 = cx - size / 2,
     z0 = cz - size / 2,
-    q = new Out(level, MESH_K[level]),
+    near = level === BALCONIES,
+    q = new Out(near ? 0 : level, MESH_K[level]),
     { b } = q;
   b.base = baseFor(S.at(cx, cz));
+  if (near) b.only();
+  let heavy = false;
   for (const g of GRIDS) {
     const R = Math.max(g.ni * g.cu, g.nj * g.cv);
     if (
@@ -173,12 +198,16 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
         toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, W);
         if (W[0] < x0 || W[0] >= x0 + size || W[1] < z0 || W[1] >= z0 + size) continue;
         const k = blockAt(g, map, i, j);
-        if (!k) continue;
+        if (!k || (near && !TALL.has(k.k))) continue;
         q.taken.length = 0;
         block(q, S, k, cx, cz);
         if (level < 2)
           parkedCars(S, k, cx, cz, (x, z) => q.occupied(x - cx, z - cz, 1.1) || onPlaza(x, z, 1.1), q.parked);
       }
+  }
+  if (near) {
+    const none = () => new Float32Array(0);
+    return { m: b.empty ? null : b.done(), solids: none(), lights: none(), cars: none(), parked: none() };
   }
   if (level < 2)
     for (const h of hoods(S))
@@ -188,7 +217,9 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
     // the next coarser mesh has none of this
     const shores = () => {
       lanes(q, S, x0, z0, size, cx, cz);
+      const n = b.ni;
       b.always(() => rubble(b, cx, cz, size, level === 0));
+      heavy = b.ni - n > HEAVY;
       for (const w of seawalls(S)) {
         const x = (w.ax + w.bx) / 2,
           z = (w.az + w.bz) / 2;
@@ -242,29 +273,35 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
     lights: q.lights.done(),
     cars: q.cars.done(),
     parked: new Float32Array(q.parked),
+    heavy,
   };
 }
 
-/** What stands on one block, for trees that have to keep clear of it. Positions are asked relative to (cx, cz). */
+/** What stands on one block, for trees that have to keep clear of it, and those that belong to its buildings. Positions are relative to (cx, cz). */
 export function footprints(
   S: WorldShape,
   k: Block,
   cx: number,
   cz: number,
-): { occupied(x: number, z: number, m: number): boolean } {
-  const q = new Out(2, 2);
-  block(q, S, k, cx, cz);
+): { occupied(x: number, z: number, m: number): boolean; readonly trees: readonly number[] } {
+  const towers = TALL.has(k.k),
+    q = new Out(towers ? 0 : 2, towers ? 1 : 2);
+  q.b.mute = true;
+  lots(q, S, k, cx, cz);
   return q;
 }
 
 function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
-  const { b, lod } = q,
-    spec = LOTS[k.k],
-    big = !isHouses(k.k);
-  if (lod < 2) {
+  if (q.lod < 2 && !q.b.mute) {
     streetLamps(q, S, k, cx, cz);
     traffic(q, S, k, cx, cz);
   }
+  lots(q, S, k, cx, cz);
+}
+function lots(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
+  const { b, lod } = q,
+    spec = LOTS[k.k],
+    big = !isHouses(k.k);
   if (!spec || (lod >= 2 && !big)) return;
   const [n, rows] = spec,
     L = k.P - k.p0 - k.p1,
@@ -331,46 +368,28 @@ function lot(
     sg = row ? -1 : 1;
   if (kd === K.CORE || kd === K.FINANCE || kd === K.MIDTOWN) {
     const W2 = w - 8.5 - 2,
-      bay = smooth(-600, 1300, x),
-      cl = 0.5 + 0.5 * fbm2(x / 520, z / 520, 2, 301),
-      e = hash01(k.i * 2 + i, k.j, 302),
-      pk = kd === K.CORE ? 1 : kd === K.FINANCE ? 0.95 : 0.62;
-    let H = pk * (38 + 150 * e * e + 95 * cl * (0.35 + 0.65 * bay)) * (kd === K.MIDTOWN ? 0.55 + 0.75 * bay : 1);
-    H = Math.min(H, 252);
+      p = plan(kd, k.i, k.j, i, x, z);
     frame((i ? 1 : -1) * 4.25, 0);
-    if (kd === K.MIDTOWN && e < 0.3) {
-      if (r.chance(0.55)) midrise(q, s, W2 * 0.86, d * 0.7, 3 + r.int(6), { office: r.chance(0.4) });
-      else shops(q, s, W2 * 0.8, d * 0.5, false);
-      return;
-    }
-    if (e < 0.035) return;
-    if (r.chance(0.045)) {
-      construction(q, s, W2, d - 3, H * 0.8);
-      return;
-    }
-    if (sparse && H < 25) return;
-    tower(q, s, W2, d - 3, H, r.chance(kd === K.CORE ? 0.62 : kd === K.FINANCE ? 0.4 : 0.28));
+    if (sparse && (p.kind !== 'tower' || p.H < 25)) return;
+    if (p.kind === 'park') park(new Site(q, s), W2, d - 3);
+    else if (p.kind === 'site') construction(q, s, W2, d - 3, p.H * 0.8);
+    else if (p.kind === 'mid') midrise(q, s, W2 * 0.86, d * 0.7, 3 + r.int(6), { office: r.chance(0.4) });
+    else if (p.kind === 'shops') shops(q, s, W2 * 0.8, d * 0.5, false);
+    else skyscraper(q, s, W2, d - 3, p);
     return;
   }
-  if (kd === K.BEACH) {
-    const e = hash01(k.i, k.j * 2 + i, 303),
-      H = 28 + 95 * e * e + 26 * smooth(-1500, -5200, z);
-    if (e < 0.06) return;
-    frame(0, 2);
-    if (e < 0.22) {
-      midrise(q, s, w * 0.7, d * 0.55, 4 + r.int(6), { deco: z > 0 && r.chance(0.6) });
-      return;
-    }
-    tower(q, s, w - 9, d - 6, H, false, { podium: 1 + r.int(3), col: r.pick([0, 0, 6, 0, 1]) });
-    return;
-  }
-  if (kd === K.BAYSIDE) {
-    const e = hash01(k.i, k.j * 3 + i, 304);
-    if (e < 0.35) {
-      if (!sparse) midrise(q, s, w * 0.72, d * 0.4, 4 + r.int(5));
-      return;
-    }
-    tower(q, s, w - 6, Math.min(d, 74) - 6, 34 + 86 * e * e, false, { podium: r.int(4) });
+  if (kd === K.BEACH || kd === K.BAYSIDE) {
+    const beach = kd === K.BEACH,
+      p = shore(kd, (k.swap ? k.j : k.i) * (beach ? 2 : 3) + i, k.swap ? k.i : k.j, z),
+      W2 = beach ? w - 9 : w - 6,
+      D = beach ? d - 6 : Math.min(d, 74) - 6;
+    if (beach) frame(0, 2);
+    if (sparse && (p.kind !== 'tower' || p.H < 25)) return;
+    if (p.kind === 'park') park(new Site(q, s), W2, D);
+    else if (p.kind === 'site') construction(q, s, W2, D, p.H * 0.8);
+    else if (p.kind === 'mid')
+      midrise(q, s, w * 0.72, d * (beach ? 0.55 : 0.44), 4 + r.int(6), { deco: beach && z > 0 && r.chance(0.6) });
+    else skyscraper(q, s, W2, D, p);
     return;
   }
   if (sparse) return;

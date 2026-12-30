@@ -12,6 +12,8 @@ import * as S from '../../src/city/ships';
 import * as B from '../../src/city/buildings';
 import * as H from '../../src/city/houses';
 import { LANDMARKS, landmark } from '../../src/city/landmarks';
+import { HOME, WORK } from '../../src/city/towers/families';
+import { skyscraper } from '../../src/city/towers/index';
 import { SITES, harbour } from '../../src/city/harbour';
 import { buildField } from '../../src/airfield/build';
 import { AIRFIELDS } from '../../src/world/design';
@@ -73,10 +75,20 @@ for (const lod of [0, 1]) {
   one(`crane down lod${lod}`, (b) => S.crane(b, false, 3, lod));
 }
 for (const l of LANDMARKS) one('landmark ' + l.kind, (b) => landmark(stub(b), l.kind, 77 + l.x));
+for (const home of [false, true])
+  (home ? HOME : WORK).forEach((_, family) =>
+    one(`tower ${home ? 'home' : 'work'} ${family}`, (b) =>
+      skyscraper(stub(b), family * 977 + 13, 66, 75, {
+        kind: 'tower',
+        H: 150,
+        home,
+        family,
+        base: family % 4,
+        turn: false,
+      }),
+    ),
+  );
 for (let s = 0; s < 14; s++) {
-  one('tower ' + s, (b) => {
-    B.tower(stub(b), s * 977 + 13, 38 + (s % 3) * 8, 34 + (s % 4) * 6, 60 + s * 14, s % 3 === 0);
-  });
   one('midrise ' + s, (b) => {
     B.midrise(stub(b), s * 577 + 3, 34, 20, 3 + (s % 7), { deco: s % 3 === 1, office: s % 3 === 2 });
   });
