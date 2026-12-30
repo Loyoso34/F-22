@@ -115,11 +115,13 @@ export class Terrain {
   ) {
     this.patches = new PatchMesh(list, true);
     this.detailA = dataTexture(detail.a, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, {
+      once: true,
       repeat: true,
       mip: true,
       aniso: 8,
     });
     this.detailB = dataTexture(detail.b, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, {
+      once: true,
       repeat: true,
       mip: true,
       aniso: 4,

@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import {
   Fn,
+  If,
   acos,
   atan,
   clamp,
@@ -106,17 +107,24 @@ export class Lighting {
   readonly glowE = uniform(new THREE.Color(0, 0, 0));
   /** Irradiance over pi from those local lights at a surface point. */
   readonly local = fn(([p, n]) => {
-    const a = this.spotPos.sub(p),
-      r2 = max(dot(a, a), 1),
-      l = a.div(sqrt(r2)),
-      cone = smoothstep(0.86, 0.985, dot(l.negate(), this.spotDir)),
-      b = this.glowPos.sub(p),
-      q2 = dot(b, b),
-      m = b.div(sqrt(max(q2, 0.01)));
-    return this.spotE
-      .mul(cone.mul(saturate(dot(n, l))).div(r2))
-      .add(this.glowE.mul(saturate(dot(n, m).mul(0.75).add(0.25))).div(q2.add(6)))
-      .div(Math.PI);
+    const out = vec3(0).toVar();
+    // by day they are off as a rule
+    If(dot(this.spotE.add(this.glowE), vec3(1)).greaterThan(0), () => {
+      const a = this.spotPos.sub(p),
+        r2 = max(dot(a, a), 1),
+        l = a.div(sqrt(r2)),
+        cone = smoothstep(0.86, 0.985, dot(l.negate(), this.spotDir)),
+        b = this.glowPos.sub(p),
+        q2 = dot(b, b),
+        m = b.div(sqrt(max(q2, 0.01)));
+      out.assign(
+        this.spotE
+          .mul(cone.mul(saturate(dot(n, l))).div(r2))
+          .add(this.glowE.mul(saturate(dot(n, m).mul(0.75).add(0.25))).div(q2.add(6)))
+          .div(Math.PI),
+      );
+    });
+    return out;
   });
   /** Extra light occlusion supplied by the weather and terrain systems: (position) => 0..1 */
   occluders: ((p: N) => N)[] = [];

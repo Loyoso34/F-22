@@ -117,10 +117,11 @@ function watchGpu(s: Session, boot: BootScreen, game: Game, trial: boolean) {
     else if (n.length > 1 && trial) leaveWebGpu(why);
     else location.reload();
   };
+  // the reason tells little: Safari calls it `destroyed`, as if the page had done it, also when the system has taken the device away
   const d = (s.e.renderer.backend as unknown as { device?: GPUDevice }).device;
   if (d?.lost)
     void d.lost.then((i) => {
-      if (i.reason !== 'destroyed') lost(i.message || 'GPU device lost');
+      if (!game.leaving) lost(i.message || 'GPU device lost');
     });
   s.e.renderer.domElement.addEventListener('webglcontextlost', () => lost('WebGL context lost'));
   // drawing has stopped for good: go on with the other interface, or say so

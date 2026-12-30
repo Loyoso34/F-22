@@ -20,6 +20,7 @@ import {
   vec4,
 } from './tsl';
 import { rawMaterial } from './gpu';
+import { giveAway } from './thrift';
 import { LAYER } from './shadows';
 import { makeCurve, toClip } from './space';
 import type { SurfaceDeps } from '../world/terrain';
@@ -72,9 +73,10 @@ export function wireMaterial(d: SurfaceDeps): THREE.NodeMaterial {
     transparent: true,
     side: THREE.DoubleSide,
     depthWrite: false,
-    still: true,
   });
 }
+/** What a wire takes on the graphics processor for each of the eight numbers that describe it. */
+export const WIRE_BYTES = (3 * 48 + 24) / 8;
 /** `w`: segments of two end points, radius and brightness; 10 + brightness makes a translucent veil such as chain link. */
 export function makeWires(w: Float32Array, m: THREE.NodeMaterial, radius: number): THREE.Mesh {
   const n = w.length / 8,
@@ -110,6 +112,7 @@ export function makeWires(w: Float32Array, m: THREE.NodeMaterial, radius: number
   g.setAttribute('wire', new THREE.BufferAttribute(A, 3));
   g.setIndex(new THREE.BufferAttribute(I, 1));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), radius);
+  giveAway(g);
   const o = new THREE.Mesh(g, m);
   o.layers.set(LAYER.MAIN);
   o.renderOrder = 14;

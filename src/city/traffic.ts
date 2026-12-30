@@ -70,7 +70,26 @@ const MAX = 9000,
   MODELS = 420,
   FINE_NEAR = 75,
   FINE = 90;
+/** A parked car so far away that it is never drawn. */
+const NOBODY = [1e6, 0, 0, CLS.PARKED + 0.5, 1, 0, 0, 0, 1, 0, 1, 0, 0, -1, 1, 0.0012];
+function copy(from: Float32Array, i: number, to: Float32Array, k: number) {
+  for (const e = i + SLOT; i < e;) to[k++] = from[i++];
+}
+/** Sends the first `n` cars of a list and enough of nobody's to make the count a multiple of `by`, see `rungs`. Returns that count. */
+function round(b: THREE.InstancedInterleavedBuffer, n: number, by: number) {
+  const a = b.array as Float32Array,
+    all = Math.min(a.length / SLOT, Math.ceil(n / by) * by);
+  for (let i = n; i < all; i++) a.set(NOBODY, i * SLOT);
+  if (n) {
+    b.clearUpdateRanges();
+    b.addUpdateRange(0, all * SLOT);
+    b.needsUpdate = true;
+  }
+  return all;
+}
 
+const _eye = new THREE.Vector3(),
+  _way = new THREE.Sphere();
 export class Traffic {
   /** fraction and whole part of the slots passed, per class */
   private readonly clock = uniformArray(
@@ -536,6 +555,7 @@ export class Traffic {
       this.age = 0;
       this.sort(c);
     }
+    this.look(c);
   }
   private age = 0;
   private readonly o = [0, 0];
@@ -563,11 +583,9 @@ export class Traffic {
       n += k;
     }
     this.count = n;
-    this.buf.clearUpdateRanges();
-    if (n) this.buf.addUpdateRange(0, n * SLOT);
-    this.buf.needsUpdate = true;
+    const all = round(this.buf, n, 256);
     for (const m of [this.far, this.lamps]) {
-      (m.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
+      (m.geometry as THREE.InstancedBufferGeometry).instanceCount = all;
       m.visible = n > 0;
     }
   }
@@ -614,12 +632,7 @@ export class Traffic {
       }
     }
     this.standing = n;
-    this.pbuf.clearUpdateRanges();
-    if (n) {
-      this.pbuf.addUpdateRange(0, n * SLOT);
-      this.pbuf.needsUpdate = true;
-    }
-    (this.parked.geometry as THREE.InstancedBufferGeometry).instanceCount = n;
+    (this.parked.geometry as THREE.InstancedBufferGeometry).instanceCount = round(this.pbuf, n, 64);
     this.parked.visible = n > 0;
   }
   /** The list a vehicle of a type belongs to, by the square of its distance. */
@@ -632,6 +645,7 @@ export class Traffic {
     const a = this.buf.array as Float32Array,
       x = c[0] - this.o[0],
       z = c[2] - this.o[1],
+      over = (y: number) => (y - c[1]) ** 2,
       R = this.near.value + 110,
       fl = this.flow.value;
     for (const t of this.types) t.n = 0;
@@ -639,15 +653,14 @@ export class Traffic {
       for (let i = 0, e = this.count * SLOT; i < e; i += SLOT) {
         const dx = a[i] - x,
           dz = a[i + 2] - z;
-        if (dx * dx + dz * dz > R * R) continue;
+        if (dx * dx + dz * dz + over(a[i + 1]) > R * R) continue;
         const cls = Math.floor(a[i + 3]),
           id = (((a[i + 7] - this.n[cls]) % 8192) + 8192) % 8192,
           h = carHash(id, a[i + 12]);
         if ((h & 1023) / 1024 > (a[i + 3] - cls) * fl || (a[i + 13] >= 0 && (id + a[i + 13]) % CYCLE > 2.5)) continue;
         const t = this.pick(typeOf(h, cls === CLS.STREET), dx * dx + dz * dz);
         if (t.n * SLOT >= t.buf.array.length) continue;
-        (t.buf.array as Float32Array).set(a.subarray(i, i + SLOT), t.n * SLOT);
-        t.n++;
+        copy(a, i, t.buf.array as Float32Array, t.n++ * SLOT);
       }
     const p = this.pbuf.array as Float32Array,
       S = PARKED_NEAR + 50;
@@ -655,22 +668,42 @@ export class Traffic {
       for (let i = 0, e = this.standing * SLOT; i < e; i += SLOT) {
         const dx = p[i] - x,
           dz = p[i + 2] - z;
-        if (dx * dx + dz * dz > S * S) continue;
+        if (dx * dx + dz * dz + over(p[i + 1]) > S * S) continue;
         const t = this.pick(parkedType(carHash(p[i + 7], p[i + 12])), dx * dx + dz * dz);
         if (t.n >= MODELS) continue;
-        (t.buf.array as Float32Array).set(p.subarray(i, i + SLOT), t.n * SLOT);
-        t.n++;
+        copy(p, i, t.buf.array as Float32Array, t.n++ * SLOT);
       }
     this.close = 0;
     for (const t of this.types) {
       this.close += t.n;
-      t.geo.instanceCount = t.n;
-      t.mesh.visible = t.cast.visible = t.n > 0;
-      if (t.n) {
-        t.buf.clearUpdateRanges();
-        t.buf.addUpdateRange(0, t.n * SLOT);
-        t.buf.needsUpdate = true;
+      t.geo.instanceCount = round(t.buf, t.n, 2);
+    }
+  }
+  /**
+   * The models are heavy, and from the air hardly any of the vehicles around is in the picture: a type is drawn only while one of its own is
+   * close enough and in view, or the shadow it may cast.
+   */
+  private look(c: V3) {
+    const { sight, deps } = this.w,
+      shade = 3.2 / Math.max((deps.light.dir.value as THREE.Vector3).y, 0.06),
+      eye = _eye.set(c[0] - this.o[0], c[1], c[2] - this.o[1]),
+      near = this.near.value as number;
+    for (const t of this.types) {
+      const a = t.buf.array as Float32Array;
+      let seen = false;
+      for (let i = 0, e = t.n * SLOT; i < e && !seen; i += SLOT) {
+        // somewhere on the way through its slot
+        const x = a[i + 4],
+          y = a[i + 5],
+          z = a[i + 6],
+          reach = a[i + 3] >= CLS.PARKED ? Math.min(near, PARKED_NEAR) : near;
+        _way.center.set(a[i] + x * 0.7, a[i + 1] + y * 0.7, a[i + 2] + z * 0.7);
+        _way.radius = hyp(x, z) * 0.8 + 8;
+        if (_way.center.distanceTo(eye) > reach + _way.radius) continue;
+        _way.radius += shade;
+        seen = sight.intersectsSphere(_way);
       }
+      t.mesh.visible = t.cast.visible = seen;
     }
   }
 }

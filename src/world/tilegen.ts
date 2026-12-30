@@ -15,6 +15,8 @@ export interface Tile {
   hi: number;
   sea: boolean;
   land: boolean;
+  /** where rivers and lakes are: one bit for each sixteenth of the tile, row by row */
+  lakes: number;
 }
 /** Paints streets, lots, pavement and roofs into a tile. Supplied by the city layout. */
 /** Adds what people built to a tile: colours, material and how much of the sky the buildings leave open. */
@@ -267,7 +269,8 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
   let lo = 1e9,
     hi = -1e9,
     sea = false,
-    land = false;
+    land = false,
+    lakes = 0;
   for (let j = 0, k = 0; j < CN; j++)
     for (let i = 0; i < CN; i++, k++) {
       const x = x0 + (i - BORDER) * cell,
@@ -409,6 +412,7 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
         dep = inl ? (under(k, i0) + under(k + 1, i1) + under(k + CN, i2) + under(k + CN + 1, i3)) / 4 : h;
       hc[t] = dep;
       if (inl && dep < 0) {
+        lakes |= 1 << (sixteenth(j) * 4 + sixteenth(i));
         const p = vis(k),
           r = vis(k + 1),
           u = vis(k + CN),
@@ -510,8 +514,9 @@ export function makeTile(S: WorldShape, x0: number, z0: number, size: number, pa
     for (let c = 0; c < 3; c++) maps[o + c] = Math.sqrt(sat(rgb[t * 3 + c])) * 255 + 0.5;
     maps[o + 3] = sat(mat[t]) * 255 + 0.5;
   }
-  return { heights, maps, lo, hi, sea, land };
+  return { heights, maps, lo, hi, sea, land, lakes };
 }
+const sixteenth = (texel: number) => clamp(Math.floor(((texel - BORDER) * 4) / QUADS), 0, 3);
 
 /** Share of woodland: used for the ground colour here and for planting trees. */
 export const woodland = (

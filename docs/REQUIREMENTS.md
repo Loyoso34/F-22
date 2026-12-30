@@ -61,7 +61,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 ## 09 Engines
 - [x] Two independent engines: start, shutdown, spool, idle, military power, staged afterburner, fuel flow, temperature, nozzle schedule
 - [x] Thrust by altitude and Mach number, supercruise
-- [x] Plume with bright core, colour gradient, shock diamonds, flicker, heat refraction, light on surroundings
+- [x] Exhaust after photographs of the real aircraft: fire in the flat nozzle, nearly clear jet with shock cells worked out for its shape, turbulence, heat refraction, light on surroundings
 
 ## 10 Picture
 - [x] Linear HDR, physical light units, ACES curve, automatic exposure, white balance, grading
@@ -109,7 +109,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 - [x] Continuous day and night, golden hour, stars, moon, town glow, curvature and dark sky at altitude
 
 ## 18 Air effects
-- [x] Tip vortices, leading edge and high-G vapour by humidity, transonic condensation only in humid air near Mach 1, contrails by the Schmidt-Appleman criterion
+- [x] Cloud over the wings, behind their leading edges and in vortices, one volume that follows suction, humidity and temperature; tip vortices; a vapour cone only in moist air near Mach 1; contrails by the Schmidt-Appleman criterion
 - [x] Heat refraction, tyre smoke, runway dust, spray, break-up and fire after an impact
 
 ## 19 Cockpit and HUD
@@ -142,7 +142,7 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 - [x] Quality governor that never reduces the aircraft, cockpit, physics or nearby ground
 - [x] Optional overlay with frame rate, frame time, 1 % low, draws, triangles, physics time
 - [x] Endurance on the build machine: memory held after every flight, with WebGPU and WebGL 2 (`tools/dev/soak.mjs`)
-- [x] GPU memory counted at the resolution of the phone: 421 to 506 MB, depending on the quality level, and up to 108 MB more in a browser that stores multisampled pictures (`tools/dev/memory.mjs`)
+- [x] GPU memory counted at the resolution of the phone: 351 to 433 MB downtown, depending on the quality level, 446 MB at most in ten minutes between city and suburbs at the start level, and up to 108 MB more in a browser that stores multisampled pictures (`tools/dev/memory.mjs`)
 - [~] 20-minute session on the phone
 
 ## 25 Quality

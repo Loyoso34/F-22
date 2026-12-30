@@ -13,7 +13,7 @@ import type { Traffic } from '../city/traffic';
 import type { Boats } from '../city/boats';
 import { NIT, StructureKit, setSigns } from '../city/material';
 import type { AssetLoader } from '../core/assets';
-import { DEG, clamp, damp, hyp } from '../core/math';
+import { DEG, clamp, damp, hyp, lerp } from '../core/math';
 import type { V3 } from '../core/math';
 import { FlightData } from '../hud/data';
 import { statusLamps } from '../hud/status';
@@ -400,6 +400,7 @@ export class Session {
       });
     for (const f of this.followers) f.update(v, this, fdt, live);
     w.update(dt, this.time);
+    e.mirror.seen = w.watery || (e.frame.wet.value as number) > 0.02;
     if (draw) e.render(dt, this.time);
   }
   /** Height of the water around the camera, looked up now and then. */
@@ -446,7 +447,15 @@ export class Session {
         const x = 3e10 * Math.exp(-23200 / Math.max(300, T)) * NIT * pre;
         return x / (1 + x);
       };
-    (ac.heat.value as THREE.Vector4).set(glow(v[CH.egtL]), glow(v[CH.egtR]), v[CH.abL], v[CH.abR]);
+    // behind a burning afterburner the flaps are red-hot and lit by the fire: a few thousand cd/m2, a tenth of the fire itself
+    const metal = (egt: number, ab: number) => glow(lerp(egt, 1430, ab)),
+      lit = (ab: number) => Math.min(ab * 2600 * NIT * pre, 0.11);
+    (ac.heat.value as THREE.Vector4).set(
+      metal(v[CH.egtL], v[CH.abL]),
+      metal(v[CH.egtR], v[CH.abR]),
+      lit(v[CH.abL]),
+      lit(v[CH.abR]),
+    );
     // displays keep their own brightness: bright enough by day, dimmed for the dark-adapted eye
     ac.displayGain.value = (0.15 + sw.kn_mfd) * (0.34 * (1 - night) + 0.1 * night);
     ac.panelLight.value = ess ? sw.kn_panel * (0.02 + 0.1 * night) : 0;

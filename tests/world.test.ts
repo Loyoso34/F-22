@@ -41,6 +41,32 @@ describe('terrain', () => {
     }
     expect(worst).toBeLessThan(1.5);
   });
+  it('tiles know where they hold rivers and lakes', () => {
+    const R = S.river,
+      size = 2048;
+    let wet = 0,
+      dry = 0;
+    for (let i = 0; i < R.length && wet + dry < 200; i += 10 * 211) {
+      const t = makeTile(S, Math.floor(R[i] / size) * size, Math.floor(R[i + 1] / size) * size, size);
+      if (t.sea) continue; // there the map does not tell one water from the other
+      for (let q = 0; q < 16; q++) {
+        let water = false;
+        for (let b = 0; b < QUADS / 4; b++)
+          for (let a = 0; a < QUADS / 4; a++) {
+            const x = BORDER + ((q & 3) * QUADS) / 4 + a,
+              y = BORDER + ((q >> 2) * QUADS) / 4 + b;
+            water ||= t.maps[(y * TN + x) * 4 + 2] < 127;
+          }
+        // the border around a tile counts for the sixteenth next to it
+        if (water) expect((t.lakes >> q) & 1).toBe(1);
+        if (water) wet++;
+        else dry++;
+      }
+      expect(t.lakes).toBeGreaterThan(0);
+    }
+    expect(wet).toBeGreaterThan(20);
+    expect(dry).toBeGreaterThan(20);
+  });
   it('rivers carry the open sky for their banks, but no swell where they meet the sea', () => {
     const R = S.river,
       size = 512,

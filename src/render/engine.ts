@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { Submission, createRenderer, draw, makeTarget, recheckTextures } from './gpu';
+import { createRenderer, draw, makeTarget } from './gpu';
 import type { GpuInfo } from './gpu';
+import { recheckTextures } from './notes';
+import { Submission } from './thrift';
 import { Atmosphere } from './atmosphere/sky';
 import { FrameUniforms, Lighting } from './lighting';
 import type { CloudDeck } from './skylight';
@@ -11,7 +13,7 @@ import { WRAP, depthMode } from './space';
 import { Views } from './graph';
 import { townLuxAt } from './atmosphere/towns';
 import { NIT } from './units';
-import { makeNoiseTextures } from './noise';
+import { makeNoiseTextures, makeTurbulence } from './noise';
 import { clamp, smooth } from '../core/math';
 import type { V3 } from '../core/math';
 import type { RGB } from './atmosphere/model';
@@ -43,6 +45,7 @@ export class RenderEngine {
   readonly camAbs: V3 = [0, 100, 0];
   readonly noises = makeNoiseTextures();
   readonly noise = this.noises.noise;
+  readonly turbulence = makeTurbulence();
   main!: THREE.RenderTarget;
   depth!: THREE.DepthTexture;
   distortion!: THREE.RenderTarget;
@@ -66,13 +69,9 @@ export class RenderEngine {
   }[] = [];
   /** hooks run after shadows, right before the main pass */
   readonly beforeMain: ((r: THREE.WebGPURenderer) => void)[] = [];
-  /**
-   * Hooks run before the country is drawn into a picture whose points are `width` metres wide, and `angle` metres more for every metre of
-   * distance. Where details would be lost anyway, things may be treated as if they were `stretch` times as far away.
-   */
-  readonly onView: ((width: number, angle: number, stretch: number) => void)[] = [];
+  /** Says what kind of picture the country is drawn into next, see `Sight`. */
   readonly view = (width: number, angle: number, stretch = 1) => {
-    for (const f of this.onView) f(width, angle, stretch);
+    Object.assign(this.seen.sight, { width, angle, stretch });
   };
   readonly onOrigin: ((o: V3) => void)[] = [];
   moonLight = 0;
@@ -164,6 +163,7 @@ export class RenderEngine {
     e.scene.add(atm.background(info.reversed));
     e.post = new Post(e.main.texture, e.distortion.texture);
     e.overlay.add(e.post.screen);
+    e.onOrigin.push((o) => e.shadows.settle(o));
     return e;
   }
 
@@ -364,17 +364,17 @@ export class RenderEngine {
     this.atm.update(r, this.camera, this.camAbs[1]);
     const cut = this.exposureInstant > 0;
     if (cut || this.frameNo % 3 === 0) this.light.renderEnv(r);
-    this.mirror.render(r);
+    this.mirror.render(r, cut ? 0 : this.frameNo);
     for (const p of this.prePasses) p(r, dt);
     const e = this.camera.matrixWorld.elements;
     this.shadows.update(r, this.scene, {
       light: this.light.dir.value,
-      origin: this.origin,
       cam: this.camera.position,
       fwd: _f.set(-e[8], -e[9], -e[10]),
       aircraft: this.shadowTarget,
       ground: this.ground,
       world: this.worldShadows,
+      turn: this.frameNo,
       force: cut,
       send: this.send,
       view: this.view,

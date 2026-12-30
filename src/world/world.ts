@@ -14,14 +14,15 @@ import { TileStore } from './store';
 import { Terrain } from './terrain';
 import type { SurfaceDeps } from './terrain';
 import { TerrainShade } from './shade';
-import { Ocean } from './ocean';
+import { Ocean, ripples } from './ocean';
 import { Waves } from './waves';
 import { DETAIL_N } from './detail';
 
 /** Terrain, sea and everything standing on them, streamed around the camera. */
 export class World {
   private readonly planes = Array.from({ length: 6 }, () => new THREE.Plane());
-  private readonly fr = new THREE.Frustum();
+  /** what the camera sees, relative to the origin */
+  readonly sight = new THREE.Frustum();
   private readonly m = new THREE.Matrix4();
   /** hooks for modules that place things in the world */
   readonly onUpdate: ((cam: V3, dt: number, time: number) => void)[] = [];
@@ -46,7 +47,14 @@ export class World {
     e.scene.add(terrain.mesh, ocean.mesh);
     e.onOrigin.push((o) => shade.setOrigin(o));
     e.groundAt = (x, z) => Math.max(0, shape.base(x, z));
-    e.prePasses.push((r, dt) => waves.update(r, e.frame.time.value as number, dt));
+    e.prePasses.push((r, dt) =>
+      waves.update(
+        r,
+        e.frame.time.value as number,
+        dt,
+        !water.count ? 0 : ripples(e.camAbs[1], e.frame.pixel.value as number) ? 3 : 2,
+      ),
+    );
   }
   static async create(e: RenderEngine, files: Record<string, Uint8Array>, o: { layers?: number } = {}): Promise<World> {
     const pool = new WorkerPool(
@@ -66,6 +74,7 @@ export class World {
     e.light.occluders.push((p) => shade.visibility(p));
     const deps: SurfaceDeps = { light: e.light, shadows: e.shadows, atm: e.atm, ...e.noises, store, mirror: e.mirror },
       foam = dataTexture(detail.c, DETAIL_N, DETAIL_N, THREE.RGBAFormat, THREE.UnsignedByteType, {
+        once: true,
         repeat: true,
         mip: true,
         aniso: 4,
@@ -99,9 +108,10 @@ export class World {
     const { e } = this,
       c = e.camera;
     this.m.multiplyMatrices(c.projectionMatrix, c.matrixWorldInverse);
-    this.fr.setFromProjectionMatrix(this.m, c.coordinateSystem, c.reversedDepth);
+    this.sight.setFromProjectionMatrix(this.m, c.coordinateSystem, c.reversedDepth);
     let n = 0;
-    for (const p of this.fr.planes) if (Math.abs(p.constant) < 5e7 && Number.isFinite(p.constant)) this.planes[n++] = p;
+    for (const p of this.sight.planes)
+      if (Math.abs(p.constant) < 5e7 && Number.isFinite(p.constant)) this.planes[n++] = p;
     const c0 = e.camAbs,
       l = this.eye,
       lead: V3 = [0, 0, 0],
@@ -128,9 +138,16 @@ export class World {
     this.ocean.sync();
     this.shade.update(e.camAbs, e.light.dir.value, e.origin);
     this.pool.pump();
+    this.clock += Math.max(dt, 1e-4);
     for (const f of this.onUpdate) f(e.camAbs, dt, time);
   }
 
+  /** Sea, a river or a lake may be in view. */
+  get watery() {
+    return this.water.count > 0 || this.tree.lakes;
+  }
+  /** Seconds of flight; every update has a time of its own. */
+  clock = 0;
   /** Height of the camera above the ground below it. */
   high = 0;
   private clear = 0;

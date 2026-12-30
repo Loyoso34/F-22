@@ -1,24 +1,27 @@
 /** Streams main roads and bridges around the camera and answers collision queries for them. */
 import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
-import { discard } from '../render/gpu';
+import { discard, put } from '../render/gpu';
+import type { Placed } from '../render/graph';
 import type { LightSprites } from '../render/lights';
-import { makeWires, wireMaterial } from '../render/wires';
+import { WIRE_BYTES, makeWires, wireMaterial } from '../render/wires';
 import { SEC } from '../world/roads';
 import type { Path } from '../world/roads';
+import { room, surplus } from '../world/stock';
+import type { Stocked } from '../world/stock';
 import type { World } from '../world/world';
 import type { StructureKit } from './material';
 import { roadLamps } from './roadmesh';
+import type { Sent } from './mesh';
 import type { RoadOut } from './roadmesh';
 import type { Traffic } from './traffic';
 import { hyp3 } from '../core/math';
 
-interface Part {
+interface Part extends Stocked {
   state: 0 | 1 | 2;
   o: THREE.Object3D | null;
   lamps: THREE.Mesh | null;
   solids: Float32Array | null;
-  used: number;
   x: number;
   y: number;
   z: number;
@@ -39,15 +42,30 @@ interface Item {
 }
 /** Roads carry lamps of their own up to this distance. */
 const LAMPS = 4200;
-const part = (): Part => ({ state: 0, o: null, lamps: null, solids: null, used: 0, x: 0, y: 0, z: 0, cars: null });
+/** Room for stretches that are out of use. */
+const SPARE = room(5);
+const part = (): Part => ({
+  state: 0,
+  o: null,
+  lamps: null,
+  solids: null,
+  used: 0,
+  bytes: 0,
+  x: 0,
+  y: 0,
+  z: 0,
+  cars: null,
+});
 
 export class Highways {
   detail = 1;
   loading = 0;
   private readonly items: Item[] = [];
-  private readonly root = new THREE.Group();
+  private readonly root: Placed = Object.assign(new THREE.Group(), { shown: [] });
   private readonly wire: THREE.NodeMaterial;
   private readonly shown: Part[] = [];
+  /** what has been built and not been let go */
+  private readonly built = new Set<Part>();
   /** lamps of all roads, seen from where their stretch of road is drawn without them */
   private readonly afar: THREE.Mesh;
   private tick = 0;
@@ -108,7 +126,7 @@ export class Highways {
     this.afar = sprites.make(roadLamps(w.shape.roads.paths), 1e6);
     this.root.add(this.afar);
     const settle = (o: V3) => {
-      this.afar.position.set(-o[0], 0, -o[2]);
+      put(this.afar, -o[0], 0, -o[2]);
       for (const i of this.items) for (const p of i.lods) this.place(i, p);
     };
     settle(w.e.origin);
@@ -118,12 +136,12 @@ export class Highways {
   }
   private place(i: Item, p: Part) {
     const o = this.w.e.origin;
-    p.o?.position.set(i.x - o[0], p.y, i.z - o[2]);
-    p.lamps?.position.set(i.x - o[0], 0, i.z - o[2]);
+    if (p.o) put(p.o, i.x - o[0], p.y, i.z - o[2]);
+    if (p.lamps) put(p.lamps, i.x - o[0], 0, i.z - o[2]);
   }
   private want(i: Item, lod: number, d: number): boolean {
     const p = i.lods[lod];
-    p.used = this.tick;
+    p.used = this.w.clock;
     if (!p.state) this.load(i, p, lod, d);
     return p.state === 2;
   }
@@ -131,19 +149,19 @@ export class Highways {
     p.state = 1;
     this.loading++;
     const big = i.bridge >= 0;
-    this.w.pool.run<RoadOut>(
+    this.w.pool.run<Sent<RoadOut>>(
       { kind: big ? 'bridge' : 'road', path: i.path.id, n: big ? i.bridge : i.sec, lod } as never,
-      () => (this.tick - p.used > 40 ? -1 : 3.02e5 - d * 0.3),
+      () => (this.w.clock - p.used > 0.7 ? -1 : 3.02e5 - d * 0.3),
       (r) => {
         this.loading--;
         p.state = 2;
+        this.built.add(p);
         p.solids = r.solids;
         p.cars = r.cars;
         p.x = i.x;
         p.y = r.m?.y ?? 0;
         p.z = i.z;
-        const g = new THREE.Group();
-        if (r.m) g.add(this.kit.make(r.m, big ? 8 : 1, 'road' + lod, big || lod < 2));
+        const g = r.m ? this.kit.make(r.m, big ? 8 : 1, 'road' + lod, big || lod < 2) : new THREE.Group();
         if (r.wires.length) g.add(makeWires(r.wires, this.wire, i.r + 300));
         if (g.children.length) {
           p.o = g;
@@ -155,6 +173,7 @@ export class Highways {
           p.lamps.visible = false;
           this.root.add(p.lamps);
         }
+        p.bytes = (r.m ? r.m.v.byteLength + r.m.idx.byteLength : 0) + r.lights.byteLength + r.wires.length * WIRE_BYTES;
         this.place(i, p);
       },
       () => {
@@ -174,8 +193,11 @@ export class Highways {
     }
     this.shown.length = 0;
     const k = this.detail,
-      night = (this.w.e.frame.night.value as number) > 0.02;
+      night = (this.w.e.frame.night.value as number) > 0.02,
+      seen = this.root.shown!;
+    seen.length = 0;
     this.afar.visible = night;
+    if (night) seen.push(this.afar);
     // every lamp nearer than this belongs to a stretch of road that is drawn with its lamps, see `lod` below
     this.sprites.reach.value = LAMPS * k - 100;
     for (const i of this.items) {
@@ -186,21 +208,26 @@ export class Highways {
       let p: Part | null = this.want(i, lod, d) ? i.lods[lod] : null;
       if (!p) p = i.lods.find((q) => q.state === 2) ?? null;
       if (!p) continue;
-      p.used = this.tick;
-      if (p.o) p.o.visible = true;
-      if (p.lamps) p.lamps.visible = night;
+      p.used = this.w.clock;
+      if (p.o) {
+        p.o.visible = true;
+        seen.push(p.o);
+      }
+      if (p.lamps && night) {
+        p.lamps.visible = true;
+        seen.push(p.lamps);
+      }
       this.shown.push(p);
       if (!big && d < 2400) this.traffic.show(p);
     }
-    if (this.tick % 45 === 0)
-      for (const i of this.items)
-        for (const p of i.lods)
-          if (p.state === 2 && this.tick - p.used > 900) {
-            for (const m of [p.o, p.lamps]) if (m) discard(m);
-            p.o = p.lamps = null;
-            p.solids = p.cars = null;
-            p.state = 0;
-          }
+    if (this.tick % 12 === 0)
+      for (const p of surplus(this.built, this.w.clock, SPARE)) {
+        for (const m of [p.o, p.lamps]) if (m) discard(m);
+        p.o = p.lamps = null;
+        p.solids = p.cars = null;
+        p.state = p.bytes = 0;
+        this.built.delete(p);
+      }
   }
   private hit(x: number, y: number, z: number): boolean {
     if (this.w.shape.roads.hit(x, y, z)) return true;

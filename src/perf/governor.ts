@@ -48,11 +48,13 @@ export class Governor {
   private start = 3;
   private bad = 0;
   private good = 0;
+  /** pictures that came a refresh late, those of the last seconds counting most */
+  private late = 0;
   private hold = 2;
   private failed = new Array<number>(LEVELS.length).fill(0);
   private t = 0;
   onChange?: (q: Quality, level: number) => void;
-  /** smoothed GPU completion time in ms, NaN when the browser cannot tell */
+  /** smoothed time the graphics processor is busy with a picture in ms, NaN when the browser cannot tell */
   gpu = NaN;
   /** time per picture that is aimed at, ms */
   target = FAST;
@@ -72,7 +74,7 @@ export class Governor {
   }
   private to(n: number) {
     n = clamp(n, this.lo, this.hi);
-    this.bad = this.good = 0;
+    this.bad = this.good = this.late = 0;
     this.hold = 1.5;
     if (n === this.level) {
       this.onChange?.(this.q, n);
@@ -82,7 +84,7 @@ export class Governor {
     this.onChange?.(this.q, n);
   }
   gpuSample(ms: number) {
-    this.gpu = Number.isNaN(this.gpu) ? ms : this.gpu + (ms - this.gpu) * 0.08;
+    this.gpu = Number.isNaN(this.gpu) ? ms : this.gpu + (ms - this.gpu) * 0.02;
   }
   private aim(ms: number) {
     this.target = ms;
@@ -107,6 +109,9 @@ export class Governor {
       this.hold -= ms / 1000;
       return;
     }
+    // a level that is only just too much misses a refresh now and then, which is seen as a jerk each time
+    this.late *= Math.exp(-ms / 6000);
+    if (ms > target * 1.5 && !idle) this.late++;
     if (ms > target * 1.17) {
       if (!idle) this.bad += ms > target * 1.8 ? 2 : 1;
       this.good = 0;
@@ -114,7 +119,7 @@ export class Governor {
       this.bad = Math.max(0, this.bad - 0.12);
       this.good += ms / 1000;
     }
-    if (this.bad > 9 && this.level > this.lo) {
+    if ((this.bad > 9 || this.late > 4.5) && this.level > this.lo) {
       this.failed[this.level] = this.t;
       this.to(this.level - 1);
       return;

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAT, MeshBuf, POS_K, coarse, gather, join } from '../src/city/mesh';
+import { MAT, MeshBuf, POS_K, WORDS, coarse, gather, join, pack, transfer } from '../src/city/mesh';
 import type { MeshData } from '../src/city/mesh';
 import { airliner, disc, fuselage, loft, powerCart, vehicle, wheel } from '../src/city/parts';
 import type { Vehicle } from '../src/city/parts';
@@ -288,5 +288,29 @@ describe('meshes gathered into one', () => {
     const g = gather([{ x: 3000, z: 0, m: { ...m, pos: m.pos.map((v) => v * 2) } }], 0, 0, 8)!;
     expect(g.rad).toBeCloseTo(far(g, 8), 6);
     expect(g.rad).toBeGreaterThan(3000);
+  });
+  it('arrive on the graphics processor as they were made', () => {
+    const b = new MeshBuf(1);
+    b.frame(-120, 0, 35, 0.7);
+    b.use(MAT.STUCCO, 47, 201, 255).box(-100, 40, 12.3, 7.7, -2, 31, true, true);
+    b.use(MAT.GLASS, 3, 7).cyl(300, -200, 4, 1, 0, 90);
+    const m = b.done('size'),
+      p = pack(m),
+      half = (w: number, hi: boolean) => ((hi ? w >>> 16 : w & 65535) << 16) >> 16,
+      byte = (w: number, k: number) => (w >>> (8 * k)) & 255;
+    expect(p.v.length).toBe(m.count * WORDS);
+    // read in the way the shaders do: two places in a word, four bytes in a word, the lowest first
+    for (let i = 0; i < m.count; i++) {
+      const w = p.v.subarray(i * WORDS, (i + 1) * WORDS);
+      expect([half(w[0], false), half(w[0], true), half(w[1], false)]).toEqual([...m.pos.subarray(i * 4, i * 4 + 3)]);
+      expect([0, 1, 2, 3].map((k) => (byte(w[2], k) << 24) >> 24)).toEqual([...m.nrm.subarray(i * 4, i * 4 + 4)]);
+      expect([w[3] & 65535, w[3] >>> 16]).toEqual([...m.uv.subarray(i * 2, i * 2 + 2)]);
+      expect([0, 1, 2, 3].map((k) => byte(w[4], k))).toEqual([...m.ids.subarray(i * 4, i * 4 + 4)]);
+    }
+    const { v, ...rest } = p,
+      { pos, nrm, uv, ids, ...was } = m;
+    expect(rest).toEqual(was);
+    expect(transfer(p)).toEqual([v.buffer, m.idx.buffer]);
+    for (const a of [pos, nrm, uv, ids]) expect(a.byteLength).toBeGreaterThan(0);
   });
 });

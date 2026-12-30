@@ -8,7 +8,7 @@ import { makeDetail } from '../world/detail';
 import { makeChart } from '../world/chart';
 import { AIRFIELDS } from '../world/design';
 import { buildField } from '../airfield/build';
-import { transfer } from '../city/mesh';
+import { pack, transfer } from '../city/mesh';
 import { BlockMap } from '../city/lattice';
 import { useRoads } from '../city/corridor';
 import { CityPainter } from '../city/paint';
@@ -54,6 +54,7 @@ function run(j: Job) {
           hi: t.hi,
           sea: t.sea,
           land: t.land,
+          lakes: t.lakes,
           ms: performance.now() - t0,
         },
         [t.heights.buffer, maps.buffer],
@@ -71,24 +72,26 @@ function run(j: Job) {
       const img = makeChart(S, j.level);
       post({ id: j.id, img }, [img.buffer]);
     } else if (j.kind === 'chunk') {
-      const d = buildChunk(S, blocks, j.level as number, j.cx as number, j.cz as number);
-      post({ id: j.id, ...d, ms: performance.now() - t0 }, [
+      const d = buildChunk(S, blocks, j.level as number, j.cx as number, j.cz as number),
+        m = d.m && pack(d.m);
+      post({ id: j.id, ...d, m, ms: performance.now() - t0 }, [
         d.solids.buffer,
         d.lights.buffer,
         d.cars.buffer,
         d.parked.buffer,
-        ...(d.m ? transfer(d.m) : []),
+        ...(m ? transfer(m) : []),
       ]);
     } else if (j.kind === 'trees') {
       const d = plantCell(S, blocks, j.cx as number, j.cz as number);
       post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.pos.buffer, d.aux.buffer]);
     } else if (j.kind === 'road' || j.kind === 'bridge') {
-      const d = (j.kind === 'road' ? buildRoad : buildBridge)(S, j.path as number, j.n as number, j.lod as number);
-      post({ id: j.id, ...d, ms: performance.now() - t0 }, [
+      const d = (j.kind === 'road' ? buildRoad : buildBridge)(S, j.path as number, j.n as number, j.lod as number),
+        m = d.m && pack(d.m);
+      post({ id: j.id, ...d, m, ms: performance.now() - t0 }, [
         d.lights.buffer,
         d.wires.buffer,
         d.solids.buffer,
-        ...(d.m ? transfer(d.m) : []),
+        ...(m ? transfer(m) : []),
       ]);
     } else if (j.kind === 'cloud') {
       const d =
@@ -103,16 +106,17 @@ function run(j: Job) {
       post({ id: j.id, d, ms: performance.now() - t0 }, [d.buffer]);
     } else if (j.kind === 'field') {
       const d = buildField(
-        AIRFIELDS.find((a) => a.id === j.field)!,
-        S,
-      );
-      post({ id: j.id, ...d, ms: performance.now() - t0 }, [
+          AIRFIELDS.find((a) => a.id === j.field)!,
+          S,
+        ),
+        parts = d.parts.map((p) => ({ ...p, m: pack(p.m) })),
+        decals = d.decals.map((p) => ({ ...p, m: pack(p.m) }));
+      post({ id: j.id, ...d, parts, decals, ms: performance.now() - t0 }, [
         d.sdf.buffer,
         d.glow.buffer,
         d.lights.buffer,
         ...d.wires.map((w) => w.w.buffer),
-        ...d.parts.flatMap((p) => transfer(p.m)),
-        ...d.decals.flatMap((p) => transfer(p.m)),
+        ...[...parts, ...decals].flatMap((p) => transfer(p.m)),
       ]);
     }
   } catch (x) {

@@ -226,16 +226,17 @@ export class AirfieldSurface {
   ) {
     this.centers = field.runways.map((r) => [uniform(new THREE.Vector2()), r]);
     digits ??= dataTexture(makeDigits(), GW * GLYPHS.length, GH, THREE.RedFormat, THREE.UnsignedByteType, {
+      once: true,
       mip: true,
       aniso: 8,
     });
     const f = (this.frame = fieldFrame(field)),
       j = field.joints,
-      tex = dataTexture(sdf, f.nx, f.nz, THREE.RGFormat, THREE.UnsignedByteType, { aniso: 8 });
+      tex = dataTexture(sdf, f.nx, f.nz, THREE.RGFormat, THREE.UnsignedByteType, { aniso: 8, once: true });
     this.from = j ? [j[0] * 1000, j[1] * 1000] : [f.x0, f.z0];
     (tex as THREE.Texture).unpackAlignment = 1;
     const gw = Math.ceil((f.nx * SDF_CELL) / 16),
-      gt = dataTexture(glow, gw, glow.length / gw, THREE.RedFormat, THREE.UnsignedByteType, {});
+      gt = dataTexture(glow, gw, glow.length / gw, THREE.RedFormat, THREE.UnsignedByteType, { once: true });
     (gt as THREE.Texture).unpackAlignment = 1;
     const g = new THREE.PlaneGeometry(1, 1, 48, 48);
     g.rotateX(-Math.PI / 2);
@@ -688,6 +689,6 @@ export class AirfieldSurface {
       out.addAssign(lit.mul(F.pre.mul(NIT)).mul(this.lights));
       return vec4(atm.aerial(out, dist, screenUV).mul(cov), cov);
     })();
-    return rawMaterial('airfield', vertex, fragment, { alphaToCoverage: true, still: true });
+    return rawMaterial('airfield', vertex, fragment, { alphaToCoverage: true });
   }
 }

@@ -30,6 +30,8 @@ import type { N } from './tsl';
 export const LAYER = { MAIN: 0, SHADOW_AIR: 1, SHADOW_NEAR: 2, SHADOW_MID: 3, SHADOW_FAR: 4, MIRROR: 5 } as const;
 
 const MASK = 1024;
+/** Metres along the light from which the aircraft no longer casts a shadow: it covers next to nothing of the sun there. */
+const REACH = 3200;
 
 /** One orthographic shadow map around a moving centre. */
 class ShadowMap {
@@ -52,7 +54,8 @@ class ShadowMap {
     readonly reversed: boolean,
     name: string,
   ) {
-    this.depth = new THREE.DepthTexture(size, size, THREE.FloatType);
+    // 16 bits are steps of 0.4 mm for the aircraft and of 3, 5 and 21 cm for the country, well below what the bias allows for
+    this.depth = new THREE.DepthTexture(size, size, THREE.UnsignedShortType);
     this.depth.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
     this.depth.minFilter = this.depth.magFilter = THREE.LinearFilter;
     this.depth.name = name;
@@ -121,14 +124,19 @@ export class Shadows {
   readonly air: ShadowMap;
   readonly cascades: ShadowMap[];
   private readonly radii = [55, 330, 2400];
-  private frame = 0;
   private readonly at = [0, 0];
-  /** the two wider maps are redrawn every n-th and 2n-th frame */
+  /** the two wider maps are redrawn every n-th and 2n-th frame, and not in the same as the water mirror, so that all take about as long */
   every = 2;
   readonly strength = uniform(1);
   /** silhouette of the aircraft seen from the light, with mips */
-  private readonly mask = makeTarget(MASK, MASK, { mip: 9, type: THREE.UnsignedByteType, name: 'silhouette' });
+  private readonly mask = makeTarget(MASK, MASK, {
+    mip: 9,
+    format: THREE.RedFormat,
+    type: THREE.UnsignedByteType,
+    name: 'silhouette',
+  });
   private readonly maskPass: Pass;
+  private masked = false;
   constructor(reversed: boolean, q: { air: number; world: number }) {
     this.air = new ShadowMap(q.air, LAYER.SHADOW_AIR, reversed, 'shAir');
     this.maskPass = new Pass(
@@ -188,7 +196,7 @@ export class Shadows {
     const q = vec2(dot(d, this.air.right), dot(d, this.air.up).negate()).div(this.air.radius).toVar(),
       lat = max(abs(q.x), abs(q.y)),
       out = float(1).toVar();
-    If(lat.lessThan(1.4).and(along.greaterThan(-3)).and(along.lessThan(3200)), () => {
+    If(lat.lessThan(1.4).and(along.greaterThan(-3)).and(along.lessThan(REACH)), () => {
       const texel = this.air.radius.mul(2 / MASK),
         lod = clamp(log2(max(max(along, 0).mul(0.0062).div(texel), 1)), 0, 8).toVar();
       const o = exp2(lod).mul(0.5 / MASK),
@@ -199,7 +207,7 @@ export class Shadows {
         occ
           .mul(this.air.valid)
           .mul(this.strength)
-          .mul(smoothstep(3200, 1200, along))
+          .mul(smoothstep(REACH, 1200, along))
           .oneMinus(),
       );
     });
@@ -280,32 +288,37 @@ export class Shadows {
     );
   });
 
+  /** Whether something on the ground may be close enough to be in the shade of the aircraft; hills and towers between the probes included. */
+  private touches(a: THREE.Vector3, light: THREE.Vector3, ground: (x: number, z: number) => number) {
+    for (let s = 0; s <= REACH; s += REACH / 4)
+      if (a.y - light.y * s - ground(a.x - light.x * s, a.z - light.z * s) < 700) return true;
+    return false;
+  }
+  /** The origin has moved. The maps follow at once and not with the next `update`: the water mirror is drawn before it and shows shadows too. */
+  settle(origin: V3) {
+    for (const m of [this.air, ...this.cascades]) m.shift(origin[0] - this.at[0], origin[2] - this.at[1]);
+    this.at[0] = origin[0];
+    this.at[1] = origin[2];
+  }
   update(
     r: THREE.WebGPURenderer,
     scene: THREE.Scene,
     o: {
       light: THREE.Vector3;
-      origin: V3;
       cam: THREE.Vector3;
       fwd: THREE.Vector3;
       aircraft: THREE.Vector3 | null;
       /** height of the ground at a place relative to the origin */
       ground: (x: number, z: number) => number;
       world: boolean;
+      /** number of the picture */
+      turn: number;
       force?: boolean;
       send: () => void;
       /** see `RenderEngine.view` */
       view: (width: number, angle: number) => void;
     },
   ) {
-    const f = this.frame++,
-      dx = o.origin[0] - this.at[0],
-      dz = o.origin[2] - this.at[1];
-    if (dx || dz) {
-      for (const c of this.cascades) c.shift(dx, dz);
-      this.at[0] = o.origin[0];
-      this.at[1] = o.origin[2];
-    }
     if (o.light.y < -0.02) {
       this.air.valid.value = 0;
       for (const c of this.cascades) c.valid.value = 0;
@@ -314,7 +327,8 @@ export class Shadows {
     if (o.aircraft) {
       this.air.fit(o.aircraft, 11.2, 13, o.light, false);
       draw(r, this.air.rt, scene, this.air.cam);
-      this.maskPass.render(r);
+      if (!this.masked || this.touches(o.aircraft, o.light, o.ground)) this.maskPass.render(r);
+      this.masked = true;
       this.air.valid.value = 1;
     } else this.air.valid.value = 0;
     if (!o.world) {
@@ -322,8 +336,7 @@ export class Shadows {
       return;
     }
     this.cascades.forEach((c, i) => {
-      const every = i * this.every;
-      if (!o.force && i > 0 && f % every !== (i - 1) % every) return;
+      if (!o.force && i > 0 && o.turn % (i * this.every) !== Math.min(i, this.every - 1)) return;
       const R = this.radii[i],
         ctr = _c.copy(o.cam).addScaledVector(_h.set(o.fwd.x, 0, o.fwd.z).normalize(), R * 0.62);
       // where the things are that cast shadows: near the ground there, however high the camera or the country is

@@ -88,7 +88,7 @@ export async function loadAircraft(a: AssetLoader): Promise<AircraftAssets> {
     a.rdt('aircraft/cockpit_atlas.rdt'),
   ]);
   const geo = await readGlb(glb);
-  const o = { mip: true, aniso: 8 };
+  const o = { mip: true, aniso: 8, once: true };
   return {
     man,
     geo,
@@ -248,11 +248,11 @@ export class AircraftVisual {
     };
     const vtx = this.vertex(rows, vec2(1)),
       clip = Fn(() => toClip(curve(place(vtx.local))))(),
-      shadow = rawMaterial('standing-shadow', clip, vec4(0), { side: THREE.DoubleSide, still: true });
+      shadow = rawMaterial('standing-shadow', clip, vec4(0), { side: THREE.DoubleSide });
     shadow.colorWrite = false;
     return {
-      skin: rawMaterial('standing', clip, this.exterior(vtx, st), { still: true }),
-      glass: rawMaterial('standing-glass', clip, this.goldGlass(vtx, st), { still: true }),
+      skin: rawMaterial('standing', clip, this.exterior(vtx, st)),
+      glass: rawMaterial('standing-glass', clip, this.goldGlass(vtx, st)),
       shadow,
     };
   }
@@ -855,6 +855,13 @@ export class AircraftVisual {
       m.count = copies;
       return m;
     });
+  }
+  /** Airframe and canopy once more in every level of detail, for something thin right in front of them, each with the mesh it goes with. */
+  skins(material: (clip: N, local: N) => THREE.NodeMaterial) {
+    const v = this.vertex(),
+      mat = material(v.clip, v.local),
+      all = (g: string) => this.lods.get(g)!.map((of) => ({ mesh: new THREE.Mesh(of.geometry, mat), of }));
+    return { air: all('air'), glass: all('glass') };
   }
   get gearShown() {
     return this.lods.get('gear')!.some((m) => m.visible);

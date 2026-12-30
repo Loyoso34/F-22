@@ -31,6 +31,7 @@ import {
   vec4,
 } from './tsl';
 import { rawMaterial, squares } from './gpu';
+import { giveAway } from './thrift';
 import type { FrameUniforms } from './lighting';
 import { LAYER } from './shadows';
 import { makeCurve, mirrored, toClipNear } from './space';
@@ -102,9 +103,7 @@ export const LC = {
 
 /** Point lights seen as light sources: physically scaled sprites that stay at least about a pixel wide and dim with distance squared. */
 export class LightSprites {
-  /** for lamps that stay in place on their mesh, and for lamps rewritten every frame */
   readonly material: THREE.NodeMaterial;
-  readonly live: THREE.NodeMaterial;
   readonly gain = uniform(1);
   readonly haze = uniform(0.00006);
   /** position in the traffic signal cycle, 0..8 */
@@ -112,8 +111,7 @@ export class LightSprites {
   /** distance at which `LM.ROAD_FAR` takes over from `LM.ROAD` */
   readonly reach = uniform(4100);
   constructor(readonly F: FrameUniforms) {
-    this.material = this.build(true);
-    this.live = this.build(false);
+    this.material = this.build();
   }
   /** share of light that passes the clouds between a point and the camera: (distance, screen position) */
   through?: (dist: N, suv: N) => N;
@@ -123,7 +121,7 @@ export class LightSprites {
     const q = clip.xy.div(max(clip.w, 1e-3)).toVar();
     return mix(this.through(dist, vec2(q.x.mul(0.5).add(0.5), q.y.mul(-0.5).add(0.5))), float(1), mirrored);
   }
-  private build(still: boolean) {
+  private build() {
     const F = this.F,
       curve = makeCurve(F),
       vQ = varyingProperty('vec4', 'lQ'),
@@ -241,7 +239,6 @@ export class LightSprites {
       transparent: true,
       blending: THREE.CustomBlending,
       depthWrite: false,
-      still,
     });
     m.blendSrc = THREE.OneFactor;
     m.blendDst = THREE.OneFactor;
@@ -267,7 +264,8 @@ export class LightSprites {
       hi = Math.max(hi, data[i]);
     }
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, live ? 0 : (lo + hi) / 2, 0), radius);
-    const m = new THREE.Mesh(g, live ? this.live : this.material);
+    if (!live) giveAway(g);
+    const m = new THREE.Mesh(g, this.material);
     m.layers.set(LAYER.MAIN);
     m.layers.enable(LAYER.MIRROR);
     m.renderOrder = 55;

@@ -42,12 +42,15 @@ import {
   vec4,
 } from '../render/tsl';
 import type { N } from '../render/tsl';
-import { discard, rawMaterial, squares } from '../render/gpu';
+import { discard, put, rawMaterial, squares } from '../render/gpu';
+import type { Placed } from '../render/graph';
 import { TOWN_COLOR, townLux } from '../render/atmosphere/towns';
 import { NIT } from '../render/units';
 import { LAYER } from '../render/shadows';
 import { depthMode, makeCurve, toClip } from '../render/space';
 import type { V3 } from '../core/math';
+import { room, surplus } from '../world/stock';
+import type { Stocked } from '../world/stock';
 import type { World } from '../world/world';
 import { ELEV, TreeAtlas, leafColour } from './atlas';
 import { foliage } from './foliage';
@@ -58,12 +61,13 @@ import { hyp, hyp3 } from '../core/math';
 
 const S = 512,
   CAP = 1400;
-interface Cell {
+/** Room for trees that are out of use. */
+const SPARE = room(3);
+interface Cell extends Stocked {
   key: number;
   x: number;
   z: number;
   state: 0 | 1 | 2;
-  used: number;
   t: TreeCell | null;
   o: THREE.Mesh | null;
   cast: THREE.Mesh | null;
@@ -86,7 +90,7 @@ export class Forest {
   loading = 0;
   count = 0;
   private readonly cells = new Map<number, Cell>();
-  private readonly root = new THREE.Group();
+  private readonly root: Placed = Object.assign(new THREE.Group(), { shown: [] });
   private readonly nearRoot = new THREE.Group();
   private readonly near: Near[] = [];
   private tick = 0;
@@ -350,7 +354,6 @@ export class Forest {
     return rawMaterial(cast ? 'treeCardCast' : 'treeCard', vertex, fragment, {
       side: THREE.DoubleSide,
       alphaToCoverage: !cast,
-      still: true,
     });
   }
   /** World position of a vertex of a modelled tree, swaying in the wind. */
@@ -471,22 +474,35 @@ export class Forest {
   // ---------------------------------------------------------------- streaming
   private place(c: Cell) {
     const o = this.w.e.origin;
-    c.o?.position.set(c.x - o[0], 0, c.z - o[2]);
-    c.cast?.position.set(c.x - o[0], 0, c.z - o[2]);
+    if (c.o) put(c.o, c.x - o[0], 0, c.z - o[2]);
+    if (c.cast) put(c.cast, c.x - o[0], 0, c.z - o[2]);
   }
   private cell(i: number, j: number): Cell {
     const key = (i + 2048) * 4096 + j + 2048;
     let c = this.cells.get(key);
     if (!c) {
-      c = { key, x: (i + 0.5) * S, z: (j + 0.5) * S, state: 0, used: 0, t: null, o: null, cast: null, lo: 0, hi: 0 };
+      c = {
+        key,
+        x: (i + 0.5) * S,
+        z: (j + 0.5) * S,
+        state: 0,
+        used: 0,
+        bytes: 0,
+        t: null,
+        o: null,
+        cast: null,
+        lo: 0,
+        hi: 0,
+      };
       this.cells.set(key, c);
     }
-    c.used = this.tick;
+    c.used = this.w.clock;
     return c;
   }
   private build(c: Cell, t: TreeCell) {
     c.state = 2;
     c.t = t;
+    c.bytes = t.pos.byteLength + t.aux.byteLength;
     if (!t.pos.length) return;
     let lo = 1e9,
       hi = -1e9;
@@ -534,12 +550,10 @@ export class Forest {
       i1 = Math.floor((cam[0] + R) / S),
       j0 = Math.floor((cam[2] - R) / S),
       j1 = Math.floor((cam[2] + R) / S),
-      high = cam[1] > R + 3200;
-    for (const c of this.cells.values())
-      if (c.o) {
-        c.o.visible = false;
-        c.cast!.visible = false;
-      }
+      high = cam[1] > R + 3200,
+      seen = this.root.shown!;
+    for (const o of seen) o.visible = false;
+    seen.length = 0;
     if (!high)
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
@@ -554,7 +568,7 @@ export class Forest {
             this.w.pool.run<TreeCell>(
               { kind: 'trees', cx: c.x, cz: c.z } as never,
               () =>
-                this.tick - c.used > 40 ? -1 : 2.5e5 - hyp(c.x - this.w.e.camAbs[0], c.z - this.w.e.camAbs[2]) * 10,
+                this.w.clock - c.used > 0.7 ? -1 : 2.5e5 - hyp(c.x - this.w.e.camAbs[0], c.z - this.w.e.camAbs[2]) * 10,
               (r) => {
                 this.loading--;
                 this.build(c, r);
@@ -571,14 +585,19 @@ export class Forest {
           const n = c.t.pos.length / 4,
             keep = Math.min(1, Math.max(0.24, (700 * k) / Math.max(d, 1)) * 1.1 + 0.02),
             g = c.o.geometry as THREE.InstancedBufferGeometry;
-          g.instanceCount = Math.ceil(n * keep);
+          // in sixteenths, see `rungs`: the shader leaves out what is not wanted yet
+          g.instanceCount = Math.ceil((n * Math.ceil(keep * 16)) / 16);
           c.o.visible = true;
-          c.cast!.visible = d < 1300 * k;
+          seen.push(c.o);
+          if (d < 1300 * k) {
+            c.cast!.visible = true;
+            seen.push(c.cast!);
+          }
           this.count += g.instanceCount;
         }
     if (this.dirty || hyp3(cam[0] - this.last[0], cam[1] - this.last[1], cam[2] - this.last[2]) > 4) this.gather(cam);
-    if (this.tick % 40 === 0)
-      for (const c of this.cells.values()) if (this.tick - c.used > 240 && c.state !== 1) this.drop(c);
+    if (this.tick % 12 === 0)
+      for (const c of surplus(this.cells.values(), this.w.clock, SPARE, 4)) if (c.state !== 1) this.drop(c);
   }
   /** Collect modelled trees around the camera. */
   private gather(cam: V3) {

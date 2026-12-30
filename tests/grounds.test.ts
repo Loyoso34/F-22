@@ -22,7 +22,7 @@ import {
   toGrid,
   toWorld,
 } from '../src/city/lattice';
-import { MeshBuf, PALETTE, transfer } from '../src/city/mesh';
+import { MeshBuf, PALETTE, pack, transfer } from '../src/city/mesh';
 import { LAYER } from '../src/render/shadows';
 import { AIRFIELDS, GATE, PIERS, PITS } from '../src/world/design';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
@@ -242,7 +242,7 @@ describe('buildings', () => {
         whole = parts.find((p) => p.scale)!;
       expect(near.length).toBeGreaterThan(0);
       expect([whole.x, whole.z]).toEqual([lx, lz]);
-      const memory = parts.flatMap((p) => transfer(p.m));
+      const memory = parts.flatMap((p) => transfer(pack(p.m)));
       expect(new Set(memory).size, 'buffers handed over twice').toBe(memory.length);
       for (const p of near)
         for (let bearing = 0; bearing < 6.28; bearing += 0.7)
