@@ -1,5 +1,8 @@
-/** Milliseconds a picture may be under way before the next but one has to wait for it. */
-const PATIENCE = 20,
+/**
+ * Milliseconds a picture may be under way before the next but one has to wait for it. A phone takes up to two refreshes for one although it
+ * finishes one per refresh: a process of the browser checks and translates the commands while the graphics processor works on the picture before.
+ */
+const PATIENCE = 40,
   /** Refreshes in a row after which an interface that never reports anything is no longer waited for. */
   GIVE_UP = 900;
 
@@ -14,7 +17,7 @@ export interface Work {
  * Pictures on their way through the graphics processor. Some browsers go on asking for new ones at the pace of the display, however far
  * behind the graphics processor is. Then work and the memory it needs pile up, everything on the screen is late, frame times look perfect
  * all the while, and in the end the system takes the graphics processor away from the page. So no picture is begun while two older ones
- * are unfinished and the first of them has been under way for longer than a refresh. The interval to the next one then shows the truth.
+ * are unfinished and the first of them has been under way for more than two refreshes. The interval to the next one then shows the truth.
  */
 export class Flow {
   private readonly out: { at: number }[] = [];

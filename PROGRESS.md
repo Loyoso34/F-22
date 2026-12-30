@@ -49,6 +49,9 @@ Living document: what works, what is left, decisions, measurements, known issues
 - Every flight starts with the free camera; the choice of the player only lasts for the flight.
 - The picture of the clouds is built up over several frames from rays that pass through other places each time, at twice the resolution of the rays, and follows the clouds with the wind. The cloud within the first 30 m is looked at by itself, because the few distances kept for a ray cannot tell how much of it veils the aircraft.
 - Details of buildings come and go piece by piece, in the order of their size, by drawing more or less of one sorted index list: no second mesh fades in, nothing has to be sent, and what is too small for a picture (shadow map, mirror, far city) stays out of it. The longer distances are paid for with that.
+- Drawing from notes: what three.js works out before a draw (shader, buffers, parameters) hardly ever changes, so it is written down at the first draw and the same commands are given again from the notes (`src/render/notes.ts`).
+- Graphics memory is a budget, not a cache: vertices of 20 bytes, one copy, pieces out of use go after ten seconds or earlier when room is short, and no picture is begun while two are unfinished ("Memory and the queue" in docs/ARCHITECTURE.md).
+- Exhaust and condensation are volumes worked out from the state of engine and air, not sprites: shock cells follow the pressure at the flat nozzle, cloud stands where the suction is stronger than the moist air can bear.
 - The title picture is path traced from the simulator's own aircraft, hangar and sky, so that it can dissolve into the live menu at the same viewpoint.
 
 ## Verified results (automated, in Node or a headless browser with a software GPU)
@@ -61,7 +64,7 @@ Flight
 - One physics step: 0.05 ms in Node on the build machine.
 
 World
-- 205 tests in 29 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, houses that keep their walls and roofs at every degree of detail, approach path lights on the correct side with the correct angles, harbours a boat can leave, golf holes that do not cross, courses and anchorages with enough water under every keel, towns, airfields and road lamps that are complete at every distance, colours that are valid in all 10,816 cells of the city.
+- 232 tests in 35 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, houses that keep their walls and roofs at every degree of detail, approach path lights on the correct side with the correct angles, harbours a boat can leave, golf holes that do not cross, courses and anchorages with enough water under every keel, towns, airfields and road lamps that are complete at every distance, colours that are valid in all 10,816 cells of the city.
 - A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
 - River network: 122 courses, 3,458 km, 22,986 points. No course ends in nothing, no level rises downstream, none crosses itself, no open edge around the three lakes (about 50,000 points each). When the rivers were given their bends, all 70 junctions stayed as they were, and roads cross water in 78 places instead of 77.
 - Dry lake at Mirage Flats: level to 0.1 m at 1,500 random places, no plant on it, both runways and the compass rose on clay; from 128 kt the aircraft brakes to a stop on it without damage, with a longer roll than on concrete (`tests/drylake.test.ts`).
@@ -85,7 +88,7 @@ Application
 - WebGPU and WebGL2 draw the same pictures in six compared scenes.
 - Nothing jumps while flying: eighteen views (desert, canyon, street, houses, suburbs from afar, woods, open sea, shallows, wet flight line, street in the rain, city and distant traffic at night, air base at dusk, airport, port, suspension bridge, marina, cumulus) stay the same picture, to 0.04 % of the pixels, when patterns start again after 4096 m, with the origin at another grid point, and in each of the first three frames after it has moved in mid-flight (`tools/dev/wrap.mjs`). The map of cloud shadows, renewed bit by bit in flight, does not differ in a single point from one drawn at once, as far out as it is used. Before this was looked for, the shadows of a suburb flickered on 15 % of the picture for a frame about once a kilometre.
 
-Drawing cost on the build machine (desktop CPU, software GPU, 480 x 220, quality level 4; not a phone)
+Drawing cost on the build machine up to the first release (desktop CPU, software GPU, 480 x 220, quality level 4; not a phone). For what came later see "Exhaust, cloud around the aircraft, stability and speed".
 | | before | now |
 |---|---|---|
 | Script time per frame, downtown | 41 ms | 12-13 ms (median) |
@@ -125,6 +128,44 @@ Asked for by the player: the free camera as default, clouds that are sharp from 
 | GPU memory downtown, quality level 0, 3, 6 | 411, 435, 472 MB | 421, 457, 506 MB |
 
 Faults found on the way and mended: the far side of every cloud was missing, because three.js drops what a shader assigns to a second output inside a loop (`tests/outputs.test.ts`); holes in clouds near by; an aircraft as clear as in open air at the edge of a cloud; canopy, exhaust plume and car lights shining through cloud; the free camera turning round by 180 degrees in vertical dives and keeping its spin after a change of camera; a replay ending in another camera than the one in use before; a ring around the aircraft without any houses; blocks of houses arriving all in one frame on a quick turn.
+
+## Exhaust, cloud around the aircraft, stability and speed
+Asked for by the player: an exhaust and condensation as on photographs of the real aircraft, a cure for the crash over the suburbs, more frames without a visible loss, and the aircraft itself left as it is.
+
+**References.** 31 photographs of the F-22 with burning afterburners and with condensation, all from Wikimedia Commons (list with authors and licences in docs/SOURCES.md). No footage could be reached from the build machine. So shapes, colours and brightness follow photographs, while everything about movement (flicker, how cloud forms and goes) follows the physics alone.
+
+**The aircraft is unchanged.** No file of the model, its textures, the flight model or the controls differs. In 15 views before and after, telemetry is identical and the pictures of cockpit, front and canopy are the same to the last bit; the others differ in heat haze, cloud and trails only. What did change on it: the hot metal of the nozzles is lit by the new fire.
+
+**The crash over the suburbs.** Reported twice by the player: past the city everything became very slow, then the game started again. Without the phone it can only be narrowed down by measurement. The most probable cause is a sum of three things that all peak where the city ends:
+1. Graphics memory. Detailed blocks, houses and all their coarser versions were loaded together there: 594 MB at 60 pictures a second and up to 698 MB when the pictures came slowly. Other developers report that iOS ends the graphics process of a page near 600 MB on this phone (not confirmed by Apple).
+2. No back pressure. The game went on handing in pictures while the graphics processor was behind, so the work and the memory it holds piled up.
+3. Ranges of indices that had not been drawn before, 41 of them per picture when pictures came slowly. Safari checks each of them on the graphics processor in the middle of the picture.
+
+The graphics processor was then taken away by the system; the page answered by loading itself again, which is the restart that was seen. That answer is still there as a net, but it should not be needed any more.
+
+| City to suburbs and back, 2868 x 1320, start quality, WebGPU, counted on the build machine | before | now |
+|---|---|---|
+| Graphics memory at 60 pictures a second | 594 MB | 446 MB |
+| Graphics memory at 20 pictures a second | 698 MB | 443 MB |
+| Of these, vertex and index buffers | 282 and 391 MB | 168 and 166 MB |
+| Arrays held by scripts | 465 and 611 MB | 203 and 198 MB |
+| Index ranges not met before, per picture at 20 pictures a second | 41 | 9 |
+
+Ten minutes on that route: the 446 MB are reached after 220 seconds and stay; no error, no pipeline built in flight, nothing left to the garbage collector that has to be destroyed. Five minutes of the same round over the suburbs: 9.3, 10.7 and 8.9 ms of script per picture in the three laps, the same number of draws and triangles.
+
+**Speed.** Processor time of the page's own thread per picture, six flights, 300 pictures each, both versions taking turns on the same machine, 2868 x 1320, start quality, nothing drawn:
+
+| | mean before | now | slowest 1 % before | now |
+|---|---|---|---|---|
+| Downtown | 8.6 ms | 5.7 ms | 21.1 ms | 9.1 ms |
+| Suburbs | 12.4 ms | 8.0 ms | 21.1 ms | 13.9 ms |
+| Coast | 8.9 ms | 6.2 ms | 14.2 ms | 10.0 ms |
+| Air base | 9.5 ms | 6.3 ms | 28.0 ms | 9.1 ms |
+| High above clouds | 6.1 ms | 4.8 ms | 8.5 ms | 7.4 ms |
+| Night over the city | 11.5 ms | 8.1 ms | 26.1 ms | 13.7 ms |
+| All six | 9.5 ms | 6.5 ms | 22.9 ms | 12.6 ms |
+
+The slowest 0.1 % went from 31.6 to 15.5 ms. This is the share of the processor; how long the graphics processor of a phone or a PC takes was not measured, because the build machine has none.
 
 ## Remaining
 - Phone: device test, 20-minute session, listening test, tilt control, legibility of the displays at arm's length.

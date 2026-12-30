@@ -83,6 +83,35 @@ describe('pictures under way', () => {
     }
     expect(held).toBe(0);
   });
+  it('are not held up for taking long, as long as they come at the pace of the display', () => {
+    // a process of the browser that checks and translates the commands, then the graphics processor, then the way back
+    const through = (stages: number[], way: number) => {
+      let now = 0,
+        drawn = 0,
+        n = 0;
+      const free = stages.map(() => 0),
+        done: { at: number; f: () => void }[] = [],
+        flow = new Flow({ after: (f) => void done.push({ at: free[free.length - 1] + way, f }) }, () => now);
+      for (let t = 0; t < 20000; t += REFRESH, n++) {
+        while (done.length && done[0].at <= t) {
+          now = done[0].at;
+          done.shift()!.f();
+        }
+        now = t;
+        if (flow.full()) continue;
+        now = t + 6;
+        let at = now;
+        for (let i = 0; i < stages.length; i++) at = free[i] = Math.max(free[i], at) + stages[i];
+        flow.push();
+        drawn++;
+      }
+      return drawn / n;
+    };
+    expect(through([10, 15], 3)).toBe(1);
+    expect(through([16, 16], 4)).toBe(1);
+    // one stage that cannot keep up is another matter
+    expect(through([6, 25], 2)).toBeLessThan(0.7);
+  });
   it('do not stop the game in a browser that never reports anything', () => {
     let now = 0,
       drawn = 0;
