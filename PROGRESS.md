@@ -137,7 +137,7 @@ Asked for by the player: an exhaust and condensation as on photographs of the re
 **The aircraft is unchanged.** No file of the model, its textures, the flight model or the controls differs. In 15 views before and after, telemetry is identical and the pictures of cockpit, front and canopy are the same to the last bit; the others differ in heat haze, cloud and trails only. What did change on it: the hot metal of the nozzles is lit by the new fire.
 
 **The crash over the suburbs.** Reported twice by the player: past the city everything became very slow, then the game started again. Without the phone it can only be narrowed down by measurement. The most probable cause is a sum of three things that all peak where the city ends:
-1. Graphics memory. Detailed blocks, houses and all their coarser versions were loaded together there: 594 MB at 60 pictures a second and up to 698 MB when the pictures came slowly. Other developers report that iOS ends the graphics process of a page near 600 MB on this phone (not confirmed by Apple).
+1. Graphics memory. Detailed blocks, houses and all their coarser versions were loaded together there: 594 MB at 60 pictures a second and up to 698 MB when the pictures came slowly. According to other developers, iOS ends the graphics process of a page near 300 MB on an iPhone 13 or 14; the notes of one of them name 600 MB for this phone. Neither figure is confirmed by Apple.
 2. No back pressure. The game went on handing in pictures while the graphics processor was behind, so the work and the memory it holds piled up.
 3. Ranges of indices that had not been drawn before, 41 of them per picture when pictures came slowly. Safari checks each of them on the graphics processor in the middle of the picture.
 
@@ -165,7 +165,7 @@ Ten minutes on that route: the 446 MB are reached after 220 seconds and stay; no
 | Night over the city | 11.5 ms | 8.1 ms | 26.1 ms | 13.7 ms |
 | All six | 9.5 ms | 6.5 ms | 22.9 ms | 12.6 ms |
 
-The slowest 0.1 % went from 31.6 to 15.5 ms. This is the share of the processor. How long the graphics processor of a phone or a PC takes was not measured, because the build machine has none; what it is given to do can be counted:
+The slowest 0.1 % went from 31.6 to 15.5 ms. Repeated with the finished version while the machine was slower: 11.3 and 7.9 ms on average, 29.6 and 17.4 ms for the slowest 1 %. One picture of the new version took 58 ms there; it is the full garbage collection of the browser after the page had waited for its turn, and takes 11 ms when the flight is not interrupted. This is the share of the processor. How long the graphics processor of a phone or a PC takes was not measured, because the build machine has none; what it is given to do can be counted:
 
 | Per picture, before and now | render passes | uploads of parameters and vertices | triangles, million | vertex and index buffers held |
 |---|---|---|---|---|
