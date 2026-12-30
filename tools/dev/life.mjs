@@ -2,7 +2,7 @@
  * What happens around the flight, in the running application with real touches: cockpit switches and displays, tilt control,
  * going to the background, turning the phone, coming back after the system closed the page, losing the GPU, licence texts.
  * Nothing is drawn (`blind`), so it is quick on a machine without a GPU.
- * Usage: node tools/dev/app.mjs <outDir> tools/dev/life.mjs [--gl] [--base url]
+ * Usage: node tools/dev/app.mjs <outDir> tools/dev/life.mjs [--gl] [--base url]      (without --size: the touches need a phone's screen)
  */
 export default async ({ page, cx, cdp, shot, tap, wait, log, open, expect, W, H }) => {
   const gl = process.argv.includes('--gl'),
@@ -213,7 +213,7 @@ export default async ({ page, cx, cdp, shot, tap, wait, log, open, expect, W, H 
       h1.snd !== 'running' &&
       h1.save?.resume === true &&
       !!h1.save.o.at,
-    JSON.stringify({ held, ...h1, save: undefined }),
+    JSON.stringify({ before: held, ...h1, save: h1.save && { resume: h1.save.resume, at: !!h1.save.o?.at } }),
   );
   await hide(false);
   const away = await ev(() => raptor.g.away);
