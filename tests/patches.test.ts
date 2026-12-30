@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { V3 } from '../src/core/math';
 import { GRID } from '../src/world/patch';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
-import { PatchList, STRIDE, TileTree } from '../src/world/quadtree';
+import { PatchList, STRIDE, TileTree, holds } from '../src/world/quadtree';
 import { WorldShape } from '../src/world/shape';
 import { HN, QUADS } from '../src/world/tilegen';
 
@@ -168,6 +168,20 @@ const on = (e: Edge, t: number) => {
     w = b[0] === a[0] ? 0 : Math.min(Math.max((t - a[0]) / (b[0] - a[0]), 0), 1);
   return a[1] + (b[1] - a[1]) * w;
 };
+
+describe('lakes in view', () => {
+  it('are found by the sixteenth of a tile they lie in', () => {
+    const lake = 1 << (2 * 4 + 1); // second column, third row
+    expect(holds(lake, 0, 0, 1)).toBe(true);
+    expect(holds(lake, 0, 0.5, 0.5)).toBe(true);
+    expect(holds(lake, 0.25, 0.5, 0.25)).toBe(true);
+    expect(holds(lake, 0.3125, 0.5625, 0.0625)).toBe(true);
+    expect(holds(lake, 0, 0, 0.5)).toBe(false);
+    expect(holds(lake, 0.5, 0.5, 0.5)).toBe(false);
+    expect(holds(lake, 0.25, 0.75, 0.25)).toBe(false);
+    expect(holds(0, 0, 0, 1)).toBe(false);
+  });
+});
 
 describe('terrain patches', () => {
   // where the ground is steepest: inside the canyon, beside mountains, and high above both

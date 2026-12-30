@@ -54,6 +54,7 @@ function run(j: Job) {
           hi: t.hi,
           sea: t.sea,
           land: t.land,
+          lakes: t.lakes,
           ms: performance.now() - t0,
         },
         [t.heights.buffer, maps.buffer],

@@ -72,6 +72,9 @@ const MAX = 9000,
   FINE = 90;
 /** A parked car so far away that it is never drawn. */
 const NOBODY = [1e6, 0, 0, CLS.PARKED + 0.5, 1, 0, 0, 0, 1, 0, 1, 0, 0, -1, 1, 0.0012];
+function copy(from: Float32Array, i: number, to: Float32Array, k: number) {
+  for (const e = i + SLOT; i < e;) to[k++] = from[i++];
+}
 /** Sends the first `n` cars of a list and enough of nobody's to make the count a multiple of `by`, see `rungs`. Returns that count. */
 function round(b: THREE.InstancedInterleavedBuffer, n: number, by: number) {
   const a = b.array as Float32Array,
@@ -653,8 +656,7 @@ export class Traffic {
         if ((h & 1023) / 1024 > (a[i + 3] - cls) * fl || (a[i + 13] >= 0 && (id + a[i + 13]) % CYCLE > 2.5)) continue;
         const t = this.pick(typeOf(h, cls === CLS.STREET), dx * dx + dz * dz);
         if (t.n * SLOT >= t.buf.array.length) continue;
-        (t.buf.array as Float32Array).set(a.subarray(i, i + SLOT), t.n * SLOT);
-        t.n++;
+        copy(a, i, t.buf.array as Float32Array, t.n++ * SLOT);
       }
     const p = this.pbuf.array as Float32Array,
       S = PARKED_NEAR + 50;
@@ -665,8 +667,7 @@ export class Traffic {
         if (dx * dx + dz * dz > S * S) continue;
         const t = this.pick(parkedType(carHash(p[i + 7], p[i + 12])), dx * dx + dz * dz);
         if (t.n >= MODELS) continue;
-        (t.buf.array as Float32Array).set(p.subarray(i, i + SLOT), t.n * SLOT);
-        t.n++;
+        copy(p, i, t.buf.array as Float32Array, t.n++ * SLOT);
       }
     this.close = 0;
     for (const t of this.types) {

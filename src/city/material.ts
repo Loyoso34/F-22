@@ -49,7 +49,8 @@ import {
 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { Rdt } from '../core/rdt';
-import { dataTexture, giveAway, rawMaterial } from '../render/gpu';
+import { dataTexture, put, rawMaterial } from '../render/gpu';
+import { giveAway } from '../render/thrift';
 import { makeCurve, repeats, toClip, toClipNear, toned } from '../render/space';
 import { groundLight } from '../world/terrain';
 import type { SurfaceDeps } from '../world/terrain';
@@ -208,12 +209,14 @@ export class StructureKit {
       k = (32767 / 64) * scale;
     g.boundingSphere!.radius = m.rad / k;
     o.name = name;
+    put(o, 0, 0, 0);
     const a = new THREE.Mesh(g, this.material);
     a.layers.set(LAYER.MAIN);
     a.layers.enable(LAYER.MIRROR);
     a.renderOrder = 0;
     a.scale.setScalar(k);
     a.name = name;
+    put(a, 0, 0, 0);
     o.add(a);
     if (cast) {
       const s = new THREE.Mesh(g, this.shadow);
@@ -221,6 +224,7 @@ export class StructureKit {
       s.layers.enable(LAYER.SHADOW_MID);
       s.layers.enable(LAYER.SHADOW_FAR);
       s.scale.setScalar(k);
+      put(s, 0, 0, 0);
       o.add(s);
     }
     return o;
@@ -313,7 +317,7 @@ export class StructureKit {
       );
       return vec4(atm.aerial(out, dist, screenUV), cov);
     })();
-    return rawMaterial('paint', vertex, fragment, { transparent: true, side: THREE.DoubleSide, still: true });
+    return rawMaterial('paint', vertex, fragment, { transparent: true, side: THREE.DoubleSide });
   }
   private buildShadow() {
     // roads that lie on the ground have nothing to shade but themselves
@@ -323,7 +327,7 @@ export class StructureKit {
           c = toClip(curve(modelWorldMatrix.mul(vec4(vert.position, 1)).xyz)).toVar();
         return vec4(c.xyz, select(id.x.equal(MAT.ROAD).and(id.w.greaterThanEqual(64)), float(-1), c.w));
       })();
-    return rawMaterial('structureShadow', v, vec4(1), { side: THREE.DoubleSide, still: true });
+    return rawMaterial('structureShadow', v, vec4(1), { side: THREE.DoubleSide });
   }
   /** Structure material for things that move: `pose` places a local position, `paint` colours palette index 63. */
   mover(
@@ -1055,6 +1059,6 @@ export class StructureKit {
       base.addAssign(emit.mul(night).add(indoor).mul(F.pre.mul(NIT)));
       return toned(atm.aerial(base, dist, screenUV));
     })();
-    return rawMaterial(name, vertex, fragment, { still: !mv });
+    return rawMaterial(name, vertex, fragment);
   }
 }

@@ -1,7 +1,8 @@
 /** Streams main roads and bridges around the camera and answers collision queries for them. */
 import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
-import { discard } from '../render/gpu';
+import { discard, put } from '../render/gpu';
+import type { Placed } from '../render/graph';
 import type { LightSprites } from '../render/lights';
 import { WIRE_BYTES, makeWires, wireMaterial } from '../render/wires';
 import { SEC } from '../world/roads';
@@ -60,7 +61,7 @@ export class Highways {
   detail = 1;
   loading = 0;
   private readonly items: Item[] = [];
-  private readonly root = new THREE.Group();
+  private readonly root: Placed = Object.assign(new THREE.Group(), { shown: [] });
   private readonly wire: THREE.NodeMaterial;
   private readonly shown: Part[] = [];
   /** what has been built and not been let go */
@@ -125,7 +126,7 @@ export class Highways {
     this.afar = sprites.make(roadLamps(w.shape.roads.paths), 1e6);
     this.root.add(this.afar);
     const settle = (o: V3) => {
-      this.afar.position.set(-o[0], 0, -o[2]);
+      put(this.afar, -o[0], 0, -o[2]);
       for (const i of this.items) for (const p of i.lods) this.place(i, p);
     };
     settle(w.e.origin);
@@ -135,8 +136,8 @@ export class Highways {
   }
   private place(i: Item, p: Part) {
     const o = this.w.e.origin;
-    p.o?.position.set(i.x - o[0], p.y, i.z - o[2]);
-    p.lamps?.position.set(i.x - o[0], 0, i.z - o[2]);
+    if (p.o) put(p.o, i.x - o[0], p.y, i.z - o[2]);
+    if (p.lamps) put(p.lamps, i.x - o[0], 0, i.z - o[2]);
   }
   private want(i: Item, lod: number, d: number): boolean {
     const p = i.lods[lod];
@@ -160,8 +161,7 @@ export class Highways {
         p.x = i.x;
         p.y = r.m?.y ?? 0;
         p.z = i.z;
-        const g = new THREE.Group();
-        if (r.m) g.add(this.kit.make(r.m, big ? 8 : 1, 'road' + lod, big || lod < 2));
+        const g = r.m ? this.kit.make(r.m, big ? 8 : 1, 'road' + lod, big || lod < 2) : new THREE.Group();
         if (r.wires.length) g.add(makeWires(r.wires, this.wire, i.r + 300));
         if (g.children.length) {
           p.o = g;
@@ -193,8 +193,11 @@ export class Highways {
     }
     this.shown.length = 0;
     const k = this.detail,
-      night = (this.w.e.frame.night.value as number) > 0.02;
+      night = (this.w.e.frame.night.value as number) > 0.02,
+      seen = this.root.shown!;
+    seen.length = 0;
     this.afar.visible = night;
+    if (night) seen.push(this.afar);
     // every lamp nearer than this belongs to a stretch of road that is drawn with its lamps, see `lod` below
     this.sprites.reach.value = LAMPS * k - 100;
     for (const i of this.items) {
@@ -206,8 +209,14 @@ export class Highways {
       if (!p) p = i.lods.find((q) => q.state === 2) ?? null;
       if (!p) continue;
       p.used = this.w.clock;
-      if (p.o) p.o.visible = true;
-      if (p.lamps) p.lamps.visible = night;
+      if (p.o) {
+        p.o.visible = true;
+        seen.push(p.o);
+      }
+      if (p.lamps && night) {
+        p.lamps.visible = true;
+        seen.push(p.lamps);
+      }
       this.shown.push(p);
       if (!big && d < 2400) this.traffic.show(p);
     }

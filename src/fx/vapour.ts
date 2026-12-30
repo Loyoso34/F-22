@@ -40,6 +40,7 @@ import type { N } from '../render/tsl';
 import type { V3 } from '../core/math';
 import { clamp, lerp, sat, smooth } from '../core/math';
 import { draw, makeTarget, rawMaterial } from '../render/gpu';
+import { recheckTextures } from '../render/notes';
 import type { RenderEngine } from '../render/engine';
 import { LAYER } from '../render/shadows';
 import { depthMode, makeCurve, toneWeight } from '../render/space';
@@ -128,7 +129,10 @@ export class Vapour {
       k = Math.min(1, Math.max(0.5, 640 / width)),
       w = Math.ceil(width * k),
       h = Math.ceil(height * k);
-    if (this.soft.width !== w || this.soft.height !== h) this.soft.setSize(w, h);
+    if (this.soft.width !== w || this.soft.height !== h) {
+      this.soft.setSize(w, h);
+      recheckTextures();
+    }
     (this.point.value as THREE.Vector2).set(1 / w, 1 / h);
     r.setClearColor(0x000000, 0);
     draw(r, this.soft, this.own, this.e.camera);

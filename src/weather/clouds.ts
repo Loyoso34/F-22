@@ -9,7 +9,8 @@ import { DEG, clamp, sat, smooth, hyp } from '../core/math';
 import type { V3 } from '../core/math';
 import type { RenderEngine } from '../render/engine';
 import { TOWN_COLOR, townLux } from '../render/atmosphere/towns';
-import { Pass, dataTexture, makeTarget, recheckTextures } from '../render/gpu';
+import { Pass, copyInto, dataTexture, makeTarget } from '../render/gpu';
+import { recheckTextures } from '../render/notes';
 import {
   Break,
   Fn,
@@ -214,6 +215,12 @@ export class Clouds {
     wrapT: THREE.RepeatWrapping,
     name: 'cloudShade',
   });
+  /** one tile of it as it is drawn, before it is copied to its place */
+  private readonly fresh = makeTarget(SHADOW / TILES, SHADOW / TILES, {
+    type: THREE.UnsignedByteType,
+    format: THREE.RGFormat,
+    name: 'cloudTile',
+  });
   private readonly tile = uniform(new THREE.Vector2());
   /** middle of the fine map, how far out it is up to date, and the width of the half-shadow in metres */
   private readonly nearC = uniform(new THREE.Vector2());
@@ -263,7 +270,7 @@ export class Clouds {
     this.detT = volume(d.detail, DETAIL_N);
     this.tracePass = new Pass(this.traceNode(), 'cloud-trace', this.trace);
     this.outPass = new Pass(this.resolveNode(), 'cloud-resolve', this.hist[0]);
-    this.shadePass = new Pass(this.shadeNode(), 'cloud-shade', this.shade);
+    this.shadePass = new Pass(this.shadeNode(), 'cloud-shade', this.fresh);
     this.packPass = new Pass(
       Fn(() => {
         const x = uv().x.mul(PANELS),
@@ -1159,24 +1166,23 @@ export class Clouds {
     this.nearC.value.set(x - e.origin[0] - this.drift[0] + o.x, z - e.origin[2] - this.drift[1] + o.y);
     this.rim.value = clamp(0.0093 * rise, 8, 90);
   }
-  /** Keep both shadow maps up to date: one tile per frame, all of them after a cut. */
+  /**
+   * Keep both shadow maps up to date: one tile per frame, all of them after a cut. A tile is drawn by itself and copied to its place: whoever
+   * draws straight into a large picture makes a phone load all of it into its tile memory and store it again, sixty times a second.
+   */
   private shadows(r: THREE.WebGPURenderer) {
-    const { e } = this;
-    this.aim();
-    const vp = this.shade.viewport,
-      sc = this.shade.scissor,
+    const { e } = this,
       S = SHADOW / TILES;
-    this.shade.scissorTest = true;
+    this.aim();
     for (let k = this.full > 0 ? TILES * TILES : 1; k > 0; k--) {
       const n = this.tileNo++ % (TILES * TILES),
         x = n % TILES,
         y = (n / TILES) | 0;
-      vp.set(x * S, y * S, S, S);
-      sc.copy(vp);
       this.tile.value.set(x, y);
       this.drawnAt[2 * n] = this.mid[0];
       this.drawnAt[2 * n + 1] = this.mid[1];
-      this.shadePass.render(r, this.shade, true);
+      this.shadePass.render(r);
+      copyInto(r, this.fresh, this.shade, x * S, y * S);
       if (k > 1) e.send();
     }
     // the oldest tile decides how far out the fine map holds the copy that is looked up

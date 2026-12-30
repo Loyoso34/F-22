@@ -1,6 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { Submission, createRenderer, draw, makeTarget, recheckTextures } from './gpu';
+import { createRenderer, draw, makeTarget } from './gpu';
 import type { GpuInfo } from './gpu';
+import { recheckTextures } from './notes';
+import { Submission } from './thrift';
 import { Atmosphere } from './atmosphere/sky';
 import { FrameUniforms, Lighting } from './lighting';
 import type { CloudDeck } from './skylight';
@@ -67,13 +69,9 @@ export class RenderEngine {
   }[] = [];
   /** hooks run after shadows, right before the main pass */
   readonly beforeMain: ((r: THREE.WebGPURenderer) => void)[] = [];
-  /**
-   * Hooks run before the country is drawn into a picture whose points are `width` metres wide, and `angle` metres more for every metre of
-   * distance. Where details would be lost anyway, things may be treated as if they were `stretch` times as far away.
-   */
-  readonly onView: ((width: number, angle: number, stretch: number) => void)[] = [];
+  /** Says what kind of picture the country is drawn into next, see `Sight`. */
   readonly view = (width: number, angle: number, stretch = 1) => {
-    for (const f of this.onView) f(width, angle, stretch);
+    Object.assign(this.seen.sight, { width, angle, stretch });
   };
   readonly onOrigin: ((o: V3) => void)[] = [];
   moonLight = 0;

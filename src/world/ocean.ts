@@ -51,6 +51,10 @@ const TURNED = [
   [7, 2],
   [40, -16],
 ] as const;
+/** Points of a picture wider than 1.6 times this many metres show nothing of the smallest waves. */
+const RIPPLE = 0.5;
+/** Can they be made out anywhere from a height of `h` metres in a picture whose points are `pixel` radians wide? */
+export const ripples = (h: number, pixel: number) => h * pixel < RIPPLE * 1.6;
 /** The sea: displaced near the camera, statistically correct far away, with depth-dependent colour and surf along the coast. */
 export class Ocean {
   readonly mesh: THREE.Mesh;
@@ -206,7 +210,7 @@ export class Ocean {
         res = (l: number) => smoothstep(l * 1.6, l * 0.22, px).toVar(),
         r0 = res(30),
         r1 = res(4.6),
-        r2 = res(0.5);
+        r2 = res(RIPPLE);
       // textures that only show close by, near the beach or in foam are read nowhere else
       If(r2.greaterThan(0), () => {
         n2.assign(texture(wv.out[2].textures[1], this.waveUv(W, 2)).grad(dx.div(PATCH[2]), dy.div(PATCH[2])).xy);

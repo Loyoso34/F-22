@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
-import { discard } from '../render/gpu';
+import { discard, put } from '../render/gpu';
+import type { Placed, Sight } from '../render/graph';
 import type { LightSprites } from '../render/lights';
 import { room, surplus } from '../world/stock';
 import type { Stocked } from '../world/stock';
@@ -22,6 +23,9 @@ interface Node extends Stocked {
   z: number;
   key: number;
   o: THREE.Group | null;
+  /** what of it is seen, and what throws its shadow */
+  body: THREE.Mesh | null;
+  shade?: THREE.Mesh;
   lamps: THREE.Mesh | null;
   solids: Float32Array | null;
   /** empty, being built, ready, built but still in the line for the graphics processor */
@@ -58,7 +62,7 @@ const SPARE = room(16);
 /** Streams the built environment: a three-level tree of cells whose finest level comes in two degrees of detail. */
 export class City {
   private readonly nodes = new Map<number, Node>();
-  private readonly root = new THREE.Group();
+  private readonly root: Placed = Object.assign(new THREE.Group(), { shown: [] });
   private tick = 0;
   private readonly shown: Node[] = [];
   /** see `send` */
@@ -85,7 +89,6 @@ export class City {
       for (const n of this.nodes.values()) this.place(n);
     });
     w.onUpdate.push((c) => this.update(c));
-    w.e.onView.push((width, angle, stretch) => this.trim(width, angle, stretch));
     w.solids.push((x, y, z) => this.hit(x, y, z));
   }
   private node(lv: number, i: number, j: number): Node {
@@ -100,6 +103,7 @@ export class City {
         z: (j + 0.5) * s,
         key,
         o: null,
+        body: null,
         lamps: null,
         solids: null,
         state: 0,
@@ -138,6 +142,9 @@ export class City {
         n.parked = r.parked;
         if (r.m) {
           n.o = this.kit.make(r.m, MESH_K[n.lv], 'city' + n.lv, n.lv < 3);
+          [n.body, n.shade] = n.o.children as [THREE.Mesh, THREE.Mesh?];
+          (n.body as Placed).fit = (into) => this.fits(n, into);
+          if (n.shade) (n.shade as Placed).fit = (into) => n.d < SHADE && this.fits(n, into);
           n.tris = r.m.tris;
           n.bytes = r.m.v.byteLength + r.m.idx.byteLength + r.lights.byteLength;
           n.cuts = r.m.cuts;
@@ -164,10 +171,12 @@ export class City {
    * at once, cells are drawn in advance, one per picture and with nothing to be seen, and count as ready afterwards.
    */
   private send() {
+    if (this.sent.length || this.line.length) this.root.stale = true;
     for (const n of this.sent) {
       n.state = 2;
       n.o!.visible = false;
-      n.o!.children[0].frustumCulled = true;
+      n.body!.frustumCulled = true;
+      if (n.shade) n.shade.visible = true;
     }
     this.loading -= this.sent.length;
     this.sent.length = 0;
@@ -177,10 +186,10 @@ export class City {
         this.loading--; // dropped in the meantime
         continue;
       }
-      const [a, shade] = n.o!.children as THREE.Mesh[];
+      const a = n.body!;
       a.geometry.setDrawRange(0, 1); // makes no triangle, but browsers warn of a draw without any index
       a.frustumCulled = false;
-      if (shade) shade.visible = false;
+      if (n.shade) n.shade.visible = false;
       n.o!.visible = true;
       this.sent.push(n);
     }
@@ -188,8 +197,8 @@ export class City {
   private readonly cam: V3 = [0, 0, 0];
   private place(n: Node) {
     const o = this.w.e.origin;
-    n.o?.position.set(n.x - o[0], n.y, n.z - o[2]);
-    n.lamps?.position.set(n.x - o[0], 0, n.z - o[2]);
+    if (n.o) put(n.o, n.x - o[0], n.y, n.z - o[2]);
+    if (n.lamps) put(n.lamps, n.x - o[0], 0, n.z - o[2]);
   }
   private show(n: Node) {
     this.shown.push(n);
@@ -220,7 +229,7 @@ export class City {
     }
     return false;
   }
-  update(c: V3) {
+  private update(c: V3) {
     this.cam[0] = c[0];
     this.cam[1] = c[1];
     this.cam[2] = c[2];
@@ -236,6 +245,9 @@ export class City {
       if (n.lamps) n.lamps.visible = false;
     }
     this.shown.length = 0;
+    const seen = this.root.shown!;
+    seen.length = 0;
+    for (const n of this.sent) seen.push(n.o!);
     this.tris = 0;
     const R = 70000,
       i0 = Math.floor((c[0] - R) / 4096),
@@ -285,29 +297,29 @@ export class City {
         d = this.dist(n.x, n.z, s);
       if (d > 1500 && hz.hides(n.x - s / 2, n.z - s / 2, s, this.top(n))) continue;
       n.d = d;
-      if (n.o) n.o.visible = true;
-      if (n.lamps) n.lamps.visible = night > 0.02;
+      if (n.o) {
+        n.o.visible = true;
+        seen.push(n.o);
+      }
+      if (n.lamps && night > 0.02) {
+        n.lamps.visible = true;
+        seen.push(n.lamps);
+      }
       if (n.lv < 2) this.traffic.show(n);
     }
     if (this.tick % 12 === 0)
       for (const n of surplus(this.nodes.values(), this.w.clock, SPARE)) if (n.state !== 1) this.drop(n);
   }
-  /** Before a picture is drawn: leave out what cannot be made out in it. See `RenderEngine.onView`. */
-  private trim(width: number, angle: number, stretch: number) {
-    for (const n of this.shown) {
-      if (!n.cuts || !n.o?.visible) continue;
-      let c = n.lv === 1 ? STEPS - 1 : degree((n.lv ? DOT : SPECK) * (width + angle * n.d) ** 2);
-      if (n.lv < 2) {
-        const [near, far] = n.lv ? HOUSES : FULL,
-          f = sat((far - (n.d * stretch) / this.k) / (far - near));
-        if (f < 1) c = Math.min(c, Math.round(f * (n.lv ? STEPS - 1 : FINE)));
-      }
-      const [a, shade] = n.o.children,
-        count = n.cuts[n.rung![c]];
-      (a as THREE.Mesh).geometry.setDrawRange(0, count || 1);
-      a.visible = count > 0;
-      if (shade) shade.visible = count > 0 && n.d < SHADE;
+  /** Before a cell is drawn into a picture: leave out what cannot be made out in it. False if nothing remains. */
+  private fits(n: Node, { width, angle, stretch }: Sight): boolean {
+    if (n.state !== 2 || !n.cuts) return true;
+    let c = n.lv === 1 ? STEPS - 1 : degree((n.lv ? DOT : SPECK) * (width + angle * n.d) ** 2);
+    if (n.lv < 2) {
+      const q = n.lv ? HOUSES : FULL,
+        f = sat((q[1] - (n.d * stretch) / this.k) / (q[1] - q[0]));
+      if (f < 1) c = Math.min(c, Math.round(f * (n.lv ? STEPS - 1 : FINE)));
     }
+    return (n.body!.geometry.drawRange.count = n.cuts[n.rung![c]]) > 0;
   }
   private drop(n: Node) {
     this.nodes.delete(n.key);

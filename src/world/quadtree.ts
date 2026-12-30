@@ -19,6 +19,7 @@ interface Node {
   hi: number;
   sea: boolean;
   land: boolean;
+  lakes: number;
   flat: boolean;
   rise: number;
   used: number;
@@ -38,6 +39,13 @@ export class PatchList {
   constructor(readonly cap: number) {
     this.data = new Float32Array(cap * STRIDE);
   }
+}
+/** Is one of the marked sixteenths of a tile (see `Tile.lakes`) in the square of side `s` at u, v, all as shares of the tile? */
+export function holds(lakes: number, u: number, v: number, s: number): boolean {
+  const last = (x: number) => Math.min(3, Math.ceil((x + s) * 4 - 1e-6) - 1);
+  for (let j = Math.floor(v * 4 + 1e-6); j <= last(v); j++)
+    for (let i = Math.floor(u * 4 + 1e-6); i <= last(u); i++) if ((lakes >> (j * 4 + i)) & 1) return true;
+  return false;
 }
 /** clear: height of the camera above the tops of the country around it. */
 export interface ViewSpec {
@@ -90,6 +98,7 @@ export class TileTree {
         hi: parent ? parent.hi : 4300,
         sea: true,
         land: true,
+        lakes: 0,
         flat: false,
         rise: 1e4,
         used: 0,
@@ -105,6 +114,8 @@ export class TileTree {
   }
   /** Fraction of tiles needed for the current view that are ready. */
   progress = 0;
+  /** A river or a lake may be in view. */
+  lakes = false;
 
   /** Walk the tree for a view and fill the terrain and ocean patch lists. */
   select(v: ViewSpec, land: PatchList, water: PatchList, minLand = LEAF / 4, minWater = LEAF / 16) {
@@ -116,6 +127,7 @@ export class TileTree {
     this.minL = minLand;
     this.minW = minWater;
     this.need = this.have = 0;
+    this.lakes = false;
     // stay inside the tile cache: first give up detail behind the camera, then everywhere
     const load = this.visited / this.store.layers;
     this.visited = 0;
@@ -290,6 +302,7 @@ export class TileTree {
     D[o + 13] = Math.min(0.5 + 0.36 / this.kin, 0.94);
     D[o + 14] = this.V.clear;
     D[o + 15] = out === this.W ? level / s : n.rise; // water has no skirts; it needs to know when a patch belongs to the next level
+    if (out === this.L && a.lakes && !this.lakes) this.lakes = holds(a.lakes, D[o + 4], D[o + 5], D[o + 6]);
   }
   private want(n: Node, d: number, vis: number) {
     const s = LEAF * 2 ** n.lv;
@@ -335,6 +348,7 @@ export class TileTree {
       if (t.sea) n.hi = Math.max(n.hi, 1);
       n.sea = t.sea;
       n.land = t.land;
+      n.lakes = t.lakes;
       n.flat = !t.land && t.hi < -45;
       n.born = 1;
       if (n.lv === 0) this.onTile?.(n.lv, n.ix, n.iz, true);

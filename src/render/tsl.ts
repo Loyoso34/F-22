@@ -3,6 +3,7 @@
  * validated by the WGSL/GLSL compilers, so static node types would only add noise here.
  */
 import * as T from 'three/tsl';
+import { TextureNode } from 'three/webgpu';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 export type N = any;
 const t = T as unknown as Record<string, N>;
@@ -31,9 +32,6 @@ export const {
   uvec4,
   mat3,
   mat4,
-  texture,
-  texture3D,
-  textureLoad,
   textureSize,
   attribute,
   instancedBufferAttribute,
@@ -114,6 +112,18 @@ export const {
  */
 export const uniform = (...a: unknown[]): N => t.uniform(...a).setGroup(t.renderGroup);
 export const uniformArray = (...a: unknown[]): N => t.uniformArray(...a).setGroup(t.renderGroup);
+/** So do textures. Otherwise each of the hundreds of cells of a view would have a list of its own of all the textures of its material. */
+const ofPass =
+  (make: N) =>
+  (...a: unknown[]): N =>
+    make(...a).setGroup(t.renderGroup);
+export const texture = ofPass(t.texture),
+  texture3D = ofPass(t.texture3D),
+  textureLoad = ofPass(t.textureLoad);
+const copy = TextureNode.prototype.clone;
+TextureNode.prototype.clone = function () {
+  return copy.call(this).setGroup(this.groupNode); // three.js forgets this
+};
 /** A parameter that differs between objects drawn with the same material. */
 export const objectUniform = (...a: unknown[]): N => t.uniform(...a);
 /** Define a shader function with loosely typed arguments. */

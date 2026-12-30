@@ -689,6 +689,6 @@ export class AirfieldSurface {
       out.addAssign(lit.mul(F.pre.mul(NIT)).mul(this.lights));
       return vec4(atm.aerial(out, dist, screenUV).mul(cov), cov);
     })();
-    return rawMaterial('airfield', vertex, fragment, { alphaToCoverage: true, still: true });
+    return rawMaterial('airfield', vertex, fragment, { alphaToCoverage: true });
   }
 }

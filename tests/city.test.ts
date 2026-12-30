@@ -3,6 +3,7 @@ import * as THREE from 'three/webgpu';
 import { describe, expect, it } from 'vitest';
 import { City } from '../src/city/city';
 import { STEPS } from '../src/city/mesh';
+import type { Placed, Sight } from '../src/render/graph';
 
 interface Job {
   level: number;
@@ -28,7 +29,6 @@ function world() {
       scene: new THREE.Scene(),
       keep: () => {},
       onOrigin: [] as (() => void)[],
-      onView: [] as ((width: number, angle: number, stretch: number) => void)[],
       origin: [0, 0, 0],
       fresh: false,
       frame: { night: { value: 0 } },
@@ -60,13 +60,15 @@ function world() {
     traffic = { show: () => {} },
     city = new City(w as never, kit as never, kit as never, ground as never, traffic as never);
   /** What is drawn in one picture: the meshes for the picture itself with the number of their triangles. */
-  const drawn = () => {
-    const o: { name: string; n: number; g: THREE.BufferGeometry; free: boolean }[] = [];
-    for (const c of e.scene.getObjectByName('city')!.children)
-      if (c.visible && c.children[0].visible) {
-        const m = c.children[0] as THREE.Mesh;
+  const drawn = (angle = 0.0012) => {
+    const o: { name: string; n: number; g: THREE.BufferGeometry; free: boolean }[] = [],
+      into: Sight = { width: 0, angle, stretch: 1 };
+    for (const c of (e.scene.getObjectByName('city') as Placed).shown!) {
+      const m = c.children[0] as THREE.Mesh & Placed;
+      expect(c.visible && m.visible).toBe(true);
+      if (m.fit!(into))
         o.push({ name: c.name, n: Math.floor(m.geometry.drawRange.count / 3), g: m.geometry, free: !m.frustumCulled });
-      }
+    }
     return o;
   };
   return { w, e, jobs, city, drawn };
@@ -74,14 +76,13 @@ function world() {
 
 describe('the city around the camera', () => {
   it('sends one cell per picture to the graphics processor, unseen, before it is shown', () => {
-    const { w, e, jobs, city, drawn } = world(),
+    const { w, jobs, city, drawn } = world(),
       sent = new Set<THREE.BufferGeometry>();
     let most = 0;
     for (let i = 0; i < 1500; i++) {
       // jobs come back in bursts
       if (i % 7 === 0) for (const j of jobs.splice(0, 9)) j.done(cell());
       w.onUpdate[0]([i * 5, 200, 0]);
-      e.onView[0](0, 0.0012, 1);
       let now = 0;
       for (const { g, n, free } of drawn())
         if (!sent.has(g)) {
@@ -116,19 +117,17 @@ describe('the city around the camera', () => {
       for (const j of jobs.splice(0)) j.done(cell());
       w.onUpdate[0]([0, 200, 0]);
     }
-    const count = (name: string) =>
-      drawn()
-        .filter((o) => o.name === name)
-        .map((o) => o.n);
-    e.onView[0](0, 0, 1);
-    const all = [0, 1, 2, 3].map((l) => count('city' + l));
+    const count = (angle: number) => {
+      const o = drawn(angle);
+      return [0, 1, 2, 3].map((l) => o.filter((c) => c.name === 'city' + l).map((c) => c.n));
+    };
+    const all = count(0);
     expect(Math.max(...all[0])).toBe(STEPS - 1);
     expect(Math.min(...all[0])).toBeLessThan(STEPS / 2);
     expect(Math.max(...all[1])).toBe(STEPS - 1);
     expect(Math.min(...all[2], ...all[3])).toBe(STEPS - 1);
     // in a coarse picture small pieces are gone and far cells hold large buildings only
-    e.onView[0](0, 0.0012, 1);
-    const some = [0, 1, 2, 3].map((l) => count('city' + l)),
+    const some = count(0.0012),
       sum = (a: number[]) => a.reduce((q, v) => q + v, 0);
     for (const l of [0, 2, 3]) expect(sum(some[l])).toBeLessThan(sum(all[l]));
     expect(sum(some[3]) / some[3].length).toBeLessThan(sum(some[2]) / some[2].length);

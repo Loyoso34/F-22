@@ -19,7 +19,8 @@ import {
   vec3,
   vec4,
 } from './tsl';
-import { giveAway, rawMaterial } from './gpu';
+import { rawMaterial } from './gpu';
+import { giveAway } from './thrift';
 import { LAYER } from './shadows';
 import { makeCurve, toClip } from './space';
 import type { SurfaceDeps } from '../world/terrain';
@@ -72,7 +73,6 @@ export function wireMaterial(d: SurfaceDeps): THREE.NodeMaterial {
     transparent: true,
     side: THREE.DoubleSide,
     depthWrite: false,
-    still: true,
   });
 }
 /** What a wire takes on the graphics processor for each of the eight numbers that describe it. */

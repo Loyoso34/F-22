@@ -42,7 +42,8 @@ import {
   vec4,
 } from '../render/tsl';
 import type { N } from '../render/tsl';
-import { discard, rawMaterial, squares } from '../render/gpu';
+import { discard, put, rawMaterial, squares } from '../render/gpu';
+import type { Placed } from '../render/graph';
 import { TOWN_COLOR, townLux } from '../render/atmosphere/towns';
 import { NIT } from '../render/units';
 import { LAYER } from '../render/shadows';
@@ -89,7 +90,7 @@ export class Forest {
   loading = 0;
   count = 0;
   private readonly cells = new Map<number, Cell>();
-  private readonly root = new THREE.Group();
+  private readonly root: Placed = Object.assign(new THREE.Group(), { shown: [] });
   private readonly nearRoot = new THREE.Group();
   private readonly near: Near[] = [];
   private tick = 0;
@@ -353,7 +354,6 @@ export class Forest {
     return rawMaterial(cast ? 'treeCardCast' : 'treeCard', vertex, fragment, {
       side: THREE.DoubleSide,
       alphaToCoverage: !cast,
-      still: true,
     });
   }
   /** World position of a vertex of a modelled tree, swaying in the wind. */
@@ -474,8 +474,8 @@ export class Forest {
   // ---------------------------------------------------------------- streaming
   private place(c: Cell) {
     const o = this.w.e.origin;
-    c.o?.position.set(c.x - o[0], 0, c.z - o[2]);
-    c.cast?.position.set(c.x - o[0], 0, c.z - o[2]);
+    if (c.o) put(c.o, c.x - o[0], 0, c.z - o[2]);
+    if (c.cast) put(c.cast, c.x - o[0], 0, c.z - o[2]);
   }
   private cell(i: number, j: number): Cell {
     const key = (i + 2048) * 4096 + j + 2048;
@@ -550,12 +550,10 @@ export class Forest {
       i1 = Math.floor((cam[0] + R) / S),
       j0 = Math.floor((cam[2] - R) / S),
       j1 = Math.floor((cam[2] + R) / S),
-      high = cam[1] > R + 3200;
-    for (const c of this.cells.values())
-      if (c.o) {
-        c.o.visible = false;
-        c.cast!.visible = false;
-      }
+      high = cam[1] > R + 3200,
+      seen = this.root.shown!;
+    for (const o of seen) o.visible = false;
+    seen.length = 0;
     if (!high)
       for (let j = j0; j <= j1; j++)
         for (let i = i0; i <= i1; i++) {
@@ -590,7 +588,11 @@ export class Forest {
           // in sixteenths, see `rungs`: the shader leaves out what is not wanted yet
           g.instanceCount = Math.ceil((n * Math.ceil(keep * 16)) / 16);
           c.o.visible = true;
-          c.cast!.visible = d < 1300 * k;
+          seen.push(c.o);
+          if (d < 1300 * k) {
+            c.cast!.visible = true;
+            seen.push(c.cast!);
+          }
           this.count += g.instanceCount;
         }
     if (this.dirty || hyp3(cam[0] - this.last[0], cam[1] - this.last[1], cam[2] - this.last[2]) > 4) this.gather(cam);

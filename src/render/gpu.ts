@@ -1,6 +1,10 @@
 import * as THREE from 'three/webgpu';
 import { array, float, vec4, vertexIndex } from './tsl';
 import type { N } from './tsl';
+import type { Placed } from './graph';
+import { Observer, redraw } from './notes';
+import type { Cover, Noted } from './notes';
+import { beThrifty } from './thrift';
 
 /** Renderer creation with WebGPU first and WebGL2 as fallback, plus small helpers for full-screen passes. */
 export interface GpuInfo {
@@ -22,50 +26,6 @@ function keepDepthSamplers(backend: N) {
       was = b.isUnfilterableFormat;
     if (was) b.isUnfilterableFormat = (t: N) => !(t.isDepthTexture && t.compareFunction !== null) && was.call(b, t);
     return b;
-  };
-}
-
-/** Vertex data that only the graphics processor needs. */
-const given = new WeakSet<object>();
-/**
- * The shape of `g` will not change and nothing here reads it again: our copy goes as soon as the graphics processor has its own.
- * three.js would keep both for as long as the shape exists, and a city is hundreds of megabytes of shapes.
- */
-export function giveAway(g: THREE.BufferGeometry) {
-  for (const a of [...Object.values(g.attributes), g.index] as N[])
-    if (a) given.add(a.isInterleavedBufferAttribute ? a.data : a);
-}
-/** three.js notes the size of new vertex data right after it has handed the data over. Its kind of array is asked for later, its contents are not. */
-function letGo(info: N) {
-  for (const k of ['createAttribute', 'createIndexAttribute']) {
-    const note = info[k];
-    info[k] = (a: N) => {
-      note.call(info, a);
-      if (given.delete(a)) a.array = new a.array.constructor(0);
-    };
-  }
-}
-
-/** Seconds after which a shader's compiled text is let go; by then its pipelines are being built. */
-const SOURCE_KEPT = 5;
-/**
- * three.js keeps the module of every shader for good, though it is only needed to build pipelines. A hundred and more of them take part of
- * the memory a phone grants a page on the graphics processor, so they go when the pipelines are under way, and come back if one more is needed.
- */
-function lendModules(backend: N) {
-  if (!backend.isWebGPUBackend) return;
-  backend.createProgram = (p: { stage: string; name: string; code: string }) => {
-    let m: GPUShaderModule | null = null;
-    backend.get(p).module = {
-      entryPoint: 'main',
-      get module() {
-        if (!m) {
-          m = (backend.device as GPUDevice).createShaderModule({ label: `${p.stage}_${p.name}`, code: p.code });
-          setTimeout(() => (m = null), SOURCE_KEPT * 1000);
-        }
-        return m;
-      },
-    };
   };
 }
 
@@ -105,8 +65,7 @@ export async function createRenderer(
   }
   const b = (r as N).backend;
   keepDepthSamplers(b);
-  letGo(r.info);
-  lendModules(b);
+  beThrifty(r);
   const info: GpuInfo = {
     api: b.isWebGPUBackend ? 'webgpu' : 'webgl2',
     adapter: '',
@@ -205,6 +164,24 @@ export function toHalf(a: Float32Array): Uint16Array {
   return o;
 }
 
+/** Copy a whole target to a place in a larger one; x and y count from its upper left corner. */
+export function copyInto(
+  r: THREE.WebGPURenderer,
+  from: THREE.RenderTarget,
+  to: THREE.RenderTarget,
+  x: number,
+  y: number,
+) {
+  // WebGL counts rows from below, and three.js hides that everywhere but here
+  if (!(r as N).backend.isWebGPUBackend) y = to.height - from.height - y;
+  if (!copied.has(to)) {
+    copied.add(to);
+    r.initRenderTarget(to);
+  }
+  r.copyTextureToTexture(from.texture, to.texture, null, _at.set(x, y));
+}
+const _at = new THREE.Vector2(),
+  copied = new WeakSet<THREE.RenderTarget>();
 /** Clear a target and draw a scene into it, as one pass. */
 export function draw(
   r: THREE.WebGPURenderer,
@@ -216,38 +193,6 @@ export function draw(
   r.autoClear = true;
   r.render(scene, camera);
   r.autoClear = false;
-}
-
-/**
- * three.js hands every pass to the GPU on its own. Between `hold` and `release` the passes are collected and travel together. Buffers are
- * written at once, though, so whoever draws again with a material that is already waiting, but with other values, calls `send` first.
- */
-export class Submission {
-  private readonly waiting: GPUCommandBuffer[] = [];
-  private on = false;
-  private submit: ((l: GPUCommandBuffer[]) => void) | null = null;
-  constructor(r: THREE.WebGPURenderer) {
-    const q = (r as N).backend.device?.queue as GPUQueue | undefined;
-    if (!q) return;
-    const submit = (this.submit = q.submit.bind(q));
-    q.submit = (l) => {
-      if (this.on) for (const b of l) this.waiting.push(b);
-      else submit([...l]);
-    };
-  }
-  hold() {
-    this.on = true;
-  }
-  send() {
-    if (this.waiting.length) {
-      this.submit!(this.waiting);
-      this.waiting.length = 0;
-    }
-  }
-  release() {
-    this.send();
-    this.on = false;
-  }
 }
 
 /**
@@ -283,7 +228,7 @@ export class Pass {
   /** The passes of a frame: all that know from the start what they draw to. Their shaders are built while the game loads. */
   static readonly regular: Pass[] = [];
   readonly material = new THREE.NodeMaterial();
-  private readonly mesh = new THREE.QuadMesh(this.material);
+  private readonly mesh: Cover = Object.assign(new THREE.QuadMesh(this.material), { sheets: [] });
   /** `to`: the usual target, or one of the same kind where targets take turns. */
   constructor(
     fragment: N,
@@ -304,12 +249,8 @@ export class Pass {
     m.blending = THREE.NoBlending;
     this.mesh.name = name;
   }
-  /** `keep`: the pass covers only a part of the target and the rest has to stay. */
-  render(r: THREE.WebGPURenderer, target = this.to, keep = false) {
-    r.setRenderTarget(target);
-    r.autoClear = !keep; // clearing is free on a phone, loading what gets overwritten anyway is not
-    r.render(this.mesh, this.mesh.camera);
-    r.autoClear = false;
+  render(r: THREE.WebGPURenderer, target = this.to) {
+    if (!target || !redraw(r, this.mesh, target)) draw(r, target, this.mesh, this.mesh.camera);
   }
   compile(r: THREE.WebGPURenderer, done: (f: number) => void) {
     return compile(r, this.to, this.mesh, this.mesh.camera, done);
@@ -327,12 +268,22 @@ export function squares(): THREE.InstancedBufferGeometry {
   g.setIndex(new THREE.BufferAttribute(ORDER, 1));
   return g;
 }
+/** Puts something in its place where it stays until this is called again, so that nothing has to look in every picture whether it has moved. */
+export function put(o: THREE.Object3D, x: number, y: number, z: number) {
+  o.position.set(x, y, z);
+  o.matrixAutoUpdate = false;
+  o.updateMatrix();
+  if (o.parent) (o.parent as Placed).stale = true;
+}
 /**
  * Takes something that was streamed in out of the scene and gives back all it occupies. three.js keeps a record for every mesh
  * it has drawn in every view; it hangs on the material, which goes on living, and is only let go when the mesh itself says so.
  * The last record of a kind takes the shaders with it, see `RenderEngine.keep`.
  */
 export function discard(o: THREE.Object3D) {
+  const seen = (o.parent as Placed | null)?.shown,
+    i = seen ? seen.indexOf(o) : -1;
+  if (i >= 0) seen!.splice(i, 1);
   o.removeFromParent();
   o.traverse((m) => {
     m.dispatchEvent({ type: 'dispose' } as never);
@@ -340,66 +291,7 @@ export function discard(o: THREE.Object3D) {
   });
 }
 
-/** What three.js should look at again before a draw. */
-const NOTHING = 0,
-  SHARED = 1,
-  ALL = 2;
-interface Drawn {
-  still?: { m: Float64Array; stamp: number };
-  object: THREE.Object3D;
-  getNodeBuilderState(): {
-    bindings: { bindings: { isSampledTexture?: boolean; textureNode?: { value: THREE.Texture } }[] }[];
-  };
-}
-let epoch = 1;
-/** Makes every object check its textures again. Needed after render targets have changed size. */
-export const recheckTextures = () => {
-  epoch++;
-};
-/**
- * three.js compares and uploads all inputs of a custom material for every draw. A city frame has hundreds of draws that differ in nothing but
- * their matrix, so for materials marked `still` this only happens when the matrix or a texture has changed. Parameters shared by the pass are
- * uploaded once per pass by the first object that uses them.
- */
-class StillObserver {
-  private pass = -1;
-  private stamp = 0;
-  private epoch = 0;
-  private tex: { node: { value: THREE.Texture }; t: THREE.Texture; v: number }[] | null = null;
-  needsRefresh(o: Drawn, frame: { renderId: number }): number {
-    let kind = NOTHING;
-    if (frame.renderId !== this.pass) {
-      this.pass = frame.renderId;
-      kind = SHARED;
-      if (this.epoch !== epoch) {
-        this.epoch = epoch;
-        this.stamp++;
-      }
-      this.tex ??= o
-        .getNodeBuilderState()
-        .bindings.flatMap((g) => g.bindings)
-        .filter((b) => b.isSampledTexture && b.textureNode)
-        .map((b) => ({ node: b.textureNode!, t: b.textureNode!.value, v: -1 }));
-      for (const x of this.tex) {
-        const t = x.node.value;
-        if (t !== x.t || t.version !== x.v) {
-          x.t = t;
-          x.v = t.version;
-          this.stamp++;
-        }
-      }
-    }
-    const e = o.object.matrixWorld.elements,
-      s = (o.still ??= { m: new Float64Array(16).fill(NaN), stamp: -1 });
-    let same = s.stamp === this.stamp;
-    for (let i = 0; same && i < 16; i++) same = e[i] === s.m[i];
-    if (same) return kind;
-    s.m.set(e);
-    s.stamp = this.stamp;
-    return ALL;
-  }
-}
-/** Unlit node material whose fragment output is entirely ours. `still`: its objects have fixed geometry and at most move as a whole. `twoPass`: far sides first, then near sides. */
+/** Unlit node material whose fragment output is entirely ours. `twoPass`: far sides first, then near sides. */
 export function rawMaterial(
   name: string,
   vertex: N | null,
@@ -413,12 +305,10 @@ export function rawMaterial(
     polygonOffset?: [number, number];
     alphaToCoverage?: boolean;
     depthFunc?: THREE.DepthModes;
-    still?: boolean;
     twoPass?: boolean;
   } = {},
 ) {
   const m = new THREE.NodeMaterial();
-  if (o.still) (m as unknown as { setupObserver: () => StillObserver }).setupObserver = () => new StillObserver();
   m.name = name;
   if (vertex) m.vertexNode = vertex;
   m.fragmentNode = fragment;
@@ -438,5 +328,9 @@ export function rawMaterial(
   }
   if (o.alphaToCoverage) m.alphaToCoverage = true;
   m.forceSinglePass = !o.twoPass;
+  Object.assign<object, Noted & { setupObserver: () => Observer }>(m, {
+    noted: !o.twoPass,
+    setupObserver: () => new Observer(),
+  });
   return m;
 }

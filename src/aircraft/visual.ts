@@ -248,11 +248,11 @@ export class AircraftVisual {
     };
     const vtx = this.vertex(rows, vec2(1)),
       clip = Fn(() => toClip(curve(place(vtx.local))))(),
-      shadow = rawMaterial('standing-shadow', clip, vec4(0), { side: THREE.DoubleSide, still: true });
+      shadow = rawMaterial('standing-shadow', clip, vec4(0), { side: THREE.DoubleSide });
     shadow.colorWrite = false;
     return {
-      skin: rawMaterial('standing', clip, this.exterior(vtx, st), { still: true }),
-      glass: rawMaterial('standing-glass', clip, this.goldGlass(vtx, st), { still: true }),
+      skin: rawMaterial('standing', clip, this.exterior(vtx, st)),
+      glass: rawMaterial('standing-glass', clip, this.goldGlass(vtx, st)),
       shadow,
     };
   }

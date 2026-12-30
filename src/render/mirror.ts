@@ -30,7 +30,8 @@ import {
   vec4,
 } from './tsl';
 import type { N } from './tsl';
-import { Pass, draw, makeTarget, recheckTextures } from './gpu';
+import { Pass, draw, makeTarget } from './gpu';
+import { recheckTextures } from './notes';
 import { LAYER } from './shadows';
 import { depthMode, makeCurve, mirrorY, mirrored, toneCap, toneWeight } from './space';
 import type { RenderEngine } from './engine';
@@ -65,6 +66,8 @@ export class Mirror {
   every = 2;
   /** largest height at which the pass still runs */
   ceiling = 2600;
+  /** something in view may show this picture: water, or wet pavement */
+  seen = true;
   /** height of the reflecting surface, set by `follow` */
   plane = 0;
   private fade = 1;
@@ -104,7 +107,7 @@ export class Mirror {
     const k = Math.min(1, Math.max(0, (this.ceiling - h) / (this.ceiling * 0.45))) * this.fade;
     this.on.value = k;
     // drawn once in any case: drivers finish part of their work on a shader only when it is first used
-    if (k <= 0 && this.target.width > 4) {
+    if ((k <= 0 || !this.seen) && this.target.width > 4) {
       this.n = 0;
       return;
     }

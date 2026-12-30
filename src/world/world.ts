@@ -14,7 +14,7 @@ import { TileStore } from './store';
 import { Terrain } from './terrain';
 import type { SurfaceDeps } from './terrain';
 import { TerrainShade } from './shade';
-import { Ocean } from './ocean';
+import { Ocean, ripples } from './ocean';
 import { Waves } from './waves';
 import { DETAIL_N } from './detail';
 
@@ -46,7 +46,14 @@ export class World {
     e.scene.add(terrain.mesh, ocean.mesh);
     e.onOrigin.push((o) => shade.setOrigin(o));
     e.groundAt = (x, z) => Math.max(0, shape.base(x, z));
-    e.prePasses.push((r, dt) => waves.update(r, e.frame.time.value as number, dt));
+    e.prePasses.push((r, dt) =>
+      waves.update(
+        r,
+        e.frame.time.value as number,
+        dt,
+        !water.count ? 0 : ripples(e.camAbs[1], e.frame.pixel.value as number) ? 3 : 2,
+      ),
+    );
   }
   static async create(e: RenderEngine, files: Record<string, Uint8Array>, o: { layers?: number } = {}): Promise<World> {
     const pool = new WorkerPool(
@@ -133,6 +140,10 @@ export class World {
     for (const f of this.onUpdate) f(e.camAbs, dt, time);
   }
 
+  /** Sea, a river or a lake may be in view. */
+  get watery() {
+    return this.water.count > 0 || this.tree.lakes;
+  }
   /** Seconds of flight; every update has a time of its own. */
   clock = 0;
   /** Height of the camera above the ground below it. */

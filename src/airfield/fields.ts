@@ -5,6 +5,7 @@ import type { Airfield } from '../world/design';
 import type { World } from '../world/world';
 import type { StructureKit } from '../city/material';
 import type { LightSprites } from '../render/lights';
+import { put } from '../render/gpu';
 import { LAYER } from '../render/shadows';
 import { AirfieldSurface } from './surface';
 import type { Sent } from '../city/mesh';
@@ -117,7 +118,7 @@ export class Airfields {
     const o = this.w.e.origin;
     l.surface.setOrigin(o);
     if (l === this.near) this.kit.paved.value.copy(l.surface.corner.value);
-    for (const i of l.items) i.o.position.set(i.x - o[0], i.y, i.z - o[2]);
+    for (const i of l.items) put(i.o, i.x - o[0], i.y, i.z - o[2]);
   }
   private tick = 0;
   private readonly seen: V3 = [1e9, 0, 0];

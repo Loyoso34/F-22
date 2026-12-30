@@ -53,6 +53,7 @@ export interface TileResult {
   hi: number;
   sea: boolean;
   land: boolean;
+  lakes: number;
   ms: number;
 }
 export const WORLD_FILES = [
