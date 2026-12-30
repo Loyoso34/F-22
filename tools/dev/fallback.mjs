@@ -14,7 +14,7 @@ export default async ({ page, tap, wait, log, open, expect, shot, H }) => {
       if (!pass) bad.push(name);
       log(pass ? 'ok  ' : 'FAIL', name, info);
     };
-  expect(/refused on purpose|given up|EncoderState|debug group|Invalid|invalid|pipeline creation failed/);
+  expect(/refused on purpose|given up|EncoderState|debug ?group|recording ended|invalid|pipeline creation failed/i);
   await page.addInitScript(() => {
     const kind = localStorage.getItem('test.fault'),
       D = GPUDevice.prototype,

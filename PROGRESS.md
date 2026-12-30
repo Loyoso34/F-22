@@ -79,12 +79,12 @@ Application
 - The device test runs through its eight scenes and shows its report. On the build machine this was done without drawing, so its numbers there mean nothing.
 - Impact, loss screen, replay, scrubbing, restart, saved state and restored flight run in sequence without errors.
 - On an adapter without 32-bit float filtering, which many phones lack, every shader compiles (`tools/dev/strict.mjs`). Before the fix Three.js left out a sampler there and nothing would have been drawn.
-- WebKit's own shader compiler (`wgslc`, built from the sources of WebKitGTK 2.52.6) takes all 144 WGSL modules of the running game and translates them for Metal. The largest needs 5,500 of the 8,192 bytes of variables that Safari allows and Chrome does not check (`tools/dev/wgsl.mjs`).
+- WebKit's own shader compiler (`wgslc`, built from the sources of WebKitGTK 2.52.6) takes all 151 WGSL modules of the running game and translates them for Metal. The largest needs 5,464 of the 8,192 bytes of variables that Safari allows and Chrome does not check (`tools/dev/wgsl.mjs`).
 - The game runs in WebKitGTK 2.52.6, which shares its engine with Safari: it loads, real pointer input starts it and moves the stick, the sound engine plays, nothing throws, and menu, cockpit, islands, city and night look as in Chromium. The layout of 17 screens in both languages has the same elements in the same places, apart from a few pixels of text width. This version of WebKit has no WebGPU, so it drew with WebGL2 (`tools/dev/webkit.py`).
 - Endurance: three rounds through all 13 flights and the menu with WebGL2, with changing cameras, picture quality and replays, flying at up to Mach 1.8. From round 2 to round 3 script memory changes by 0.2 of 46 MB, GPU memory by 0.1 of 362 MB; shader programs stay at 121, textures at 84, page elements at 345; no errors (`tools/dev/soak.mjs`). One more round through all 13 flights on the final bundle: no error, script memory between 40 and 69 MB, GPU memory between 357 and 435 MB, depending on the scenery. With WebGPU, two rounds of a night flight and a landing on the final bundle: the second landing holds 0.7 of 53 MB more script memory and 1.0 of 455 MB more GPU memory than the first; no error, no shader built in flight.
 - Simulation, streaming, effects and cameras take 0.7 to 1.3 ms per frame in the script engine of Safari (WebKitGTK) and 0.6 to 0.9 ms in that of Chromium on the build machine.
 - WebGPU broken in six ways, from a refused shader to drawing that throws in flight: each time the game loads itself again with WebGL2, and a flight goes on within 160 m of where it was (`tools/dev/fallback.mjs`), which also puts the phone away for five minutes while the game is loading: WebGPU stays in use.
-- Every shader is built behind the loading screen, whose bar moves on after each of them (94 programs with WebGL2, 107 pipelines with WebGPU). None followed in flight, in any of the 13 flights.
+- Every shader is built behind the loading screen, whose bar moves on after each of them (96 programs with WebGL2, 113 pipelines with WebGPU). None followed in flight, in any of the 13 flights.
 - WebGPU and WebGL2 draw the same pictures in six compared scenes.
 - Nothing jumps while flying: eighteen views (desert, canyon, street, houses, suburbs from afar, woods, open sea, shallows, wet flight line, street in the rain, city and distant traffic at night, air base at dusk, airport, port, suspension bridge, marina, cumulus) stay the same picture, to 0.04 % of the pixels, when patterns start again after 4096 m, with the origin at another grid point, and in each of the first three frames after it has moved in mid-flight (`tools/dev/wrap.mjs`). The map of cloud shadows, renewed bit by bit in flight, does not differ in a single point from one drawn at once, as far out as it is used. Before this was looked for, the shadows of a suburb flickered on 15 % of the picture for a frame about once a kilometre.
 
@@ -104,9 +104,9 @@ The seconds in the last three rows only compare versions of the same shader with
 GPU memory at the resolution of the phone (2868 x 1320), downtown, every texture and buffer the game asks WebGPU for (`tools/dev/memory.mjs`)
 | Quality level | internal picture | textures | buffers | total | multisampled picture and depth |
 |---|---|---|---|---|---|
-| 0, lowest | 0.40 | 261 MB | 160 MB | 421 MB | 29 MB |
-| 3, start | 0.58 | 299 MB | 158 MB | 457 MB | 61 MB |
-| 6, finest | 0.77 (2208 x 1016) | 344 MB | 162 MB | 506 MB | 108 MB |
+| 0, lowest | 0.40 | 235 MB | 116 MB | 351 MB | 29 MB |
+| 3, start | 0.58 | 273 MB | 116 MB | 389 MB | 61 MB |
+| 6, finest | 0.77 (2208 x 1016) | 317 MB | 116 MB | 433 MB | 108 MB |
 
 The multisampled picture and its depth are never stored: a browser that supports attachments in tile memory alone needs nothing for them, any other the amount in the last column on top.
 
@@ -125,7 +125,7 @@ Asked for by the player: the free camera as default, clouds that are sharp from 
 | Frame time over the city, four places | | -3.5 to +0.1 % |
 | Script time over the city, slowest of 100 frames | 22.0 ms | 19.3 ms |
 | Buildings sent to the GPU in one frame of a quick turn, at most | 7.7 MB | 0.8 MB |
-| GPU memory downtown, quality level 0, 3, 6 | 411, 435, 472 MB | 421, 457, 506 MB |
+| GPU memory downtown, quality level 0, 3, 6 (less today, see above) | 411, 435, 472 MB | 421, 457, 506 MB |
 
 Faults found on the way and mended: the far side of every cloud was missing, because three.js drops what a shader assigns to a second output inside a loop (`tests/outputs.test.ts`); holes in clouds near by; an aircraft as clear as in open air at the edge of a cloud; canopy, exhaust plume and car lights shining through cloud; the free camera turning round by 180 degrees in vertical dives and keeping its spin after a change of camera; a replay ending in another camera than the one in use before; a ring around the aircraft without any houses; blocks of houses arriving all in one frame on a quick turn.
 
@@ -151,7 +151,7 @@ The graphics processor was then taken away by the system; the page answered by l
 | Arrays held by scripts | 465 and 611 MB | 203 and 198 MB |
 | Index ranges not met before, per picture at 20 pictures a second | 41 | 9 |
 
-Ten minutes on that route: the 446 MB are reached after 220 seconds and stay; no error, no pipeline built in flight, nothing left to the garbage collector that has to be destroyed. Five minutes of the same round over the suburbs: 9.3, 10.7 and 8.9 ms of script per picture in the three laps, the same number of draws and triangles.
+Ten minutes on that route: the 446 MB are reached after 220 seconds and stay; no error, no pipeline built in flight, nothing left to the garbage collector that has to be destroyed. Five minutes of the same round over the suburbs: 9.3, 10.7 and 8.9 ms of script per picture in the three laps, the same number of draws and triangles. All thirteen flights twice over with WebGL 2, cameras, quality and replays changing all the time: script memory 43.3 and 43.9 MB, graphics memory 341 and 340 MB on average, 127 shader programs both times, no error. Landing and air show three times over with WebGPU: 39.9 and 40.1 MB, 307 and 308 MB in the last two rounds, no error. No shader was built in flight in either.
 
 **Speed.** Processor time of the page's own thread per picture, six flights, 300 pictures each, both versions taking turns on the same machine, 2868 x 1320, start quality, nothing drawn:
 
@@ -165,7 +165,20 @@ Ten minutes on that route: the 446 MB are reached after 220 seconds and stay; no
 | Night over the city | 11.5 ms | 8.1 ms | 26.1 ms | 13.7 ms |
 | All six | 9.5 ms | 6.5 ms | 22.9 ms | 12.6 ms |
 
-The slowest 0.1 % went from 31.6 to 15.5 ms. This is the share of the processor; how long the graphics processor of a phone or a PC takes was not measured, because the build machine has none.
+The slowest 0.1 % went from 31.6 to 15.5 ms. This is the share of the processor. How long the graphics processor of a phone or a PC takes was not measured, because the build machine has none; what it is given to do can be counted:
+
+| Per picture, before and now | render passes | uploads of parameters and vertices | triangles, million | vertex and index buffers held |
+|---|---|---|---|---|
+| Downtown | 81, 61 | 452, 88 | 1.10, 1.12 | 156, 108 MB |
+| Suburbs | 81, 61 | 536, 105 | 1.61, 1.37 | 199, 128 MB |
+| Coast | 81, 61 | 436, 87 | 0.86, 0.87 | 185, 87 MB |
+| Air base | 81, 61 | 550, 111 | 1.70, 1.54 | 174, 104 MB |
+| High above clouds | 80, 45 | 381, 82 | 0.44, 0.45 | 147, 75 MB |
+| Night over the city | 81, 61 | 471, 95 | 1.76, 1.69 | 166, 117 MB |
+
+In the suburbs the ground shader also runs for 26 % fewer points, because terrain is drawn from near to far. The number of draws hardly changed (500 and 509 in the suburbs); a draw costs less now.
+
+**Pictures before and after** differ by more than 2 of 255 steps in 0.02 to 1.4 % of the points in fifteen views of city, streets, suburbs, fields, port and marina, by day and by night, eight of them compared with both interfaces. Looked at one by one, these are cars and boats that have moved on and single points on edges. Resolution, view distances, density of buildings and trees, clouds, sea and shadows were not reduced.
 
 ## Remaining
 - Phone: device test, 20-minute session, listening test, tilt control, legibility of the displays at arm's length.
