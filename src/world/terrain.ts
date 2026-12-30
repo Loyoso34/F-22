@@ -34,6 +34,7 @@ import {
 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import { dataTexture, rawMaterial } from '../render/gpu';
+import type { Placed } from '../render/graph';
 import type { Mirror } from '../render/mirror';
 import { foliage, retro } from '../render/lighting';
 import type { Lighting } from '../render/lighting';
@@ -133,6 +134,10 @@ export class Terrain {
     this.mesh.renderOrder = 10;
     this.mesh.matrixAutoUpdate = false;
     this.mesh.name = 'terrain';
+    (this.mesh as Placed).fit = ({ stretch }) => {
+      this.patches.view(stretch > 1);
+      return true;
+    };
   }
   build() {
     this.mesh.material = this.material();

@@ -228,7 +228,9 @@ const LANES: [Kind, [number, number][], number][] = [
   ],
 ];
 const MAX = 96,
-  STRIDE = 12;
+  STRIDE = 12,
+  /** Wakes are laid over the waves up to here, and farther away simply on the water. */
+  WAKES = 1500;
 interface Unit {
   k: Kind;
   c: Course | null;
@@ -254,11 +256,13 @@ export class Boats {
     cast: THREE.Mesh | null;
     n: number;
   }[] = [];
+  /** those nearby and those far away */
   private readonly wakes: {
     buf: THREE.InstancedInterleavedBuffer;
     geo: THREE.InstancedBufferGeometry;
     mesh: THREE.Mesh;
-  };
+    n: number;
+  }[];
   private readonly lamps: THREE.Mesh;
   private readonly lampBuf: Float32Array;
   private readonly lampAttr: THREE.InstancedInterleavedBuffer;
@@ -329,29 +333,33 @@ export class Boats {
         }
         this.sets.push({ k, lod, buf, geo, mesh, cast: c, n: 0 });
       }
-    // wakes: one grid, finer near the boat
-    const NU = 40,
-      NV = 10,
-      P: number[] = [],
-      I: number[] = [];
-    for (let u = 0; u <= NU; u++) for (let v = 0; v <= NV; v++) P.push(u / NU, (v / NV) * 2 - 1, 0);
-    for (let u = 0; u < NU; u++)
-      for (let v = 0; v < NV; v++) {
-        const a = u * (NV + 1) + v;
-        I.push(a, a + 1, a + NV + 2, a, a + NV + 2, a + NV + 1);
-      }
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3));
-    g.setIndex(I);
-    const buf = this.buffer(),
-      geo = Boats.instanced(g, buf),
-      mesh = new THREE.Mesh(geo, this.wakeMaterial());
-    mesh.layers.set(LAYER.MAIN);
-    mesh.frustumCulled = false;
-    mesh.renderOrder = 32;
-    mesh.name = 'wakes';
-    root.add(mesh);
-    this.wakes = { buf, geo, mesh };
+    // wakes: a grid that is finer near the boat, and a plain one for those far away
+    const water = this.wakeMaterial();
+    this.wakes = [
+      [40, 10],
+      [14, 4],
+    ].map(([NU, NV]) => {
+      const P: number[] = [],
+        I: number[] = [];
+      for (let u = 0; u <= NU; u++) for (let v = 0; v <= NV; v++) P.push(u / NU, (v / NV) * 2 - 1, 0);
+      for (let u = 0; u < NU; u++)
+        for (let v = 0; v < NV; v++) {
+          const a = u * (NV + 1) + v;
+          I.push(a, a + 1, a + NV + 2, a, a + NV + 2, a + NV + 1);
+        }
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3));
+      g.setIndex(I);
+      const buf = this.buffer(),
+        geo = Boats.instanced(g, buf),
+        mesh = new THREE.Mesh(geo, water);
+      mesh.layers.set(LAYER.MAIN);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 32;
+      mesh.name = 'wakes';
+      root.add(mesh);
+      return { buf, geo, mesh, n: 0 };
+    });
     const L = new LightList();
     for (let k = 0; k < MAX * 2; k++) L.add(0, -100, 0, LC.white, 0);
     this.lamps = sprites.make(L.done(), 1e6, true);
@@ -563,12 +571,11 @@ export class Boats {
   private update(c: V3, dt: number) {
     const o = this.w.e.origin,
       night = (this.w.e.frame.night.value as number) > 0.02,
-      wk = this.wakes.buf.array as Float32Array,
       wd = this.w.waves.state.dir;
     this.windH.value.set(Math.cos(wd), Math.sin(wd));
-    let nw = 0,
-      nl = 0;
+    let nl = 0;
     for (const s of this.sets) s.n = 0;
+    for (const s of this.wakes) s.n = 0;
     this.count = 0;
     for (const u of this.units) {
       const K = KINDS[u.k];
@@ -599,7 +606,8 @@ export class Boats {
       this.count++;
       const S = this.setOf(u.k, d < K.near ? 0 : 1);
       if (S.n < MAX) this.record(S.buf.array as Float32Array, S.n++, u, o);
-      if (u.c && d < 14000 && nw < MAX) this.record(wk, nw++, u, o);
+      const W = this.wakes[d < WAKES ? 0 : 1];
+      if (u.c && d < 14000 && W.n < MAX) this.record(W.buf.array as Float32Array, W.n++, u, o);
       if (night && nl < MAX * 2 - 2) {
         const H = K.L > 100 ? 44 : 1.5 + K.L * 0.22,
           port = -dx * u.hz + dz * u.hx > 0;
@@ -632,9 +640,11 @@ export class Boats {
       if (s.cast) s.cast.visible = s.n > 0;
       if (s.n) send(s.buf, s.n, STRIDE);
     }
-    this.wakes.geo.instanceCount = nw;
-    this.wakes.mesh.visible = nw > 0;
-    if (nw) send(this.wakes.buf, nw, STRIDE);
+    for (const s of this.wakes) {
+      s.geo.instanceCount = s.n;
+      s.mesh.visible = s.n > 0;
+      if (s.n) send(s.buf, s.n, STRIDE);
+    }
     this.lamps.visible = night && nl > 0;
     if (nl) {
       (this.lamps.geometry as THREE.InstancedBufferGeometry).instanceCount = nl;

@@ -55,7 +55,7 @@ const FULL = [720, 1040],
 const FINE = 43;
 /** Pieces with less surface than this many points of a picture stay out of it: details, and whole buildings far away. */
 const SPECK = 4,
-  DOT = 1.5;
+  DOT = 2.5;
 /** Breakwaters built of single stones are only drawn in full up to here. */
 const HEAVY = 720;
 /**

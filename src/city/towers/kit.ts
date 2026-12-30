@@ -34,7 +34,7 @@ export class Site {
   }
   /** Points for a round outline that has `n` of them close by. */
   seg(n: number) {
-    return Math.max(8, Math.round(n * [1, 0.7, 0.42, 0.3][this.lod]));
+    return Math.max(8, Math.round(n * [1, 0.55, 0.32, 0.24][this.lod]));
   }
   /** Walls with their balconies. */
   shaft(rings: readonly Ring[], o: Omit<Skin, 'seed'>) {
@@ -173,7 +173,7 @@ export function pool(s: Site, outline: P2[], y: number, h = 0.5, col = 45, edge 
 /** Bed with a rim: lawn, hedge or shrubs. */
 export function bed(s: Site, outline: P2[], y: number, h = 0.5, kind: number = MAT.LAWN, last = 1) {
   const { b, id } = s,
-    p = thin(outline, s.lod ? 8 : 14);
+    p = thin(outline, [14, 8, 5, 5][s.lod]);
   s.upto(last, () => {
     b.use(kind, kind === MAT.LAWN ? 32 : 33, id);
     fill(b, p, y + h);
