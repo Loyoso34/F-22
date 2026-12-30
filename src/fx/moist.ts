@@ -3,23 +3,42 @@ import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
 import type { Sky } from '../weather/environment';
 
-/** How strongly each kind of condensation shows, 0..1. */
+/** What the air around the aircraft does with its water. The first four are suctions as multiples of `criticalSuction`: cloud stands where they exceed 1. */
 export interface Moisture {
-  /** sheet over the wing */
+  /** over the wing as a whole */
   wing: number;
+  /** right behind the leading edge */
+  edge: number;
   /** cores of vortices from the forebody and wing root */
   core: number;
-  /** wing tip vortices */
-  tip: number;
-  /** transonic cloud around the body */
+  /** around the body close to the speed of sound */
   shock: number;
+  /** how much of the flow over the wing is that close to the speed of sound, 0..1 */
+  sonic: number;
+  /** vortices from the ends of the wings, and from those of fins and tailplanes, 0..1 */
+  tip: number;
+  fin: number;
+  /** water vapour in g/m3 */
+  water: number;
   /** exhaust trail at altitude and how long it lasts in seconds */
   trail: number;
   life: number;
   /** relative humidity of the air 0..1 */
   rh: number;
 }
-export const newMoisture = (): Moisture => ({ wing: 0, core: 0, tip: 0, shock: 0, trail: 0, life: 30, rh: 0.6 });
+export const newMoisture = (): Moisture => ({
+  wing: 0,
+  edge: 0,
+  core: 0,
+  shock: 0,
+  sonic: 0,
+  tip: 0,
+  fin: 0,
+  water: 0,
+  trail: 0,
+  life: 30,
+  rh: 0.6,
+});
 
 /** Relative humidity at a height: moist up to the cloud base, near saturation in the cloud layer, dry above. */
 export function humidity(w: Sky, alt: number, cloud: number): number {
@@ -44,6 +63,22 @@ export function supersaturation(rh: number, T: number, m: number, cp: number): n
     t = T * p ** (2 / 7);
   return rh * p * Math.exp(5423 * (1 / t - 1 / T));
 }
+/**
+ * Suction, as a multiple of the dynamic pressure, from which cloud shows around the aircraft. The air is past the aircraft again after
+ * a few hundredths of a second: too little time for all of the vapour to settle on dust, so it takes more than just reaching saturation.
+ */
+export function criticalSuction(rh: number, T: number, m: number): number {
+  const NEED = 1.8;
+  let a = 0,
+    b = m > 0.1 ? 0.78 / (0.7 * m * m) : 0;
+  if (supersaturation(rh, T, m, -b) < NEED) return Infinity;
+  for (let i = 0; i < 20; i++) {
+    const c = (a + b) / 2;
+    if (supersaturation(rh, T, m, -c) < NEED) a = c;
+    else b = c;
+  }
+  return b;
+}
 /** Warmest air (K) in which engine exhaust still freezes into a trail, after Schmidt and Appleman. */
 export function contrailLimit(p: number, rh: number): number {
   const G = (1.25 * 1004 * p) / (0.622 * 43.2e6 * 0.68),
@@ -61,25 +96,22 @@ export function moisture(v: Snapshot, w: Sky, cloud: number, patch: number, o: M
     T = v[CH.temp],
     CL = Math.abs(v[CH.CL]),
     a = Math.abs(v[CH.alpha]),
-    rh = (o.rh = Math.min(1, humidity(w, v[CH.y], cloud) * (0.93 + 0.14 * patch))),
-    fast = smooth(55, 95, v[CH.tas]) * smooth(0.5, 6, vapourDensity(rh, T));
+    rh = (o.rh = Math.min(1, humidity(w, v[CH.y], cloud) * (0.91 + 0.18 * patch))),
+    fast = smooth(55, 95, v[CH.tas]);
   // attached flow gives way to strong vortices over the wing as the angle of attack grows
   const vort = smooth(0.14, 0.45, a),
-    cpWing = -(0.3 + 1.05 * CL + 0.5 * vort * CL),
-    cpCore = -(0.45 + 1.9 * CL + 1.3 * vort),
-    cpTip = -(0.35 + 2.7 * CL * (1 - 0.35 * vort));
-  // droplets grow with the logarithm of the supersaturation
-  const lg = (cp: number) => Math.log10(Math.max(1e-3, supersaturation(rh, T, m, cp)));
-  o.wing = smooth(0.75, 1.7, lg(cpWing)) * fast;
-  o.core = smooth(0.9, 2.4, lg(cpCore)) * smooth(0.1, 0.25, a) * fast;
-  o.tip = smooth(1.0, 2.1, lg(cpTip)) * smooth(0.25, 0.6, CL) * fast;
-  // around Mach 1 the whole body carries a region of low pressure that ends in a shock; only moist air shows it, and only in patches
-  o.shock =
-    fast *
-    smooth(11, 19, supersaturation(rh, T, m, -0.74)) *
-    smooth(0.905, 0.955, m) *
-    smooth(1.045, 0.995, m) *
-    smooth(0.35, 0.75, patch);
+    k = fast / criticalSuction(rh, T, m);
+  o.water = vapourDensity(rh, T);
+  // close to the speed of sound the flow over a wing speeds up until a shock stops it, however little the wing carries
+  o.sonic = smooth(0.86, 0.93, m) * smooth(1.25, 1.1, m);
+  o.wing = lerp(0.1 + 0.85 * CL + 0.55 * vort * CL, 0.26 + 0.9 * CL, o.sonic) * k;
+  o.edge = (0.05 + 1.1 * CL * (1 - 0.4 * vort)) * (1 - 0.7 * o.sonic) * k;
+  o.core = (0.25 + 1.9 * CL + 3 * vort) * smooth(0.05, 0.17, a) * k;
+  const ends = (0.1 + 2.1 * CL * (1 - 0.35 * vort)) * k;
+  o.tip = smooth(1.1, 3.6, ends) * smooth(0.2, 0.5, CL);
+  o.fin = 0.3 * smooth(2.2, 4.5, ends);
+  // around Mach 1 the whole body carries a region of low pressure that ends in a shock: in level flight only very moist air shows it
+  o.shock = (0.29 + 0.5 * CL) * smooth(0.92, 0.985, m) * smooth(1.07, 1.01, m) * k;
   // the warm offset of a tropical surface is gone near the tropopause
   const cold = contrailLimit(v[CH.press], rh) - (T - (w.dT + 2) * smooth(4000, 10500, v[CH.y])),
     run = Math.max(v[CH.ffL], v[CH.ffR]) > 0.05 ? 1 : 0;

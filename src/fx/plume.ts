@@ -152,6 +152,11 @@ export class Plumes {
     e.scene.add(this.root);
     this.jet.visible = this.burner.visible = this.halo.visible = false;
   }
+  /** Seen from behind, the jets lie in front of the cloud around the aircraft and are drawn after it, otherwise before it. */
+  set nearer(on: boolean) {
+    this.burner.renderOrder = on ? 62 : 43.9;
+    this.jet.renderOrder = on ? 62.1 : 44;
+  }
   /** A new flight: the flames start as the engines are, without lighting up first. */
   reset() {
     this.fresh = true;

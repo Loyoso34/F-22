@@ -856,6 +856,13 @@ export class AircraftVisual {
       return m;
     });
   }
+  /** Airframe and canopy once more in every level of detail, for something thin right in front of them, each with the mesh it goes with. */
+  skins(material: (clip: N, local: N) => THREE.NodeMaterial) {
+    const v = this.vertex(),
+      mat = material(v.clip, v.local),
+      all = (g: string) => this.lods.get(g)!.map((of) => ({ mesh: new THREE.Mesh(of.geometry, mat), of }));
+    return { air: all('air'), glass: all('glass') };
+  }
   get gearShown() {
     return this.lods.get('gear')!.some((m) => m.visible);
   }

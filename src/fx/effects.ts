@@ -37,7 +37,9 @@ export class Effects implements Follower {
   private acc = [0, 0, 0, 0];
   private readonly q = new THREE.Quaternion();
   private readonly v = new THREE.Vector3();
-  private readonly at: V3[] = Array.from({ length: 4 }, () => [0, 0, 0] as V3);
+  private readonly at: V3[] = Array.from({ length: 2 }, () => [0, 0, 0] as V3);
+  private readonly ends: V3[] = TIPS.map(() => [0, 0, 0] as V3);
+  private readonly spin = TIPS.map(() => 0);
   /** seconds the wreck keeps burning, and since the impact */
   private burn = 0;
   private blaze = 0;
@@ -52,9 +54,10 @@ export class Effects implements Follower {
     this.rain = new Rain(e);
     this.tips = new Trails(
       e,
-      2,
-      { n: 84, gap: 3.2, w0: 0.1, grow: 0.26, depth: 1.5, twist: 0.1, onset: 0.012 },
+      TIPS.length,
+      { n: 84, gap: 3.2, w0: 0.11, grow: 0.22, depth: 1.4, twist: 0.85, onset: 0.01 },
       'tip vortices',
+      TIPS.map((t) => t[3]),
     );
     this.contrails = new Trails(
       e,
@@ -62,6 +65,7 @@ export class Effects implements Follower {
       { n: 200, gap: 60, w0: 0.9, grow: 1.9, depth: 5, twist: 0, onset: 0.13 },
       'contrails',
     );
+    this.plumes.haze.add(this.vapour.hold);
     e.beforeMain.push((r) => this.plumes.distort(r));
   }
   private rnd() {
@@ -83,7 +87,7 @@ export class Effects implements Follower {
     this.sparks.reset();
     this.debris.reset();
     this.burn = 0;
-    this.wet.wing = this.wet.core = this.wet.shock = 0;
+    this.wet.wing = this.wet.edge = this.wet.core = this.wet.shock = 0;
   }
 
   event(ev: SimEvent, s: Session) {
@@ -239,22 +243,26 @@ export class Effects implements Follower {
     const o = this.wet,
       dead = v[CH.crashed] > 0.5 ? 0 : 1;
     // vapour forms at once and lingers a moment
-    for (const q of ['wing', 'core', 'shock', 'tip', 'trail'] as const)
+    for (const q of ['wing', 'edge', 'core', 'shock', 'tip', 'fin', 'trail'] as const)
       o[q] = dt > 0 ? damp(o[q], _m[q] * dead, _m[q] > o[q] ? 14 : 6, dt) : o[q];
     o.life = _m.life;
     o.rh = _m.rh;
-    this.vapour.update(o, v[CH.alpha], v[CH.beta], v[CH.tas], dt);
+    o.water = _m.water;
+    o.sonic = _m.sonic;
+    this.vapour.update(v, o, s.acPos, this.q, dt);
     const m = s.sim.wind.mean,
       wind: V3 = [m[0], -0.3, m[2]];
-    const L = ac.man.lights,
-      N0 = ac.man.nozzle;
+    const N0 = ac.man.nozzle;
     this.tips.sun.value = this.contrails.sun.value = 1;
-    this.world(v, [L.nav_L[0] + 0.05, L.nav_L[1], L.nav_L[2] + 1.1], this.at[0]);
-    this.world(v, [L.nav_R[0] - 0.05, L.nav_R[1], L.nav_R[2] + 1.1], this.at[1]);
-    this.world(v, [-N0.exit[0], N0.exit[1], N0.exit[2]], this.at[2]);
-    this.world(v, N0.exit, this.at[3]);
+    TIPS.forEach((t, i) => this.world(v, t, this.ends[i]));
+    this.world(v, [-N0.exit[0], N0.exit[1], N0.exit[2]], this.at[0]);
+    this.world(v, N0.exit, this.at[1]);
+    const late = this.vapour.order > 0;
+    this.plumes.nearer = this.tips.nearer = late;
     if (dt > 0) {
-      this.tips.update(this.at, [o.tip, o.tip], 0.5 + 1.3 * smooth(0.6, 0.95, o.rh), wind, dt);
+      const lean = clamp(v[CH.beta] * 1.2 + v[CH.p] * 0.06, -0.4, 0.4);
+      TIPS.forEach((t, i) => (this.spin[i] = sat((i < 2 ? o.tip : o.fin) * (1 + (t[0] < 0 ? -lean : lean)))));
+      this.tips.update(this.ends, this.spin, 0.5 + 1.3 * smooth(0.6, 0.95, o.rh), wind, dt);
       // a flight that begins at cruising height has a contrail behind it from the first moment
       const past =
         this.fresh && v[CH.tas] > 100 && Math.abs(v[CH.nz] - 1) < 0.4
@@ -262,7 +270,7 @@ export class Effects implements Follower {
           : undefined;
       this.fresh = false;
       if (past) o.trail = past.k;
-      this.contrails.update([this.at[2], this.at[3]], [o.trail, o.trail], o.life, wind, dt, past);
+      this.contrails.update(this.at, [o.trail, o.trail], o.life, wind, dt, past);
       this.ground(v, s, dt, pos);
     }
     // the fireball lights up its surroundings, then the flames flicker on
@@ -417,4 +425,13 @@ export class Effects implements Follower {
     }
   }
 }
+/** Where vortices leave the aircraft, in its axes, and how thick they are: ends of the wings, of the fins and of the tailplanes. */
+const TIPS: [number, number, number, number][] = [
+  [-6.77, -0.03, 3.35, 1],
+  [6.77, -0.03, 3.35, 1],
+  [-3.05, 3.26, 5.4, 0.45],
+  [3.05, 3.26, 5.4, 0.45],
+  [-4.42, 0.315, 7.85, 0.45],
+  [4.42, 0.315, 7.85, 0.45],
+];
 const _m = newMoisture();
