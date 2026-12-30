@@ -25,7 +25,7 @@ Open the published page in Safari, turn the phone sideways and tap once to start
 | Control | Where |
 |---|---|
 | Throttle | Left thumb, vertical slider with detents at idle, military power and full afterburner. Move the thumb to the right, away from the slider, for fine steps |
-| Stick | Right thumb. Pull down to raise the nose. Floating or fixed, adjustable sensitivity, dead zone and curve, or tilt control |
+| Stick | Right thumb. Pull down to raise the nose. Stands in a fixed place, adjustable sensitivity, dead zone and curve, or tilt control |
 | Rudder, wheel brakes, air brake, gear | Slider and buttons near the thumbs |
 | Look around | Drag on the free part of the screen, pinch to zoom, double-tap to re-centre |
 | Cameras | A flight starts with the free camera: drag to go around the aircraft. The camera button steps through all nine |

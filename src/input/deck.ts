@@ -41,8 +41,8 @@ export class Deck {
   private travel = 0;
   private thrHeld = false;
   private home = { x: 0, y: 0 };
-  private readonly origin = { x: 0, y: 0 };
-  private R = 62;
+  /** how far the knob goes from the centre */
+  private R = 60;
   private H = 220;
   private lastTap = 0;
   private lastText = '';
@@ -113,43 +113,27 @@ export class Deck {
   /** Measure after the deck becomes visible, on rotation, and when the size setting changes. */
   layout() {
     this.root.style.setProperty('--k', String(this.set.size));
-    this.root.classList.toggle('fixed', this.set.stick === 'fixed');
-    const m = this.base.style.transform;
-    this.base.style.transform = '';
     const b = this.base.getBoundingClientRect();
-    this.base.style.transform = m;
     this.home.x = b.left + b.width / 2;
     this.home.y = b.top + b.height / 2;
-    this.R = b.width / 2 - 14;
+    this.R = (b.width - this.knob.offsetWidth) / 2 - 1;
     this.H = this.thrBox.clientHeight - 26;
-    this.place(0, 0, 0, 0);
+    if (!this.c.stickHeld) this.place(0, 0);
   }
 
-  private place(bx: number, by: number, kx: number, ky: number) {
-    T(this.base, `translate3d(${bx.toFixed(1)}px,${by.toFixed(1)}px,0)`);
-    T(this.knob, `translate3d(${kx.toFixed(1)}px,${ky.toFixed(1)}px,0)`);
+  private place(x: number, y: number) {
+    T(this.knob, `translate3d(${x.toFixed(1)}px,${y.toFixed(1)}px,0)`);
   }
   private stick(el: HTMLElement): TouchControl {
+    // the ring stands still; only the knob goes to the thumb, up to the travel that keeps all of it inside the ring
     const upd = (f: Finger) => {
-      const c = this.c,
-        R = this.R,
-        o = this.origin;
-      let dx = f.x - o.x,
-        dy = f.y - o.y;
-      const d = hyp(dx, dy);
-      if (this.set.stick === 'float' && d > R * 1.4) {
-        const k = 1 - (R * 1.4) / d;
-        o.x += dx * k;
-        o.y += dy * k;
-        dx = f.x - o.x;
-        dy = f.y - o.y;
-      }
-      const m = Math.max(1, hyp(dx, dy) / R);
-      dx /= m;
-      dy /= m;
-      c.stickX = dx / R;
-      c.stickY = dy / R;
-      this.place(o.x - this.home.x, o.y - this.home.y, dx, dy);
+      const R = this.R,
+        dx = f.x - this.home.x,
+        dy = f.y - this.home.y,
+        m = Math.max(R, hyp(dx, dy));
+      this.c.stickX = dx / m;
+      this.c.stickY = dy / m;
+      this.place(this.c.stickX * R, this.c.stickY * R);
     };
     return {
       el,
@@ -157,9 +141,6 @@ export class Deck {
         if (this.c.stickHeld) return;
         this.c.stickHeld = true;
         this.stickId = f.id;
-        const fl = this.set.stick === 'float';
-        this.origin.x = fl ? clamp(f.x, this.R, innerWidth - this.R * 0.6) : this.home.x;
-        this.origin.y = fl ? clamp(f.y, this.R, innerHeight - this.R * 0.6) : this.home.y;
         this.base.classList.add('held');
         upd(f);
       },
@@ -172,7 +153,7 @@ export class Deck {
         this.c.stickHeld = false;
         this.c.stickX = this.c.stickY = 0;
         this.base.classList.remove('held');
-        this.place(0, 0, 0, 0);
+        this.place(0, 0);
         if (!lost && f.travel < 7 && performance.now() - f.t0 < 220) this.onTap?.(f.x, f.y);
       },
     };

@@ -15,7 +15,6 @@ export interface Settings {
   deadzone: number;
   curve: number;
   invert: boolean;
-  stick: 'float' | 'fixed';
   size: number;
   tilt: boolean;
   tiltGain: number;
@@ -42,7 +41,6 @@ export const DEFAULTS: Settings = {
   deadzone: 0.05,
   curve: 0.45,
   invert: false,
-  stick: 'float',
   size: 1,
   tilt: false,
   tiltGain: 1,

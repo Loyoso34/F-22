@@ -236,7 +236,7 @@ export class Game {
     if (all || k === 'timeFlow') s.env.timeScale = v.timeFlow ? 1 : 0;
     if ((all || k === 'strain') && s.vision) s.vision.gain = v.strain ? 1 : 0;
     if (all || k === 'motionBlur') s.motionBlur = v.motionBlur ? 1 : 0;
-    if (k === 'size' || k === 'stick') this.deck.layout();
+    if (k === 'size') this.deck.layout();
     if (k === 'api') {
       this.goOn = true;
       location.reload();

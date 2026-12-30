@@ -88,21 +88,6 @@ export class SettingsSheet {
       num('sensitivity', 'sensitivity', 0.4, 1.6, 0.05, pct);
       num('deadzone', 'deadzone', 0, 0.25, 0.01, pct);
       num('curve', 'curve', 0, 1, 0.05, pct);
-      R.append(
-        h(
-          'div',
-          { class: 'row two' },
-          label('stickmode'),
-          segments(
-            [
-              ['float', 's.float'],
-              ['fixed', 's.fixed'],
-            ],
-            v.stick,
-            (x) => s.set('stick', x),
-          ).el,
-        ),
-      );
       num('size', 'size', 0.8, 1.3, 0.05, pct);
       bool('invert', 'invert');
       bool('lookReturn', 'lookReturn');
