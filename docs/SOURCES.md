@@ -60,6 +60,47 @@ Results of the automated tests and probes, for comparison with the public statem
 | Peak load factor | 9.3 g |
 | Sustained angle of attack | above 60° with vectoring |
 
+## Photographs
+
+Exhaust and condensation were built from photographs of the real aircraft on Wikimedia Commons: shape, colour, brightness and transparency of the jet, where cloud begins on the wing, how it frays, what the cone near the speed of sound looks like. They were only looked at. No part of them is in the simulator. Films could not be studied: a search on Wikimedia Commons found none, and other sites could not be reached from this environment.
+
+Afterburner, by day, at dusk and at night, from the side, from behind, from below, on take-off and in fast turns:
+
+- [F22 Raptor - Afterburner (4811646812)](https://commons.wikimedia.org/wiki/File:F22_Raptor_-_Afterburner_%284811646812%29.jpg), Mark Kent, CC BY-SA 2.0
+- [F-22 Raptor afterburner](https://commons.wikimedia.org/wiki/File:F-22_Raptor_afterburner.jpg), Kogo, GFDL
+- [F22 Raptour - Afterburner (4811066201)](https://commons.wikimedia.org/wiki/File:F22_Raptour_-_Afterburner_%284811066201%29.jpg), Mark Kent, CC BY-SA 2.0
+- [F22 Raptour - Afterburner 2 (4811066551)](https://commons.wikimedia.org/wiki/File:F22_Raptour_-_Afterburner_2_%284811066551%29.jpg), Mark Kent, CC BY-SA 2.0
+- [F22 Raptour - Afterburner 3 (4811691574)](https://commons.wikimedia.org/wiki/File:F22_Raptour_-_Afterburner_3_%284811691574%29.jpg), Mark Kent, CC BY-SA 2.0
+- [F22 Raptour - Afterburner 4 (4811067345)](https://commons.wikimedia.org/wiki/File:F22_Raptour_-_Afterburner_4_%284811067345%29.jpg), Mark Kent, CC BY-SA 2.0
+- [F-22 Raptor Captivates Crowds at Cold Lake Airshow (9876715)](https://commons.wikimedia.org/wiki/File:F-22_Raptor_Captivates_Crowds_at_Cold_Lake_Airshow_%289876715%29.jpg), U.S. Department of Defense, public domain
+- [F-22 Raptor Captivates Crowds at Cold Lake Airshow (9876716)](https://commons.wikimedia.org/wiki/File:F-22_Raptor_Captivates_Crowds_at_Cold_Lake_Airshow_%289876716%29.jpg), U.S. Department of Defense, public domain
+- [US Navy 050514-N-0295M-014](https://commons.wikimedia.org/wiki/File:US_Navy_050514-N-0295M-014_A_U.S._Air_Force_F-A-22_Raptor_climbs_into_the_air_in_afterburner_as_it_takes_flight_prior_to_the_U.S._Air_Force_Heritage_Flight_at_the_2005_Air_Power_over_Hampton_Roads_air_show.jpg), U.S. Navy, public domain
+- [F-22F119](https://commons.wikimedia.org/wiki/File:F-22F119.JPG), U.S. Air Force, public domain
+- [160411-F-DY859-368 (25916313854)](https://commons.wikimedia.org/wiki/File:160411-F-DY859-368_%2825916313854%29.jpg), Alex Echols, U.S. Air Force, public domain
+- [High speed turn with afterburners on and vapor burning off (7674476580)](https://commons.wikimedia.org/wiki/File:High_speed_turn_with_afterburners_on_and_vapor_burning_off_%287674476580%29.jpg), Frank Kovalchek, CC BY 2.0
+- [F22afterburneratAirventure](https://commons.wikimedia.org/wiki/File:F22afterburneratAirventure.jpg), see the page, CC BY-SA 4.0
+- [A F-22 Raptor performs a vertical take off (33048702564)](https://commons.wikimedia.org/wiki/File:A_F-22_Raptor_performs_a_vertical_take_off_%2833048702564%29.jpg), Cody Miller, U.S. Air Force, public domain
+- [Cope Taufan 140610-F-XT249-190](https://commons.wikimedia.org/wiki/File:Cope_Taufan_140610-F-XT249-190.jpg), Jason Robertson, U.S. Air Force, public domain
+- [130302-F-MQ656-290 (8525076463)](https://commons.wikimedia.org/wiki/File:130302-F-MQ656-290_%288525076463%29.jpg), U.S. Pacific Air Forces, CC BY 2.0
+- [F-22 Raptor 422d Test and Evaluation Squadron (16109985899)](https://commons.wikimedia.org/wiki/File:F-22_Raptor_422d_Test_and_Evaluation_Squadron_%2816109985899%29.jpg), Tomás Del Coro, CC BY-SA 2.0
+- [F22 Raptor - RIAT 2017 (35649567534)](https://commons.wikimedia.org/wiki/File:F22_Raptor_-_RIAT_2017_%2835649567534%29.jpg), Airwolfhound, CC BY-SA 2.0
+- [Lockheed Martin F-22 Raptor (20082469931)](https://commons.wikimedia.org/wiki/File:Lockheed_Martin_F-22_Raptor_%2820082469931%29.jpg), wallycacsabre, CC BY 2.0
+- [F-22 Raptor flies over Nellis AFB (24834689820)](https://commons.wikimedia.org/wiki/File:F-22_Raptor_flies_over_Nellis_AFB_%2824834689820%29.jpg), U.S. Air Force, public domain
+
+Condensation over the wings, vortices and vapour cones:
+
+- [USS John C. Stennis Participates in Northern Edge 2009 DVIDS182637](https://commons.wikimedia.org/wiki/File:USS_John_C._Stennis_Participates_in_Northern_Edge_2009_DVIDS182637.jpg), U.S. Navy, public domain
+- [F-22 Raptor in condensation as it departs Tinian](https://commons.wikimedia.org/wiki/File:F-22_Raptor_in_condensation_as_it_departs_Tinian.jpg), Hailey Staker, U.S. Air Force, public domain
+- [F-22 Raptor Demonstration Team during the Air Power over Hampton Roads air show](https://commons.wikimedia.org/wiki/File:F-22_Raptor_Demonstration_Team_during_the_Air_Power_over_Hampton_Roads_air_show.jpg), Chloe Shanes, U.S. Air Force, public domain
+- [This looks like something out of Star Wars (7674499318)](https://commons.wikimedia.org/wiki/File:This_looks_like_something_out_of_Star_Wars_%287674499318%29.jpg), Frank Kovalchek, CC BY 2.0
+- [Cool shot of an F-22 Raptor with vapor burnoff (7674481990)](https://commons.wikimedia.org/wiki/File:Cool_shot_of_an_F-22_Raptor_with_vapor_burnoff_%287674481990%29.jpg), Frank Kovalchek, CC BY 2.0
+- [Something I will never tire of watching or listening to (7674502244)](https://commons.wikimedia.org/wiki/File:Something_I_will_never_tire_of_watching_or_listening_to_%287674502244%29.jpg), Frank Kovalchek, CC BY 2.0
+- [Wow - I love this shot! The F-22 was probably a mile away (7674489440)](https://commons.wikimedia.org/wiki/File:Wow_-_I_love_this_shot%21_The_F-22_was_probably_a_mile_away_%287674489440%29.jpg), Frank Kovalchek, CC BY 2.0
+- [RIAT 2016 (28204767046)](https://commons.wikimedia.org/wiki/File:RIAT_2016_%2828204767046%29.jpg), Rob Schleiffert, CC BY-SA 2.0
+- [F22 Raptor - RIAT 2016 (28422712746)](https://commons.wikimedia.org/wiki/File:F22_Raptor_-_RIAT_2016_%2828422712746%29.jpg), Airwolfhound, CC BY-SA 2.0
+- [Lockheed Martin F-22A Raptor 10 (4816647882)](https://commons.wikimedia.org/wiki/File:Lockheed_Martin_F-22A_Raptor_10_%284816647882%29.jpg), Ronnie Macdonald, CC BY 2.0
+- [F-22 Raptor vapor trails](https://commons.wikimedia.org/wiki/File:F-22_Raptor_vapor_trails.jpg), Jason R. Williams, U.S. Navy, public domain
+
 ## Methods from the literature
 
 - Sky: S. Hillaire, *A Scalable and Production Ready Sky and Atmosphere Rendering Technique*, 2020.
