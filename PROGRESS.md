@@ -189,5 +189,6 @@ In the suburbs the ground shader also runs for 26 % fewer points, because terrai
 - Building the road network takes about 0.3 s per thread while loading.
 
 ## How to continue
+- The owner asked (2026-12-30) that every finished and checked update go into the public game: pull request into `main`, merge, and the Pages workflow publishes it.
 - `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time; `bench.mjs`, `life.mjs`, `strict.mjs`, `wgsl.mjs`, `fallback.mjs` and `soak.mjs` in the same folder are ready-made scripts for `app.mjs`, `wrap.mjs` compares pictures before and after the floating origin moves. All of them work on a machine without a GPU.
 - `npm test` covers simulation, world data, terrain joints, visibility and audio; `node tools/dev/run.mjs tools/dev/holes.ts` looks for holes and flipped triangles in generated buildings.
