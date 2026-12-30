@@ -52,7 +52,8 @@ class ShadowMap {
     readonly reversed: boolean,
     name: string,
   ) {
-    this.depth = new THREE.DepthTexture(size, size, THREE.FloatType);
+    // 16 bits are steps of 0.4 mm for the aircraft and of 3, 5 and 21 cm for the country, well below what the bias allows for
+    this.depth = new THREE.DepthTexture(size, size, THREE.UnsignedShortType);
     this.depth.compareFunction = reversed ? THREE.GreaterEqualCompare : THREE.LessEqualCompare;
     this.depth.minFilter = this.depth.magFilter = THREE.LinearFilter;
     this.depth.name = name;
