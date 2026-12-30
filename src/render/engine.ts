@@ -163,6 +163,7 @@ export class RenderEngine {
     e.scene.add(atm.background(info.reversed));
     e.post = new Post(e.main.texture, e.distortion.texture);
     e.overlay.add(e.post.screen);
+    e.onOrigin.push((o) => e.shadows.settle(o));
     return e;
   }
 
@@ -368,7 +369,6 @@ export class RenderEngine {
     const e = this.camera.matrixWorld.elements;
     this.shadows.update(r, this.scene, {
       light: this.light.dir.value,
-      origin: this.origin,
       cam: this.camera.position,
       fwd: _f.set(-e[8], -e[9], -e[10]),
       aircraft: this.shadowTarget,

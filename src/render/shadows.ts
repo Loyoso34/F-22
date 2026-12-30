@@ -294,12 +294,17 @@ export class Shadows {
       if (a.y - light.y * s - ground(a.x - light.x * s, a.z - light.z * s) < 700) return true;
     return false;
   }
+  /** The origin has moved. The maps follow at once and not with the next `update`: the water mirror is drawn before it and shows shadows too. */
+  settle(origin: V3) {
+    for (const m of [this.air, ...this.cascades]) m.shift(origin[0] - this.at[0], origin[2] - this.at[1]);
+    this.at[0] = origin[0];
+    this.at[1] = origin[2];
+  }
   update(
     r: THREE.WebGPURenderer,
     scene: THREE.Scene,
     o: {
       light: THREE.Vector3;
-      origin: V3;
       cam: THREE.Vector3;
       fwd: THREE.Vector3;
       aircraft: THREE.Vector3 | null;
@@ -314,13 +319,6 @@ export class Shadows {
       view: (width: number, angle: number) => void;
     },
   ) {
-    const dx = o.origin[0] - this.at[0],
-      dz = o.origin[2] - this.at[1];
-    if (dx || dz) {
-      for (const c of this.cascades) c.shift(dx, dz);
-      this.at[0] = o.origin[0];
-      this.at[1] = o.origin[2];
-    }
     if (o.light.y < -0.02) {
       this.air.valid.value = 0;
       for (const c of this.cascades) c.valid.value = 0;
