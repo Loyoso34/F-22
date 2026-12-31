@@ -63,6 +63,10 @@ export class Atmosphere {
   /** luminance of the lunar disc */
   readonly moonL = uniform(0);
   readonly camH = uniform(0.1);
+  /** worked out once per picture for `radiance`: angles from the nadir (x) and from the zenith (y) to the horizon, headings of sun and moon */
+  private readonly horizon = uniform(new THREE.Vector2(1.5, 1.6));
+  private readonly sunTo = uniform(new THREE.Vector2(1, 0));
+  private readonly moonTo = uniform(new THREE.Vector2(1, 0));
   private readonly mie = uniform(1);
   private readonly fog = uniform(0);
   private readonly fogH = uniform(0.1);
@@ -371,116 +375,130 @@ export class Atmosphere {
       return vec4(L, 1);
     })();
   }
-  private skyUV(dir: N, l: N, half: number) {
-    const h = max(this.camH, 0.002),
-      r = h.add(RG);
-    const cosB = sqrt(h.mul(h.add(2 * RG))).div(r),
-      beta = acos(clamp(cosB, 0, 1)),
-      zh = float(Math.PI).sub(beta),
-      ang = acos(clamp(dir.y, -1, 1));
-    const va = sqrt(max(ang.div(zh).oneMinus(), 0))
-        .oneMinus()
-        .mul(0.5),
-      vb = sqrt(saturate(ang.sub(zh).div(beta)))
-        .mul(0.5)
-        .add(0.5);
-    const v = select(ang.lessThan(zh), va, vb);
-    const dh = normalize(dir.xz.add(vec2(1e-6, 0))),
-      lh = normalize(l.xz.add(vec2(1e-6, 0)));
-    const u = sqrt(saturate(dot(dh, lh).negate().mul(0.5).add(0.5)));
-    const vy = v.mul(1 - 1 / SV_H).add(0.5 / SV_H);
-    return vec2(u.mul(1 - 1 / SV_W).add(0.5 / SV_W), vy.mul(0.5).add(half * 0.5));
-  }
   /** Sky radiance without discs or stars. */
   readonly radiance = fn(([dir]) => {
-    const a = texture(this.skyRT.texture, this.skyUV(dir, this.sunDir, 0)).level(0).rgb,
-      b = texture(this.skyRT.texture, this.skyUV(dir, this.moonDir, 1)).level(0).rgb;
-    return a.add(b).add(
-      vec3(0.35, 0.5, 1.0)
-        .mul(this.nightSky)
-        .mul(saturate(dir.y.mul(2).add(0.5))),
-    );
+    const beta = this.horizon.x,
+      zh = this.horizon.y,
+      ang = acos(clamp(dir.y, -1, 1)).toVar();
+    // sun and moon have a half of the table each, and in both a direction lies at the same height
+    const v = select(
+        ang.lessThan(zh),
+        sqrt(max(ang.div(zh).oneMinus(), 0))
+          .oneMinus()
+          .mul(0.5),
+        sqrt(saturate(ang.sub(zh).div(beta)))
+          .mul(0.5)
+          .add(0.5),
+      ),
+      vy = v
+        .mul(1 - 1 / SV_H)
+        .add(0.5 / SV_H)
+        .mul(0.5)
+        .toVar(),
+      to = normalize(dir.xz.add(vec2(1e-6, 0))).toVar(),
+      from = (light: N, half: number) =>
+        texture(
+          this.skyRT.texture,
+          vec2(
+            sqrt(saturate(dot(to, light).negate().mul(0.5).add(0.5)))
+              .mul(1 - 1 / SV_W)
+              .add(0.5 / SV_W),
+            vy.add(half * 0.5),
+          ),
+        ).level(0).rgb;
+    return from(this.sunTo, 0)
+      .add(from(this.moonTo, 1))
+      .add(
+        vec3(0.35, 0.5, 1.0)
+          .mul(this.nightSky)
+          .mul(saturate(dir.y.mul(2).add(0.5))),
+      );
   });
   /** Full sky with sun, moon and stars. */
   readonly sky = fn(([dir]) => {
     const c = this.radiance(dir).toVar();
-    const h = max(this.camH, 0.002),
-      T = this.transmittance(h, dir.y).toVar(),
-      up = smoothstep(-0.0025, 0.0025, dir.y.sub(this.horizonMu(h))).toVar();
-    // sun disc with limb darkening
-    const cs = dot(dir, this.sunDir),
-      R = Math.cos(0.00475),
-      x = saturate(cs.sub(R).div(1 - R)).toVar();
-    const limb = pow(x, 0.35).mul(0.75).add(0.25),
-      edge = smoothstep(0, 0.12, x);
-    c.addAssign(this.sunE.mul(T).mul(up).mul(limb).mul(edge).mul(900).mul(this.discs));
-    // moon: lit disc with phase and mare shading
-    const cm = dot(dir, this.moonDir),
-      Rm = Math.cos(0.0052),
-      xm = saturate(cm.sub(Rm).div(1 - Rm));
-    If(xm.greaterThan(0), () => {
-      const f = this.moonDir,
-        a = normalize(cross(vec3(0, 1, 0), f)),
-        b = cross(f, a),
-        q = vec2(dot(dir, a), dot(dir, b)).div(0.0052),
-        nz = sqrt(max(float(1).sub(dot(q, q)), 0));
-      const n = a.mul(q.x).add(b.mul(q.y)).sub(f.mul(nz)),
-        lit = saturate(dot(n, this.sunDir).mul(4))
-          .mul(0.6)
-          .add(saturate(dot(n, this.sunDir)).mul(0.4));
-      const mare = sin(q.x.mul(5.1).add(sin(q.y.mul(4.2)).mul(1.7)))
-        .mul(sin(q.y.mul(6.3).add(q.x.mul(2.0))))
-        .mul(0.24)
-        .add(0.78);
-      c.addAssign(
-        vec3(1, 0.965, 0.9)
-          .mul(this.moonL)
-          .mul(T)
-          .mul(up)
-          .mul(lit.mul(mare).mul(smoothstep(0, 0.1, xm)))
-          .mul(this.discs),
-      );
-    });
-    // stars: one candidate per cell of a rotating cube-like grid
-    If(this.nightSky.greaterThan(1e-7), () => {
-      const s = this.starRot.mul(dir),
-        al = asin(clamp(s.y, -1, 1)),
-        az = atan(s.z, s.x),
-        row = floor(al.mul(110)),
-        cw = max(floor(cos(row.add(0.5).div(110)).mul(690)), 4);
-      const col = floor(
-          az
-            .div(Math.PI * 2)
-            .add(0.5)
-            .mul(cw),
-        ),
-        id = vec2(col, row);
-      const h1 = fract(sin(dot(id, vec2(127.1, 311.7))).mul(43758.5453)).toVar(),
-        h2 = fract(h1.mul(713.13)),
-        h3 = fract(h1.mul(1931.7));
-      const f = vec2(
-        fract(
-          az
-            .div(Math.PI * 2)
-            .add(0.5)
-            .mul(cw),
-        ),
-        fract(al.mul(110)),
-      ).sub(vec2(h2.mul(0.7).add(0.15), h3.mul(0.7).add(0.15)));
-      const mag = pow(fract(h1.mul(91.7)), 14)
-          .mul(4)
-          .add(0.05),
-        d2 = dot(f, f);
-      const star = exp(d2.mul(-420)).mul(mag).mul(step(0.45, h1));
-      const band = exp(pow(dot(s, normalize(vec3(0.35, 0.86, -0.36))).mul(3.4), 2).negate()).mul(0.1);
-      c.addAssign(
-        mix(vec3(1.0, 0.86, 0.7), vec3(0.75, 0.87, 1.0), h3)
-          .mul(star.mul(9).add(band))
-          .mul(this.nightSky)
-          .mul(T)
-          .mul(up)
-          .mul(this.discs),
-      );
+    const disc = (to: N, radius: number) =>
+        saturate(
+          dot(dir, to)
+            .sub(Math.cos(radius))
+            .div(1 - Math.cos(radius)),
+        ).toVar(),
+      x = disc(this.sunDir, 0.00475),
+      xm = disc(this.moonDir, 0.0052);
+    // by day most of the sky holds neither the sun nor the moon
+    If(x.greaterThan(0).or(xm.greaterThan(0)).or(this.nightSky.greaterThan(1e-7)), () => {
+      const h = max(this.camH, 0.002),
+        T = this.transmittance(h, dir.y).toVar(),
+        up = smoothstep(-0.0025, 0.0025, dir.y.sub(this.horizonMu(h))).toVar();
+      // sun disc with limb darkening
+      const limb = pow(x, 0.35).mul(0.75).add(0.25),
+        edge = smoothstep(0, 0.12, x);
+      c.addAssign(this.sunE.mul(T).mul(up).mul(limb).mul(edge).mul(900).mul(this.discs));
+      // moon: lit disc with phase and mare shading
+      If(xm.greaterThan(0), () => {
+        const f = this.moonDir,
+          a = normalize(cross(vec3(0, 1, 0), f)),
+          b = cross(f, a),
+          q = vec2(dot(dir, a), dot(dir, b)).div(0.0052),
+          nz = sqrt(max(float(1).sub(dot(q, q)), 0));
+        const n = a.mul(q.x).add(b.mul(q.y)).sub(f.mul(nz)),
+          lit = saturate(dot(n, this.sunDir).mul(4))
+            .mul(0.6)
+            .add(saturate(dot(n, this.sunDir)).mul(0.4));
+        const mare = sin(q.x.mul(5.1).add(sin(q.y.mul(4.2)).mul(1.7)))
+          .mul(sin(q.y.mul(6.3).add(q.x.mul(2.0))))
+          .mul(0.24)
+          .add(0.78);
+        c.addAssign(
+          vec3(1, 0.965, 0.9)
+            .mul(this.moonL)
+            .mul(T)
+            .mul(up)
+            .mul(lit.mul(mare).mul(smoothstep(0, 0.1, xm)))
+            .mul(this.discs),
+        );
+      });
+      // stars: one candidate per cell of a rotating cube-like grid
+      If(this.nightSky.greaterThan(1e-7), () => {
+        const s = this.starRot.mul(dir),
+          al = asin(clamp(s.y, -1, 1)),
+          az = atan(s.z, s.x),
+          row = floor(al.mul(110)),
+          cw = max(floor(cos(row.add(0.5).div(110)).mul(690)), 4);
+        const col = floor(
+            az
+              .div(Math.PI * 2)
+              .add(0.5)
+              .mul(cw),
+          ),
+          id = vec2(col, row);
+        const h1 = fract(sin(dot(id, vec2(127.1, 311.7))).mul(43758.5453)).toVar(),
+          h2 = fract(h1.mul(713.13)),
+          h3 = fract(h1.mul(1931.7));
+        const f = vec2(
+          fract(
+            az
+              .div(Math.PI * 2)
+              .add(0.5)
+              .mul(cw),
+          ),
+          fract(al.mul(110)),
+        ).sub(vec2(h2.mul(0.7).add(0.15), h3.mul(0.7).add(0.15)));
+        const mag = pow(fract(h1.mul(91.7)), 14)
+            .mul(4)
+            .add(0.05),
+          d2 = dot(f, f);
+        const star = exp(d2.mul(-420)).mul(mag).mul(step(0.45, h1));
+        const band = exp(pow(dot(s, normalize(vec3(0.35, 0.86, -0.36))).mul(3.4), 2).negate()).mul(0.1);
+        c.addAssign(
+          mix(vec3(1.0, 0.86, 0.7), vec3(0.75, 0.87, 1.0), h3)
+            .mul(star.mul(9).add(band))
+            .mul(this.nightSky)
+            .mul(T)
+            .mul(up)
+            .mul(this.discs),
+        );
+      });
     });
     return min(c, vec3(4000));
   });
@@ -555,7 +573,7 @@ export class Atmosphere {
   }
   /** Cloud in front of a surface (its light, and the share of what is behind that passes), and in front of the open sky; supplied by the weather system before materials are built. */
   clouds?: (dist: N, suv: N) => N;
-  cloudSky?: (color: N, dir: N, suv: N) => N;
+  cloudSky?: (sky: () => N, dir: N, suv: N) => N;
   /** Haze and cloud up to a distance in metres at a screen position (0..1, y down): a colour c there is seen as c * T + L. */
   veil(dist: N, at: N): { T: N; L: N } {
     const suv = vec2(at.x, mix(at.y, at.y.oneMinus(), mirrored)).toVar(),
@@ -584,22 +602,32 @@ export class Atmosphere {
       vec4(positionGeometry.xy, reversed ? 0 : 1, 1),
       Fn(() => {
         const d = normalize(ray).toVar(),
-          far = texture(
-            this.apRT.texture,
-            vec2(
-              screenUV.x
-                .mul(AP_X - 1)
-                .add(0.5)
-                .add((AP_Z - 1) * AP_X)
-                .div(AP_X * AP_Z),
-              screenUV.y
-                .mul(AP_Y - 1)
-                .add(0.5)
-                .div(AP_Y * 2),
-            ),
-          ).level(0).a,
-          c = this.sky(d).add(vec3(...TOWN_COLOR).mul(far));
-        return toned(this.cloudSky ? this.cloudSky(c, d, screenUV) : c);
+          open = () => {
+            const c = this.sky(d).toVar();
+            // light of towns in the haze, as far as the table reaches
+            If(this.town.greaterThan(0), () => {
+              c.addAssign(
+                vec3(...TOWN_COLOR).mul(
+                  texture(
+                    this.apRT.texture,
+                    vec2(
+                      screenUV.x
+                        .mul(AP_X - 1)
+                        .add(0.5)
+                        .add((AP_Z - 1) * AP_X)
+                        .div(AP_X * AP_Z),
+                      screenUV.y
+                        .mul(AP_Y - 1)
+                        .add(0.5)
+                        .div(AP_Y * 2),
+                    ),
+                  ).level(0).a,
+                ),
+              );
+            });
+            return c;
+          };
+        return toned(this.cloudSky ? this.cloudSky(open, d, screenUV) : open());
       })(),
       { depthWrite: false },
     );
@@ -611,7 +639,12 @@ export class Atmosphere {
   }
 
   update(r: THREE.WebGPURenderer, cam: THREE.PerspectiveCamera, altitude: number) {
-    this.camH.value = Math.max(0.002, altitude / 1000);
+    const h = Math.max(0.002, altitude / 1000),
+      beta = Math.acos(Math.min(1, Math.sqrt(h * (h + 2 * RG)) / (h + RG)));
+    this.camH.value = h;
+    this.horizon.value.set(beta, Math.PI - beta);
+    this.sunTo.value.set(this.sunDir.value.x + 1e-6, this.sunDir.value.z).normalize();
+    this.moonTo.value.set(this.moonDir.value.x + 1e-6, this.moonDir.value.z).normalize();
     this.apRange.value = Math.min(420, 60 + 2.2 * Math.sqrt(Math.max(0, altitude)));
     const e = cam.matrixWorld.elements,
       ty = Math.tan((cam.fov * Math.PI) / 360) / cam.zoom,

@@ -8,6 +8,7 @@ import { piers } from './piers';
 import { stands } from './stands';
 import { support } from './support';
 import { tower } from './tower';
+import { yards } from './yards';
 
 /** Its parts by name, so that they can also be looked at one by one. */
 export const PARTS: Record<string, (cluster: Cluster, decals: FieldBuild['decals']) => void> = {
@@ -18,6 +19,7 @@ export const PARTS: Record<string, (cluster: Cluster, decals: FieldBuild['decals
   tower,
   support,
   landside,
+  yards,
 };
 export function hub(cluster: Cluster, decals: FieldBuild['decals']) {
   for (const make of Object.values(PARTS)) make(cluster, decals);

@@ -451,7 +451,7 @@ export function ledgeGarden(s: Site, p: P2[], y: number, keep: readonly Box2[], 
   const D = new Deck(inset(p, 0.7), y),
     [cx, cz] = mid(D.box);
   surface(s, p, y, wood ? PAVE.WOOD : PAVE.STONE, 60);
-  parapet(s, p, y, 1.1, 0);
+  parapet(s, p, y, 1.1, 0, 0.35, keep);
   for (const k of keep) D.used.push(k);
   if (s.lod > 1) return;
   const room = area(p) - keep.reduce((a, k) => a + (k.x1 - k.x0) * (k.z1 - k.z0), 0),

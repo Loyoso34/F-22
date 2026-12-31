@@ -46,6 +46,7 @@ import {
   vec2,
   vec3,
   vec4,
+  varying,
 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { WorkerPool } from '../world/pool';
@@ -300,12 +301,17 @@ export class Clouds {
     );
     e.mirror.read = (suv, k) => this.read(suv, k);
     e.atm.clouds = (dist, suv) => this.front(dist, suv);
-    e.atm.cloudSky = (c, dir, suv) => {
+    e.atm.cloudSky = (sky, dir, suv) => {
       const k = max(
-        sharp((p: N) => this.read(p, 0), suv, this.dots),
-        0,
-      ).toVar();
-      return this.thin(dir, c).mul(k.a.min(1)).add(k.rgb);
+          sharp((p: N) => this.read(p, 0), suv, this.dots),
+          0,
+        ).toVar(),
+        c = vec3(0).toVar();
+      // nothing is seen of the sky behind a thick cloud
+      If(k.a.greaterThan(0.001), () => {
+        c.assign(this.thin(dir, sky()).mul(k.a.min(1)));
+      });
+      return c.add(k.rgb);
     };
     e.light.envClouds = (dir, c) => this.reflected(dir, c);
     e.light.occluders.push((p) => this.shadow(p));
@@ -918,20 +924,25 @@ export class Clouds {
       w1 = soft(nz, m.div(MAP_M), 32, max(L(1 / Math.sqrt(10)), 3))
         .rg.sub(0.5)
         .toVar();
-    const r = vec2(m.x.mul(3).add(m.y), m.y.mul(3).sub(m.x))
-        .div(MAP_M)
-        .add(w1.mul(vec2(0.2, 0.11)))
-        .toVar(),
-      f1 = soft(nz, r.mul(vec2(1, 4)), 128, max(L(4), 1)).r.toVar(),
-      q2 = vec2(r.x, r.y.add(f1.sub(0.5).mul(0.011))).toVar();
-    const f2 = texture(nz, q2.mul(vec2(2, 13)).add(0.37)).level(L(13)).g,
-      f3 = texture(nz, q2.mul(vec2(3, 32)).add(0.11)).level(L(32)).r,
-      f4 = texture(nz, q2.mul(vec2(6, 85)).add(0.63)).level(L(85)).g,
-      patch = smoothstep(-0.16, 0.2, w1.x.add(w1.y.mul(0.5)).add(this.cirrus.sub(0.5).mul(0.42)));
-    const o = smoothstep(0.42, 0.98, f1.mul(0.38).add(f2.mul(0.22)).add(f3.mul(0.25)).add(f4.mul(0.21)))
-      .mul(patch)
-      .mul(this.cirrus.mul(1.1).add(0.1))
-      .mul(smoothstep(0, 0.08, this.cirrus));
+    const patch = smoothstep(-0.16, 0.2, w1.x.add(w1.y.mul(0.5)).add(this.cirrus.sub(0.5).mul(0.42))).toVar(),
+      o = float(0).toVar();
+    If(patch.greaterThan(0.001), () => {
+      const r = vec2(m.x.mul(3).add(m.y), m.y.mul(3).sub(m.x))
+          .div(MAP_M)
+          .add(w1.mul(vec2(0.2, 0.11)))
+          .toVar(),
+        f1 = soft(nz, r.mul(vec2(1, 4)), 128, max(L(4), 1)).r.toVar(),
+        q2 = vec2(r.x, r.y.add(f1.sub(0.5).mul(0.011))).toVar();
+      const f2 = texture(nz, q2.mul(vec2(2, 13)).add(0.37)).level(L(13)).g,
+        f3 = texture(nz, q2.mul(vec2(3, 32)).add(0.11)).level(L(32)).r,
+        f4 = texture(nz, q2.mul(vec2(6, 85)).add(0.63)).level(L(85)).g;
+      o.assign(
+        smoothstep(0.42, 0.98, f1.mul(0.38).add(f2.mul(0.22)).add(f3.mul(0.25)).add(f4.mul(0.21)))
+          .mul(patch)
+          .mul(this.cirrus.mul(1.1).add(0.1))
+          .mul(smoothstep(0, 0.08, this.cirrus)),
+      );
+    });
     return vec4(m.x, m.y, saturate(o).mul(smoothstep(330000, 120000, t)), t);
   }) as unknown as (d: N) => N;
   private sheetLight(dir: N): N {
@@ -939,22 +950,30 @@ export class Clouds {
       c = dot(dir, light.dir),
       hg = (g: number) =>
         float((1 - g * g) / (4 * Math.PI)).div(pow(max(float(1 + g * g).sub(c.mul(2 * g)), 1e-3), 1.5));
-    return light.E.mul(atm.lightT(float(CIRRUS / 1000), light.dir.y))
-      .mul(hg(0.72).mul(0.6).add(0.1))
-      .add(light.skyDiffuse(vec3(0, 1, 0)).mul(0.6));
+    // the same all over the picture: the vertices see to it
+    const sun = varying(light.E.mul(atm.lightT(float(CIRRUS / 1000), light.dir.y)), 'vCirrusSun'),
+      sky = varying(light.skyDiffuse(vec3(0, 1, 0)).mul(0.6), 'vCirrusSky');
+    return sun.mul(hg(0.72).mul(0.6).add(0.1)).add(sky);
   }
   /** Sky colour with cirrus in front of it, for rays that leave the lower atmosphere. */
   private thin(dir: N, c: N): N {
-    const k = this.sheet(dir).toVar(),
-      up = select(this.e.frame.camAlt.lessThan(CIRRUS), smoothstep(-0.01, 0.03, dir.y), float(0)),
-      o = k.z.mul(up).toVar(),
-      T = this.e.atm.transmittance(max(this.e.frame.camAlt, 2).div(1000), max(dir.y, 0.004)),
-      T2 = this.e.atm.transmittance(float(CIRRUS / 1000), max(dir.y, 0.004));
-    return c.mul(o.mul(0.9).oneMinus()).add(
-      this.sheetLight(dir)
-        .mul(o)
-        .mul(T.div(max(T2, vec3(1e-3))).min(1)),
-    );
+    const out = vec3(c).toVar(),
+      up = select(this.e.frame.camAlt.lessThan(CIRRUS), smoothstep(-0.01, 0.03, dir.y), float(0)).toVar();
+    If(up.greaterThan(0), () => {
+      const o = this.sheet(dir).z.mul(up).toVar();
+      If(o.greaterThan(0.0005), () => {
+        const T = this.e.atm.transmittance(max(this.e.frame.camAlt, 2).div(1000), max(dir.y, 0.004)),
+          T2 = this.e.atm.transmittance(float(CIRRUS / 1000), max(dir.y, 0.004));
+        out.assign(
+          out.mul(o.mul(0.9).oneMinus()).add(
+            this.sheetLight(dir)
+              .mul(o)
+              .mul(T.div(max(T2, vec3(1e-3))).min(1)),
+          ),
+        );
+      });
+    });
+    return out;
   }
   /** A cheap march for the reflection panorama. */
   private reflected(dir: N, c: N): N {

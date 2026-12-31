@@ -343,6 +343,11 @@ export function lettering(b: MeshBuf, s: string, x: number, y: number, h: number
     ox += adv;
   }
 }
+/** Where the panel of a sign and its letters lie in front of the middle: vertices are rounded to 1/64 m, so with less than two of these steps one would sink into the other. */
+export const FACE = 0.17,
+  LETTERS = 0.21;
+/** Light of a panel or of letters at night by colour: white has ten times that of red and black none, otherwise the eye sees one pink field. */
+export const shine = (col: number) => ({ 24: 20, 28: 44, 30: 0 })[col] ?? 110;
 /** Lit guidance sign on short legs. `col`: panel, `txt`: lettering (palette). Faces local +z; `back` puts other text on the rear. */
 export function sign(
   c: Clutter,
@@ -363,13 +368,12 @@ export function sign(
   b.box(0, 0, w + 0.12, 0.26, y0 - 0.05, y1 + 0.05, true, true);
   for (const s2 of [-1, 1]) b.box(s2 * w * 0.36, 0, 0.08, 0.08, 0, y0, false);
   const face = (t: string, turn: boolean) => {
-    const z1 = 0.135;
-    // white letters on red need ten times the light of their ground to be read at night
-    b.use(MAT.METAL, panel, 1, c.plain && panel === 24 ? 34 : 150);
+    const z1 = FACE;
+    b.use(MAT.METAL, panel, 1, c.plain ? shine(panel) : 150);
     if (turn) b.quad([w / 2, y0, -z1], [-w / 2, y0, -z1], [-w / 2, y1, -z1], [w / 2, y1, -z1]);
     else b.quad([-w / 2, y0, z1], [w / 2, y0, z1], [w / 2, y1, z1], [-w / 2, y1, z1]);
-    b.use(MAT.METAL, txt, 1, 220);
-    lettering(b, t, 0, y0 + h * 0.275, h, z1 + 0.012, turn);
+    b.use(MAT.METAL, txt, 1, c.plain ? shine(txt) : 220);
+    lettering(b, t, 0, y0 + h * 0.275, h, LETTERS, turn);
   };
   face(s, false);
   if (back !== undefined) face(back, true);
@@ -476,7 +480,30 @@ export function remaining(r: Runway, c: Clutter, D: (x: number, z: number) => nu
     }
   }
 }
-/** Road just inside the boundary with the fence beyond it; open where the field meets the water. */
+/** The parts of the way from p to q that `free` says yes to, looked at every two metres. */
+function parts(
+  p: number[],
+  q: number[],
+  free: (x: number, z: number) => boolean,
+  f: (p: number[], q: number[]) => void,
+) {
+  const n = Math.max(1, Math.ceil(hyp(q[0] - p[0], q[1] - p[1]) / 2)),
+    at = (t: number) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  let a = -1;
+  for (let i = 0; i <= n; i++) {
+    const m = at((i + 0.5) / n),
+      on = i < n && free(m[0], m[1]);
+    if (on && a < 0) a = i;
+    if (!on && a >= 0) {
+      f(at(a / n), at(i / n));
+      a = -1;
+    }
+  }
+}
+/**
+ * Road just inside the boundary with the fence beyond it; open where the field meets the water. An open fence leaves the gates free to which
+ * paved ways lead, and its road joins them.
+ */
 export function perimeter(a: Airfield, c: Clutter, S: WorldShape, D: (x: number, z: number) => number) {
   const open = !!a.fence,
     P = (a.fence ?? a.ground).map((p) => [p[0] * 1000, p[1] * 1000]),
@@ -544,15 +571,19 @@ export function perimeter(a: Airfield, c: Clutter, S: WorldShape, D: (x: number,
         const w = 16.3 / hyp(q[0] - p[0], q[1] - p[1]);
         fence(p, f(0.5 - w, p, q));
         fence(f(0.5 + w, p, q), q);
-      } else fence(p, q);
+      } else if (open && D(m[0], m[1]) > -28) parts(p, q, (x, z) => D(x, z) < -0.2, fence);
+      else fence(p, q);
       const r = f(s / k, R0, R1),
         v = f((s + 1) / k, R0, R1),
         rm = f((s + 0.5) / k, R0, R1);
-      if (D(rm[0], rm[1]) > -6) continue;
-      const L = hyp(v[0] - r[0], v[1] - r[1]),
-        b = c.at(r[0], r[1], Math.atan2(v[0] - r[0], -(v[1] - r[1])));
-      b.use(MAT.ROAD, 41, 5, 64 + 32 + 1);
-      b.flat(-3, -L - 0.4, 3, 0.4, 0.07, 0, (s * L) % 1000);
+      const strip = (r: number[], v: number[]) => {
+        const L = hyp(v[0] - r[0], v[1] - r[1]),
+          b = c.at(r[0], r[1], Math.atan2(v[0] - r[0], -(v[1] - r[1])));
+        b.use(MAT.ROAD, 41, 5, 64 + 32 + 1);
+        b.flat(-3, -L - 0.4, 3, 0.4, 0.07, 0, (s * L) % 1000);
+      };
+      if (open && D(rm[0], rm[1]) > -28) parts(r, v, (x, z) => D(x, z) < 0.5, strip);
+      else if (D(rm[0], rm[1]) <= -6) strip(r, v);
     }
   }
 }

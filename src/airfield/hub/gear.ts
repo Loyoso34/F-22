@@ -1,7 +1,28 @@
-/** Ground support equipment. Everything stands around 0, 0 of the frame of the buffer and faces -z. Colours: `col` is the handler's. */
+/**
+ * Ground support equipment. Everything stands around 0, 0 of the frame of the buffer and faces -z. Colours: `col` is the handler's.
+ * What lies on a surface keeps five centimetres away from it: vertices are rounded to 1/64 m, and two sheets in one plane flicker.
+ */
 import { MAT } from '../../city/mesh';
 import type { MeshBuf } from '../../city/mesh';
 import { rail, tyre } from './shapes';
+import type { Size } from './room';
+
+/** The ground that things cover, without towbars. */
+export const SIZE = {
+  tug: [0.75, 0.75, 1.55, 1.55],
+  cart: [0.82, 0.82, 1.6, 1.6],
+  belt: [1, 1, 4.1, 3.85],
+  loader: [2.6, 1.75, 3.95, 4.45],
+  catering: [1.3, 1.3, 4, 4.25],
+  dolly: [1.25, 1.25, 1.7, 1.7],
+  power: [0.85, 0.85, 1.35, 1.35],
+  pushback: [1.4, 1.4, 4.1, 4.25],
+  bus: [1.55, 1.55, 6.95, 6.95],
+  dispenser: [1.1, 1.1, 3.2, 3.2],
+  cone: [0.22, 0.22, 0.22, 0.22],
+} satisfies Record<string, Size>;
+/** That of steps up to `h` metres. */
+export const stepsSize = (h: number): Size => [0.95, 0.95, 2.35, h * 1.5 + 1.15];
 
 const DARK = 30,
   /** pairs of wheels at distances z along the vehicle, or only their dark shape with `plain` */
@@ -24,7 +45,7 @@ const DARK = 30,
 /** Baggage tractor, 3 m long. */
 export function tug(b: MeshBuf, col: number) {
   b.whole(() => {
-    axles(b, [-0.95, 0.95], 0.72, 0.36, true);
+    axles(b, [-0.95, 0.95], 0.75, 0.36, true);
     b.use(MAT.GLOSS, col, 2);
     b.box(0, 0, 1.4, 3, 0.36, 0.86);
     b.box(0, -0.95, 1.2, 1, 0.86, 1.16);
@@ -67,7 +88,7 @@ export function belt(b: MeshBuf, col: number, h: number) {
   b.whole(() => {
     axles(b, [-1.7, 1.7], 0.95, 0.4);
     b.use(MAT.GLOSS, col, 2);
-    b.box(0, 0, 1.9, 5.6, 0.4, 0.9);
+    b.box(0, 0, 1.8, 5.6, 0.4, 0.9);
     b.box(-0.6, 1.2, 0.7, 1, 0.9, 1.35);
     b.use(MAT.STEEL, 31, 2);
     b.beam([0.3, 0.95, 3.7], [0.3, h, -3.9], 1.15, 0.32);
@@ -99,8 +120,8 @@ export function loader(b: MeshBuf, col: number, h: number) {
     b.box(0, -2.6, 3.4, 2.6, h - 0.35, h, true, true);
     b.box(0, 2.1, 3.2, 4.4, 1.35, 1.65, true, true);
     b.use(MAT.STEEL, 31, 2);
-    b.flat(-1.4, -3.8, 1.4, -1.4, h + 0.02);
-    b.flat(-1.4, 0, 1.4, 4.2, 1.67);
+    b.flat(-1.4, -3.8, 1.4, -1.4, h + 0.05);
+    b.flat(-1.4, 0, 1.4, 4.2, 1.7);
   });
   b.more(() => {
     cab(b, -2.1, -2.4, 0.9, 1.2, h - 0.3, h + 1.7, col);
@@ -116,20 +137,20 @@ export function catering(b: MeshBuf, col: number, h: number) {
     axles(b, [-2.3, 2.3], 1.15, 0.48);
     b.use(MAT.STEEL, DARK, 2);
     b.box(0, 0.4, 1.9, 7.6, 0.55, 0.95);
-    cab(b, 0, -3.1, 2.3, 1.7, 0.6, 2.5, 60);
+    cab(b, 0, -3.1, 2.2, 1.7, 0.6, 2.5, 60);
     if (h > 2) scissors(b, 0.9, -1.2, 3.4, 0.95, h - 0.2);
     b.use(MAT.GLOSS, 60, 2);
     b.box(0, 1.3, 2.4, 5.8, h - 0.2, h + 2.2, true, true);
     b.use(MAT.GLOSS, col, 2);
     for (const s of [-1, 1])
       b.quad(
-        [s * 1.21, h + 0.4, 1.3 + s * 2.9],
-        [s * 1.21, h + 0.4, 1.3 - s * 2.9],
-        [s * 1.21, h + 1.3, 1.3 - s * 2.9],
-        [s * 1.21, h + 1.3, 1.3 + s * 2.9],
+        [s * 1.25, h + 0.4, 1.3 + s * 2.9],
+        [s * 1.25, h + 0.4, 1.3 - s * 2.9],
+        [s * 1.25, h + 1.3, 1.3 - s * 2.9],
+        [s * 1.25, h + 1.3, 1.3 + s * 2.9],
       );
     b.use(MAT.STEEL, 31, 2);
-    b.box(0, -2.7, 2.2, 2.3, h - 0.16, h - 0.04, true, true);
+    b.box(0, -2.7, 2.1, 2.3, h - 0.16, h - 0.04, true, true);
   });
   b.more(() => {
     b.use(MAT.STEEL, 28, 2);
@@ -202,12 +223,7 @@ export function dolly(b: MeshBuf, col: number, load: number) {
     }
     b.use(MAT.GLOSS, col, 2);
     for (const f of [-1, 1])
-      b.quad(
-        [-0.7 * f, 1.35, f * 1.47],
-        [0.7 * f, 1.35, f * 1.47],
-        [0.7 * f, 1.8, f * 1.47],
-        [-0.7 * f, 1.8, f * 1.47],
-      );
+      b.quad([-0.7 * f, 1.35, f * 1.5], [0.7 * f, 1.35, f * 1.5], [0.7 * f, 1.8, f * 1.5], [-0.7 * f, 1.8, f * 1.5]);
   });
 }
 /** Generator on wheels. */
@@ -217,7 +233,7 @@ export function power(b: MeshBuf, col: number) {
     b.use(MAT.GLOSS, col, 2);
     b.box(0, 0, 1.6, 2.7, 0.4, 1.65);
     b.use(MAT.STEEL, DARK, 2);
-    b.box(0, 0.7, 1.64, 0.9, 0.7, 1.4, false);
+    b.box(0, 0.7, 1.7, 0.9, 0.7, 1.4, false);
     rail(b, [0, 0.42, -1.3], [0, 0.3, -2.3], 0.08);
   });
 }
@@ -227,9 +243,9 @@ export function pushback(b: MeshBuf, col: number, bar = 0) {
     axles(b, [-2.6, 2.5], 1.4, 0.62);
     b.use(MAT.GLOSS, col, 2);
     b.box(0, 0.1, 2.5, 8, 0.42, 1.32, true, true);
-    b.box(0, 1.4, 2.8, 2.9, 0.85, 1.5);
+    b.box(0, 1.4, 2.7, 2.9, 0.85, 1.5);
     b.use(MAT.STEEL, DARK, 2);
-    b.flat(-1, 0.3, 1, 2.6, 1.52);
+    b.flat(-1, 0.3, 1, 2.6, 1.55);
     b.use(MAT.STEEL, 28, 2);
     for (const s of [-1, 1]) b.box(0, 0.1 + s * 4.06, 2.4, 0.14, 0.5, 0.9);
   });
@@ -243,18 +259,18 @@ export function pushback(b: MeshBuf, col: number, bar = 0) {
 /** Low bus for passengers on the apron, 14 m long. */
 export function bus(b: MeshBuf, col: number) {
   b.whole(() => {
-    axles(b, [-4.4, 4.4], 1.5, 0.5);
+    axles(b, [-4.4, 4.4], 1.55, 0.5);
     b.use(MAT.GLOSS, 60, 2);
     b.walls(0, 0, 3, 13.8, 0.3, 1.05);
     b.box(0, 0, 3, 13.8, 2.65, 3.05, true, false);
     b.use(MAT.GLASS, DARK, 2, 12);
     b.walls(0, 0, 2.94, 13.74, 1.05, 2.65);
     b.use(MAT.GLOSS, col, 2);
-    b.box(0, 0, 3.04, 5, 0.32, 1.02, false);
+    b.box(0, 0, 3.1, 5, 0.32, 1.02, false);
   });
   b.more(() => {
     b.use(MAT.GLOSS, 60, 2);
-    for (const z of [-6.8, -3.6, -1.6, 1.6, 3.6, 6.8]) b.box(0, z, 3.02, 0.14, 1.05, 2.65, false);
+    for (const z of [-6.85, -3.6, -1.6, 1.6, 3.6, 6.85]) b.box(0, z, 3.04, 0.14, 1.05, 2.65, false);
     b.use(MAT.METAL, 31, 2);
     b.box(0, 3, 2, 3, 3.05, 3.3);
   });
@@ -280,34 +296,27 @@ export function cone(b: MeshBuf, x: number, z: number) {
     b.cyl(x, z, 0.22, 0.04, 0, 0.72, 5, false);
   });
 }
-/** Tractor with a train behind it: carts with bags or dollies with containers. */
-export function train(
-  b: MeshBuf,
-  at: (x: number, z: number, turn: number) => void,
-  x: number,
-  z: number,
-  turn: number,
-  n: number,
-  col: number,
-  seed: number,
-  heavy = false,
-) {
-  // it stands in a slight bend
-  const bend = (((seed * 13) % 7) - 3) * 0.05;
-  let a = turn,
-    [X, Z] = [x, z];
-  at(X, Z, a);
-  tug(b, [28, 60, 27][seed % 3]);
-  let step = heavy ? 3.9 : 3.6;
+type Place = readonly [x: number, z: number, turn: number];
+/** Where a tractor and the `n` things behind it stand, each turned by `bend` against the one before. */
+export function trail(x: number, z: number, turn: number, n: number, bend: number, heavy = false): Place[] {
+  const l: Place[] = [[x, z, turn]];
   for (let i = 0; i < n; i++) {
-    a += bend;
-    X -= Math.sin(a) * step;
-    Z += Math.cos(a) * step;
-    at(X, Z, a);
-    if (heavy) dolly(b, col, 1 + ((seed + i * 5) % 4));
-    else cart(b, col, (seed + i) % 4 === 3 ? 0 : seed + i * 3 + 1);
-    step = heavy ? 4.3 : 3.9;
+    const step = (heavy ? 4.3 : 3.9) - (i ? 0 : heavy ? 0.4 : 0.3);
+    turn += bend;
+    x -= Math.sin(turn) * step;
+    z += Math.cos(turn) * step;
+    l.push([x, z, turn]);
   }
+  return l;
+}
+/** Tractor with a train behind it: carts with bags or dollies with containers. */
+export function train(b: MeshBuf, at: (...p: Place) => void, l: Place[], col: number, seed: number, heavy = false) {
+  l.forEach((p, i) => {
+    at(...p);
+    if (!i) tug(b, [28, 60, 27][seed % 3]);
+    else if (heavy) dolly(b, col, 1 + ((seed + (i - 1) * 5) % 4));
+    else cart(b, col, (seed + i) % 4 === 0 ? 0 : seed + i * 3 - 2);
+  });
 }
 const PAINT = [0, 0, 60, 31, 51, 7, 30, 54, 29, 25, 24, 41, 31, 0];
 /** Parked car seen from afar, 4.6 m long: body, slanting windows and roof. `q` between 0 and 1 decides about its kind and colour. */

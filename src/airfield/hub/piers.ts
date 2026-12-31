@@ -311,7 +311,7 @@ const wings: Roof = (c, s, q) => {
         b.beam(P(12.4, Y, z), P(8.6, mix(y0, y1, (8.6 - X0) / (X1 - X0)) - 0.3, z), 0.3);
         b.beam(P(12.4, Y, z), P(17.6, mix(y0, y1, (17.6 - X0) / (X1 - X0)) - 0.3, z), 0.3);
       }
-      if ((i + (k > 0 ? 1 : 0)) % 2) machines(s, k * 12.6, m, 9, p - 7, Y, i * 2 + (k > 0 ? 1 : 0));
+      if ((i + (k > 0 ? 1 : 0)) % 2) machines(s, k * 12.6, m, 9, p - 8.6, Y, i * 2 + (k > 0 ? 1 : 0));
     }
   }
   for (const k of [-1, 1]) walk(b, k * 5.4, -t0 - 2, -t1 + 2);

@@ -8,6 +8,7 @@ import { MAT } from '../../city/mesh';
 import type { MeshBuf } from '../../city/mesh';
 import type { Ctx } from '../kit';
 import { LOUNGE } from './piers';
+import type { Size } from './room';
 import { letters, mix, rail, tyre } from './shapes';
 
 /** Square tunnel along -z whose floor goes from y0 at z0 to y1 at z1: ribbed panels with a band of glass, `w` wide and `h` high. */
@@ -51,6 +52,28 @@ function tunnel(b: MeshBuf, z0: number, y0: number, z1: number, y1: number, w: n
     b.quad(P(-1, 0, 0), P(1, 0, 0), P(1, h, 0), P(-1, h, 0));
   });
 }
+type P2 = readonly [x: number, z: number];
+/** From the rotunda at `r` to the cab at `door`: where the cab begins, how the tunnel is turned and how long it is. */
+const reach = (r: P2, door: P2) => {
+  const end: P2 = [door[0] - 2.9, door[1]],
+    dx = end[0] - r[0],
+    dz = end[1] - r[1];
+  return { end, turn: Math.atan2(dx, -dz), L: hyp(dx, dz) + 0.6 };
+};
+/** Where its wheels are. */
+export function wheels(r: P2, door: P2): P2 {
+  const { turn, L } = reach(r, door),
+    d = L - 3.4;
+  return [r[0] + Math.sin(turn) * d, r[1] - Math.cos(turn) * d];
+}
+/** What a bridge covers on the ground, see `rect`: the foot of the rotunda, and the wheels with the stairs beside them. */
+export function feet(r: P2, door: P2, sill: number): [x: number, z: number, turn: number, size: Size][] {
+  const { turn, L } = reach(r, door);
+  return [
+    [r[0], r[1], 0, [1.3, 1.3, 1.3, 1.3]],
+    [r[0], r[1], turn, [3, 1.95, L + 0.5, -Math.min(L - 3.9, L - 0.6 - sill * 1.15)]],
+  ];
+}
 /**
  * In the frame that `at` sets: x metres to the right of the nose of an aircraft and z metres behind it. The rotunda stands at `r`, the cab ends
  * at `door`, whose sill is `sill` metres high; `wall` is where the lounge begins.
@@ -58,8 +81,8 @@ function tunnel(b: MeshBuf, z0: number, y0: number, z1: number, y1: number, w: n
 export function bridge(
   c: Ctx,
   at: (x: number, z: number, turn?: number) => number[],
-  r: [number, number],
-  door: [number, number],
+  r: P2,
+  door: P2,
   sill: number,
   wall: number,
   name: string,
@@ -69,11 +92,7 @@ export function bridge(
   const { b } = c,
     F = LOUNGE - 0.1,
     // the cab turns its front to the aircraft
-    end = [door[0] - 2.9, door[1]],
-    dx = end[0] - r[0],
-    dz = end[1] - r[1],
-    L = hyp(dx, dz) + 0.6,
-    turn = Math.atan2(dx, -dz),
+    { end, turn, L } = reach(r, door),
     y = (t: number) => mix(F, sill, Math.min(1, Math.max(0, t / L)));
   // ---- link and rotunda
   at(r[0], r[1]);
@@ -120,7 +139,8 @@ export function bridge(
   b.more(() => {
     const z0 = -L + 0.6,
       run = sill * 1.15,
-      x = -1.85,
+      // beside the leg
+      x = -2.45,
       n = Math.round(sill / 0.3);
     b.use(MAT.STEEL, 31, seed);
     b.box(x, z0 - 0.5, 1.1, 1.2, sill - 0.05, sill + 0.03, true, true);
@@ -165,8 +185,8 @@ export function bridge(
   b.box(0, 0, 2.7, 0.3, F + 3.75, F + 5.05, true, true);
   b.more(() => {
     b.use(MAT.STEEL, 30, seed);
-    letters(b, name, 1, (x, u) => [x, F + 4.4 + u, 0.17], 0.16);
-    letters(b, name, 1, (x, u) => [-x, F + 4.4 + u, -0.17], 0.16);
+    letters(b, name, 1, (x, u) => [x, F + 4.4 + u, 0.2], 0.16);
+    letters(b, name, 1, (x, u) => [-x, F + 4.4 + u, -0.2], 0.16);
     b.use(MAT.LAMP, 60, seed, 40);
     b.box(0, 0.6, 2.2, 0.12, F + 5.1, F + 5.18, true, true);
   });

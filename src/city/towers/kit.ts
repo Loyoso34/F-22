@@ -1,4 +1,5 @@
 /** What roofs, terraces and forecourts of the towers are furnished with. */
+import { hyp, mix } from '../../core/math';
 import { SP } from '../../nature/species';
 import { hash01 } from '../../world/noise';
 import type { Build } from '../buildings';
@@ -158,7 +159,7 @@ const thin = (p: P2[], n: number): P2[] => {
 export function pool(s: Site, outline: P2[], y: number, h = 0.5, col = 45, edge = true) {
   const { b, id } = s,
     p = thin(outline, [24, 12, 8, 8][s.lod]),
-    o = edge ? inset(p, -0.55) : p;
+    o = edge ? inset(p, -0.5) : p;
   s.upto(2, () => {
     b.use(MAT.POOL, col, (id & 127) + 110, 1);
     fill(b, p, y + h - (edge ? 0.07 : 0));
@@ -351,7 +352,7 @@ export function court(s: Site, x: number, z: number, y: number, turn: boolean, c
   });
   s.upto(0, () => {
     b.use(MAT.CONCRETE, 0, id);
-    const L = (x0: number, z0: number, x1: number, z1: number) => b.flat(x0, z0, x1, z1, y + 0.09);
+    const L = (x0: number, z0: number, x1: number, z1: number) => b.flat(x0, z0, x1, z1, y + 0.12);
     for (const k of [-1, 1]) {
       L(x - w / 2 + 0.6, z + k * (d / 2 - 0.6) - 0.05, x + w / 2 - 0.6, z + k * (d / 2 - 0.6) + 0.05);
       L(x + k * (w / 2 - 0.6) - 0.05, z - d / 2 + 0.6, x + k * (w / 2 - 0.6) + 0.05, z + d / 2 - 0.6);
@@ -384,7 +385,7 @@ function fan(s: Site, x: number, z: number, r: number, y: number) {
     c = (q: number) => oval(2 * q, 2 * q, 10).map(([X, Z]) => [X + x, Z + z]);
   b.use(MAT.STEEL, 61, id);
   b.prism(c(r), y, y + 0.5, 0, true);
-  b.prism(c(r * 0.93).reverse(), y + 0.1, y + 0.5, 0, true);
+  b.prism(c(r * 0.97).reverse(), y + 0.1, y + 0.5, 0, true);
   b.use(MAT.STEEL, 54, id);
   b.cap(c(r * 0.95), y + 0.18);
 }
@@ -440,12 +441,11 @@ export function machines(s: Site, x: number, z: number, w: number, d: number, y:
     }
     s.upto(0, () => {
       if (!e) return;
+      // pipes along both edges of the walkway
+      const [X, Z] = P(-L / 2, e * (aisle / 2 - 0.12)),
+        [U, V] = P(L / 2, e * (aisle / 2 - 0.12));
       b.use(MAT.STEEL, 31, id);
-      for (const k of [0.3, 0.62]) {
-        const [X, Z] = P(-L / 2, (e * aisle) / 2 + e * k * 0.5),
-          [U, V] = P(L / 2, (e * aisle) / 2 + e * k * 0.5);
-        b.beam([X, y + 0.42, Z], [U, y + 0.42, V], 0.2);
-      }
+      b.beam([X, y + 0.68, Z], [U, y + 0.68, V], 0.18);
     });
   }
   if (aisle)
@@ -486,7 +486,7 @@ export function plantRoom(
     b.use(MAT.STEEL, 3, id);
     b.box(x + w * 0.2, z - d / 2 - 0.04, 1.1, 0.1, y, y + 2.2);
     b.use(MAT.STEEL, 61, id);
-    b.box(x - w * 0.24, z + d * 0.1, 1.4, 1.4, y + h - 0.45, y + h + 0.5);
+    b.box(x - w * 0.24, z + d * 0.1, Math.min(1.4, w * 0.4), Math.min(1.4, d * 0.4), y + h - 0.45, y + h + 0.5);
     b.whole(() => {
       const X = x - w * 0.3,
         Z = z - d / 2 - 0.12,
@@ -642,13 +642,63 @@ export function solar(s: Site, x: number, z: number, w: number, d: number, y: nu
 }
 
 // ---------------------------------------------------------------- edges
-/** Upstand of a flat roof with its coping. */
-export function parapet(s: Site, p: P2[], y: number, h = 1.1, col = 0, t = 0.35) {
-  const { b, id } = s;
+/**
+ * What is left of every side of an outline, from 0 to 1 along it, once the stretches are gone that lie in a wall of one of the boxes.
+ * Null if none does.
+ */
+function clear(p: P2[], keep: readonly Box2[]): [number, number][][] | null {
+  let cut = false;
+  const free = p.map((a, i) => {
+    const c = p[(i + 1) % p.length],
+      k = Math.abs(c[1] - a[1]) < 0.01 ? 0 : Math.abs(c[0] - a[0]) < 0.01 ? 1 : -1;
+    let L: [number, number][] = [[0, 1]];
+    if (k < 0) return L;
+    for (const o of keep) {
+      const [m, M, e, f] = k ? [o.z0, o.z1, o.x0, o.x1] : [o.x0, o.x1, o.z0, o.z1],
+        at = a[1 - k];
+      if (Math.min(Math.abs(at - e), Math.abs(at - f)) > 0.1) continue;
+      const t = [m, M].map((v) => (v - a[k]) / (c[k] - a[k])).sort((u, v) => u - v);
+      if (t[0] >= 1 || t[1] <= 0) continue;
+      cut = true;
+      L = L.flatMap(([u, v]): [number, number][] => [
+        [u, Math.min(v, t[0])],
+        [Math.max(u, t[1]), v],
+      ]).filter(([u, v]) => v - u > 1e-3);
+    }
+    return L;
+  });
+  return cut ? free : null;
+}
+/** Upstand of a flat roof with its coping, left out along the walls of higher parts of the building, `keep`, that rise from the edge. */
+export function parapet(s: Site, p: P2[], y: number, h = 1.1, col = 0, t = 0.35, keep: readonly Box2[] = []) {
+  const { b, id } = s,
+    free = clear(p, keep);
   s.upto(1, () => {
     b.use(MAT.CONCRETE, col, id);
-    if (s.lod) b.prism(p, y, y + h);
-    else curb(b, p, y, y + h, t);
+    if (!free) {
+      if (s.lod) b.prism(p, y, y + h);
+      else curb(b, p, y, y + h, t);
+      return;
+    }
+    const q = inset(p, t);
+    b.whole(() =>
+      free.forEach((L, i) => {
+        const j = (i + 1) % p.length,
+          l = hyp(p[j][0] - p[i][0], p[j][1] - p[i][1]),
+          n = [(p[j][1] - p[i][1]) / l, (p[i][0] - p[j][0]) / l],
+          at = (u: number, inner: boolean, Y: number) => {
+            const o = [0, 1].map((k) => mix(p[i][k], p[j][k], u) - (inner ? n[k] * t : 0)),
+              c = inner && u === 0 ? q[i] : inner && u === 1 ? q[j] : o;
+            return [c[0], Y, c[1]];
+          };
+        for (const [u, v] of L) {
+          b.quad(at(v, false, y), at(u, false, y), at(u, false, y + h), at(v, false, y + h));
+          if (s.lod) continue;
+          b.quad(at(v, false, y + h), at(u, false, y + h), at(u, true, y + h), at(v, true, y + h));
+          b.quad(at(u, true, y), at(v, true, y), at(v, true, y + h), at(u, true, y + h));
+        }
+      }),
+    );
   });
 }
 /** Glass wind barrier around a terrace. */

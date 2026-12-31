@@ -25,7 +25,7 @@ import { shed } from './support';
 const world = (c: Ctx) => c.b.frame(-c.ox, 0, -c.oz, 0),
   at = (c: Ctx, x: number, z: number, hdg: number) => c.b.frame(x - c.ox, 0, z - c.oz, hdg);
 /** Street lamp with its light. */
-function lamp(c: Ctx, x: number, z: number, h: number, cd = 240) {
+export function lamp(c: Ctx, x: number, z: number, h: number, cd = 240) {
   lampPost(c.b, x, z, h);
   c.L.add(x, c.y + h + 0.1, z, LC.white, cd);
   c.M.push(x, z, h, 0.07);
@@ -69,7 +69,7 @@ function park(c: Ctx, g: Paint, p: readonly number[], seed: number) {
   }
 }
 /** Booth and barriers across a way in, `hdg` where one drives when one enters. */
-function gate(c: Ctx, x: number, z: number, hdg: number, w: number) {
+export function gate(c: Ctx, x: number, z: number, hdg: number, w: number, name = 'PARKING') {
   const { b } = c;
   at(c, x, z, hdg);
   b.use(MAT.CONCRETE, 42, 7);
@@ -88,7 +88,7 @@ function gate(c: Ctx, x: number, z: number, hdg: number, w: number) {
   b.box(0, 3.4, w * 0.7 + 0.2, 0.2, 4.1, 5.1, true, true);
   board(b, (r, u) => [r, 4.6 + u, 3.54], w * 0.7, 0.9, 25, 40);
   b.use(MAT.METAL, 0, 7, 170);
-  letters(b, 'PARKING', 0.6, (r, u) => [r, 4.6 + u, 3.58], 0.15);
+  letters(b, name, 0.6, (r, u) => [r, 4.6 + u, 3.58], 0.15);
   c.L.add(x, c.y + 4.3, z, LC.white, 120);
 }
 
@@ -113,8 +113,8 @@ function rental(c: Ctx) {
   for (let i = 0; i < 6; i++)
     b.flat(mix(-w / 2, w / 2, i / 6), -8 - d / 2, mix(-w / 2, w / 2, (i + 1) / 6), -8 + d / 2, top);
   b.use(MAT.CONCRETE, 0, seed);
-  b.box(0, -8 - d / 2 - 0.8, w + 2, 0.3, top, top + 1.1);
-  for (const s of [-1, 1]) b.box(s * (w / 2 + 0.8), -8, 0.3, d, top, top + 1.1);
+  b.box(0, -8 - d / 2 - 0.8, w + 2, 0.3, top + 0.1, top + 1.1);
+  for (const s of [-1, 1]) b.box(s * (w / 2 + 0.8), -8, 0.3, d, top + 0.1, top + 1.1);
   // roof: cars ready to go between fields of solar cells
   for (let r = 0; r < 4; r++) {
     const z = -8 - d / 2 + 12 + r * 19;
@@ -132,7 +132,7 @@ function rental(c: Ctx) {
       }
     at(c, X, Z, 0);
   }
-  ramp(c, X - w / 2 - 15, Z - 14, 13.4, 45, seed, 3);
+  ramp(c, X - w / 2 - 15.1, Z - 14, 13.4, 45, seed, 3);
   // the hall in front of it
   at(c, X, Z, 0);
   const f = -8 + d / 2,
@@ -569,6 +569,12 @@ export function landside(cluster: Cluster, decals: FieldBuild['decals']) {
         }
       });
   }
+  // paths from the car parks to the doors of the offices
+  for (const [x, z] of [
+    [-3120, -5748],
+    [-2752, -5771],
+  ])
+    g.line([x, z], [x, -5704], 6, 50, SOLID);
   // around the turning circles
   for (const z of [LAND.north, LAND.south])
     cluster(LAND.turn, z, (c) => {

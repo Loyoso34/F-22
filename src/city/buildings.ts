@@ -87,7 +87,7 @@ export function roofTop(
           b.use(MAT.STEEL, 31, s);
           b.cyl(a.cx + pw * (0.25 - i * 0.5), a.cz, 1.5, 1.6, y + ph, y + ph + 2.2, 10);
           b.use(MAT.STEEL, 7, s);
-          b.cap(disc(a.cx + pw * (0.25 - i * 0.5), a.cz, 1.3, 10), y + ph + 2.21);
+          b.cap(disc(a.cx + pw * (0.25 - i * 0.5), a.cz, 1.3, 10), y + ph + 2.26);
         }
     });
   if (o.helipad && a.w > 22 && a.d > 22) {

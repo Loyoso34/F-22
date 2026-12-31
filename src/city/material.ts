@@ -57,7 +57,7 @@ import { MAT, PALETTE, UV_K, WORDS, pack } from './mesh';
 import type { MeshData, Packed } from './mesh';
 import { LAYER } from '../render/shadows';
 import { NIT } from '../render/units';
-import { Facades } from './facade';
+import { DARK, Facades } from './facade';
 import { Town } from './town';
 import { bandAA, hash21, stripe } from './patterns';
 
@@ -424,93 +424,120 @@ export class StructureKit {
         ao = vN.w.toVar(),
         tint = vec3(0.03, 0.035, 0.04).toVar();
       const night = F.night,
+        dark = night.greaterThan(DARK),
+        /** light of the sky on this surface */
+        skyN = light.skyOn(n, P.y).toVar(),
         up = step(0.6, n.y),
         along = vec3(vN.z, 0, vN.x.negate()),
+        Px = dFdx(P).toVar(),
+        Py = dFdy(P).toVar(),
         // never 0, also where u stays the same, as on the partitions of balconies
         uDir = select(
           dFdx(vU.x)
-            .mul(dot(dFdx(P), along))
-            .add(dFdy(vU.x).mul(dot(dFdy(P), along)))
+            .mul(dot(Px, along))
+            .add(dFdy(vU.x).mul(dot(Py, along)))
             .lessThan(0),
           float(-1),
           float(1),
         ).toVar();
       /** lit window: which cell, how likely */
-      const window = (cell: N, share: N, cover: N, wide: N, high: N, q: N, work: number | N = 0) => {
-        // too small to resolve: the average of a group of rooms, so distant towers glow unevenly instead of flickering
-        const far = smoothstep(0.35, 1.1, max(fu.div(wide), fv.div(high))).toVar(),
-          group = hash21(floor(cell.div(vec2(3, 2))).add(seed.mul(419))).toVar();
-        const h = hash21(cell.add(seed.mul(631))).toVar(),
-          h2 = hash21(cell.yx.add(seed.mul(97)).add(17)).toVar(),
-          on = step(h, share),
-          h3 = fract(h2.mul(37.7)).toVar(),
-          warm = mix(
-            mix(
-              vec3(1.0, 0.6, 0.27),
-              mix(
-                vec3(1.0, 0.76, 0.47),
-                mix(vec3(1.0, 0.92, 0.79), vec3(0.8, 0.92, 1.0), step(0.92, h3)),
-                step(0.68, h3),
-              ),
-              step(0.34, h3),
-            ),
-            mix(
-              vec3(1.0, 0.76, 0.48),
-              mix(vec3(1.0, 0.94, 0.84), vec3(0.8, 0.92, 1.0), step(0.74, h3)),
-              step(0.18, h3),
-            ),
-            work,
-          );
-        // the room behind the pane, found by following the view to its ceiling, floor and walls; blinds hang down to different heights
-        const inside = float(1).toVar(),
-          blind = max(fract(h2.mul(91.3)).mul(2.1).sub(1.05), 0).toVar();
-        If(night.mul(on).greaterThan(0.01).and(far.lessThan(0.98)).and(q.y.oneMinus().greaterThan(blind)), () => {
-          const d = vec3(dot(V, along).mul(uDir).negate(), V.y.negate(), max(dot(V, vN.xyz), 0.08)).toVar(),
-            size = vec2(wide, high).toVar(),
-            s = max(abs(d.xy), 1e-3).toVar(),
-            e = select(d.xy.greaterThan(0), q.oneMinus(), q).mul(size).div(s).toVar(),
-            deep = size.y.mul(1.7).div(d.z).toVar(),
-            t = min(min(e.x, e.y), deep).toVar(),
-            hit = vec3(q.mul(size), 0).add(d.mul(t)).toVar();
-          const lamp = mix(
-              smoothstep(1.1, 0.2, length(hit.xz.sub(vec2(size.x.mul(0.5), size.y.mul(0.8))))).mul(1.6),
-              step(fract(hit.z.div(1.9)), 0.42)
-                .mul(step(abs(fract(hit.x.div(size.x).mul(2)).sub(0.5)), 0.36))
-                .mul(2.6),
-              work,
-            ),
-            tall = hash21(vec2(floor(hit.x.div(0.7)), h2.mul(311)))
-              .mul(0.34)
-              .add(0.12);
-          const wall = mix(float(0.42), float(1.15), step(tall, hit.y.div(size.y))).mul(
-            hit.y.div(size.y).mul(0.35).add(0.75),
-          );
-          inside.assign(
-            select(
-              t.equal(e.y),
-              select(d.y.greaterThan(0), lamp.add(0.8), float(0.34)),
-              select(t.equal(deep), wall, float(0.74)),
-            ),
-          );
+      const window = (cell: N, share: N, cover: N, wide: N, high: N, q: N, kind: number | N = 0) => {
+        const lamps = vec3(0).toVar(),
+          work = float(kind as N).toVar();
+        If(dark, () => {
+          // too small to resolve: the average of a group of rooms, so distant towers glow unevenly instead of flickering
+          const far = smoothstep(0.35, 1.1, max(fu.div(wide), fv.div(high))).toVar(),
+            glow = vec3(0).toVar(),
+            tone = (r: number, g: number, b: number) => vec3(r, g, b);
+          If(far.lessThan(0.998), () => {
+            const h2 = hash21(cell.yx.add(seed.mul(97)).add(17)).toVar(),
+              on = step(hash21(cell.add(seed.mul(631))), share).toVar(),
+              h3 = fract(h2.mul(37.7)).toVar(),
+              // homes from candle to daylight, offices mostly white
+              warm = select(
+                work.greaterThan(0.5),
+                select(
+                  h3.lessThan(0.18),
+                  tone(1.0, 0.76, 0.48),
+                  select(h3.lessThan(0.74), tone(1.0, 0.94, 0.84), tone(0.8, 0.92, 1.0)),
+                ),
+                select(
+                  h3.lessThan(0.34),
+                  tone(1.0, 0.6, 0.27),
+                  select(
+                    h3.lessThan(0.68),
+                    tone(1.0, 0.76, 0.47),
+                    select(h3.lessThan(0.92), tone(1.0, 0.92, 0.79), tone(0.8, 0.92, 1.0)),
+                  ),
+                ),
+              );
+            // the room behind the pane, found by following the view to its ceiling, floor and walls; blinds hang down to different heights
+            const inside = float(1).toVar(),
+              blind = max(fract(h2.mul(91.3)).mul(2.1).sub(1.05), 0).toVar();
+            If(night.mul(on).greaterThan(0.01).and(far.lessThan(0.98)).and(q.y.oneMinus().greaterThan(blind)), () => {
+              const d = vec3(dot(V, along).mul(uDir).negate(), V.y.negate(), max(dot(V, vN.xyz), 0.08)).toVar(),
+                size = vec2(wide, high).toVar(),
+                s = max(abs(d.xy), 1e-3).toVar(),
+                e = select(d.xy.greaterThan(0), q.oneMinus(), q).mul(size).div(s).toVar(),
+                deep = size.y.mul(1.7).div(d.z).toVar(),
+                t = min(min(e.x, e.y), deep).toVar(),
+                hit = vec3(q.mul(size), 0).add(d.mul(t)).toVar();
+              const lamp = mix(
+                  smoothstep(1.1, 0.2, length(hit.xz.sub(vec2(size.x.mul(0.5), size.y.mul(0.8))))).mul(1.6),
+                  step(fract(hit.z.div(1.9)), 0.42)
+                    .mul(step(abs(fract(hit.x.div(size.x).mul(2)).sub(0.5)), 0.36))
+                    .mul(2.6),
+                  work,
+                ),
+                tall = hash21(vec2(floor(hit.x.div(0.7)), h2.mul(311)))
+                  .mul(0.34)
+                  .add(0.12);
+              const wall = mix(float(0.42), float(1.15), step(tall, hit.y.div(size.y))).mul(
+                hit.y.div(size.y).mul(0.35).add(0.75),
+              );
+              inside.assign(
+                select(
+                  t.equal(e.y),
+                  select(d.y.greaterThan(0), lamp.add(0.8), float(0.34)),
+                  select(t.equal(deep), wall, float(0.74)),
+                ),
+              );
+            });
+            lamps.assign(warm.mul(on.mul(h2.mul(h2).mul(h2).mul(60).add(4.8))));
+            glow.assign(lamps.mul(inside));
+          });
+          If(far.greaterThan(0.002), () => {
+            const group = hash21(floor(cell.div(vec2(3, 2))).add(seed.mul(419))).toVar(),
+              many = mix(
+                select(work.greaterThan(0.5), tone(1.0, 0.88, 0.72), tone(1.0, 0.68, 0.37)),
+                select(work.greaterThan(0.5), tone(0.9, 0.96, 1.0), tone(1.0, 0.86, 0.66)),
+                group,
+              )
+                .mul(share.mul(19.8).mul(group.mul(group).mul(2.1).add(0.3)))
+                .toVar();
+            glow.assign(mix(glow, many, far));
+            // light of the lamps alone, for what stands in front of the window
+            lamps.assign(mix(lamps, many, far));
+          });
+          emit.addAssign(glow.mul(cover));
         });
-        const one = warm.mul(on.mul(h2.mul(h2).mul(h2).mul(2.0).add(0.16))),
-          many = mix(
-            mix(vec3(1.0, 0.68, 0.37), vec3(1.0, 0.86, 0.66), group),
-            mix(vec3(1.0, 0.88, 0.72), vec3(0.9, 0.96, 1.0), group),
-            work,
-          ).mul(share.mul(0.66).mul(group.mul(group).mul(2.1).add(0.3)));
-        emit.addAssign(mix(one.mul(inside), many, far).mul(30).mul(cover));
-        // light of the lamps alone, for what stands in front of the window
-        return mix(one, many, far).mul(30);
+        return lamps;
       };
-      // which way the surface really faces: parts of balconies carry the normal of the wall behind them
-      const way = mv ? n : normalize(cross(dFdx(P), dFdy(P))).toVar();
-      if (!mv) way.mulAssign(sign(dot(way, V)));
-      const /** clouds and mountains between here and the sun */
-        clear = light.occlusion(P).toVar(),
-        sh = this.d.shadows.world(P, normalize(vN.xyz)).mul(this.d.shadows.fromAircraft(P)).mul(clear).toVar(),
-        Lc = light.lightAt(P.y).toVar(),
-        /** what only towers have: see `FacadeOut` */
+      const /** a wall that looks away from the sun is in its own shade, whatever else throws one */
+        faces = dot(n, light.dir).greaterThan(-0.08).toVar(),
+        /** clouds and mountains between here and the sun */
+        clear = float(0).toVar(),
+        Lc = vec3(0).toVar(),
+        sh = float(0).toVar(),
+        sunlight = () => {
+          clear.assign(light.occlusion(P));
+          Lc.assign(light.lightAt(P.y));
+        };
+      If(faces, () => {
+        sunlight();
+        sh.assign(this.d.shadows.world(P, n).mul(this.d.shadows.fromAircraft(P)).mul(clear));
+      });
+      const /** what only towers have: see `FacadeOut` */
         tw = mv
           ? null
           : {
@@ -539,6 +566,7 @@ export class StructureKit {
         tint.assign(col.mul(mix(float(0.55), float(1.0), span)).mul(j.sub(0.5).mul(0.5).mul(near).add(1)));
         const tang = normalize(cross(vec3(0, 1, 0), n));
         n.assign(normalize(n.add(tang.mul(j.sub(0.5).mul(0.02))).add(vec3(0, hash21(cell.yx).sub(0.5).mul(0.016), 0))));
+        skyN.assign(light.skyOn(n, P.y));
         alb.assign(mix(vec3(0.34, 0.35, 0.36), vec3(0.08), step(0.5, seed)));
         rough.assign(0.35);
         metal.assign(0.6);
@@ -572,7 +600,10 @@ export class StructureKit {
               n: vec3(n),
               uDir,
               gone: vU.z,
-              way,
+              way: () => {
+                const w = normalize(cross(Px, Py)).toVar();
+                return w.mul(sign(dot(w, V))).toVar();
+              },
               inn: vN.w.mul(this.facades.thick(ext)),
               recipe: ext,
               col,
@@ -580,6 +611,7 @@ export class StructureKit {
               grime,
               fine: fineN,
               alt: P.y,
+              sky: skyN,
               sun: Lc.mul(sh),
               light,
               F,
@@ -996,6 +1028,7 @@ export class StructureKit {
               .add(0.5),
             slope = w1.add(w2).add(w3.xy.mul(0.25)).mul(0.07);
           n.assign(normalize(vec3(slope.x, 1, slope.y)));
+          skyN.assign(light.skyOn(n, P.y));
           // ext 1, pools of towers: tiles shimmer through the water near by
           const water = select(id.y.greaterThan(45.5), col, vec3(0.1, 0.4, 0.46)),
             tile = W.xz.div(0.3).add(w1.mul(1.4)).toVar(),
@@ -1124,28 +1157,37 @@ export class StructureKit {
         .mul(exp(v.max(0).mul(-1 / 38)))
         .mul(0.36)
         .toVar();
-      const base = light
-        .shade({
-          albedo: alb,
-          N: n,
-          V,
-          rough: light.filterRough(rough, n),
-          metal,
-          ao: ao.mul(across.oneMinus()),
-          shadow: sh,
-          light: Lc,
-          alt: P.y,
-          f0,
-          bounce: bounce.add(light.wall.mul(across.div(across.oneMinus()))),
-        })
-        .toVar();
+      const /** share of the pixel that is neither glass nor lit by a rule of its own */
+        plainly = (tw ? saturate(glass.add(tw.nook).oneMinus()) : glass.oneMinus()).toVar(),
+        smooth = light.filterRough(rough, n).toVar(),
+        base = vec3(0).toVar();
+      If(plainly.greaterThan(0.002), () => {
+        base.assign(
+          light.shade({
+            albedo: alb,
+            N: n,
+            V,
+            rough: smooth,
+            metal,
+            ao: ao.mul(across.oneMinus()),
+            shadow: sh,
+            light: Lc,
+            alt: P.y,
+            sky: skyN,
+            f0,
+            bounce: bounce.add(light.wall.mul(across.div(across.oneMinus()))),
+          }),
+        );
+      });
       if (tw)
         If(tw.here, () => {
-          base.assign(base.mul(saturate(glass.add(tw.nook).oneMinus())).add(tw.nookL));
+          base.assign(base.mul(plainly).add(tw.nookL));
         });
       const mirrored = vec3(0).toVar();
       if (tw)
         If(tw.here.and(max(glass, tw.rail).greaterThan(0.004)), () => {
+          // the houses it mirrors may be lit where it is not itself
+          If(faces.not(), sunlight);
           mirrored.assign(
             this.town.along(P, reflect(V.negate(), tw.gn), (d) => light.envOn(d, float(0.1)), fv, Lc.mul(clear), light),
           );
@@ -1180,14 +1222,11 @@ export class StructureKit {
             .mul(fr)
             .mul(saturate(dot(g, light.dir).mul(8)));
         const plain = tint.mul(
-          light
-            .skyOn(n, P.y)
-            .mul(ao)
-            .add(
-              Lc.mul(sh)
-                .mul(saturate(dot(n, light.dir)))
-                .mul(0.22),
-            ),
+          skyN.mul(ao).add(
+            Lc.mul(sh)
+              .mul(saturate(dot(n, light.dir)))
+              .mul(0.22),
+          ),
         );
         const seen = (coat: N, inside: N) =>
           mix(inside, env.mul(coat), fr).add(Lc.mul(sh).mul(tw ? sp.mul(tw.free) : sp));
@@ -1214,21 +1253,23 @@ export class StructureKit {
           );
         });
       // street-level lighting: strong near the ground, fading up the walls
-      const lux = select(
-        M.equal(MAT.SLAB),
-        select(ext.greaterThan(0.5), float(0.5), hash21(vec2(seed, 3.7)).mul(7).add(2)),
-        mix(mix(exp(v.max(0).mul(-0.11)).mul(11), float(0.8), up), float(14), house.oneMinus()).mul(
-          select(M.equal(MAT.ROAD), float(1.2), float(1)),
-        ),
-      );
-      emit.addAssign(
-        alb
-          .mul(vec3(1.0, 0.72, 0.44))
-          .mul(lux)
-          .mul(this.streetGlow)
-          .mul(glass.oneMinus())
-          .div(Math.PI),
-      );
+      If(dark, () => {
+        const lux = select(
+          M.equal(MAT.SLAB),
+          select(ext.greaterThan(0.5), float(0.5), hash21(vec2(seed, 3.7)).mul(7).add(2)),
+          mix(mix(exp(v.max(0).mul(-0.11)).mul(11), float(0.8), up), float(14), house.oneMinus()).mul(
+            select(M.equal(MAT.ROAD), float(1.2), float(1)),
+          ),
+        );
+        emit.addAssign(
+          alb
+            .mul(vec3(1.0, 0.72, 0.44))
+            .mul(lux)
+            .mul(this.streetGlow)
+            .mul(glass.oneMinus())
+            .div(Math.PI),
+        );
+      });
       base.addAssign(alb.mul(light.local(P, n)).mul(glass.oneMinus()));
       base.addAssign(emit.mul(night).add(indoor).mul(F.pre.mul(NIT)));
       return toned(atm.aerial(base, dist, screenUV));

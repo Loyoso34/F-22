@@ -5,7 +5,7 @@ import { LC, LM } from '../../render/lights';
 import type { LightList } from '../../render/lights';
 import type { Airfield, Runway } from '../../world/design';
 import type { FieldBuild } from '../build';
-import { lettering, remaining } from '../detail';
+import { FACE, LETTERS, lettering, remaining, shine } from '../detail';
 import type { Clutter } from '../detail';
 import { exitLine } from '../markings';
 import { INK, Paint } from './paint';
@@ -22,8 +22,8 @@ type Dist = (x: number, z: number) => number;
 /** Text, colour of the panel and of the letters: runways ahead in white on red, the way one is on in yellow on black, others in black on yellow. */
 type Panel = readonly [text: string, panel: number, letters: number];
 const RUNWAY = (s: string): Panel => [s, INK.red, INK.white],
-  HERE = (s: string): Panel => [s, INK.black, 10],
-  THERE = (s: string): Panel => [s, 10, INK.black];
+  HERE = (s: string): Panel => [s, INK.black, INK.yellow],
+  THERE = (s: string): Panel => [s, INK.yellow, INK.black];
 /** Distance of the hold lines from the edge of a runway, as painted by `lines`. */
 const HOLD = 52;
 
@@ -54,11 +54,11 @@ function row(
       const l = (s.length * 0.78 + 0.45) * h,
         a = u * e,
         q = (u + l) * e,
-        z1 = 0.135 * e;
-      b.use(MAT.METAL, panel, 1, 150);
+        z1 = FACE * e;
+      b.use(MAT.METAL, panel, 1, shine(panel));
       b.quad([a, y0, z1], [q, y0, z1], [q, y1, z1], [a, y1, z1]);
-      b.use(MAT.METAL, txt, 1, 220);
-      b.whole(() => lettering(b, s, (u + l / 2) * e, y0 + h * 0.275, h, 0.147, e < 0));
+      b.use(MAT.METAL, txt, 1, shine(txt));
+      b.whole(() => lettering(b, s, (u + l / 2) * e, y0 + h * 0.275, h, LETTERS, e < 0));
       u += l;
     }
   }
@@ -75,12 +75,13 @@ function guard(c: Clutter, L: LightList, x: number, y: number, z: number, hdg: n
   for (const e of [-1, 1]) {
     b.use(MAT.GLASS, 10, 1);
     b.quad(
-      [e * 0.24 - 0.13, 0.52, 0.13],
-      [e * 0.24 + 0.13, 0.52, 0.13],
-      [e * 0.24 + 0.13, 0.78, 0.13],
-      [e * 0.24 - 0.13, 0.78, 0.13],
+      [e * 0.24 - 0.13, 0.52, 0.17],
+      [e * 0.24 + 0.13, 0.52, 0.17],
+      [e * 0.24 + 0.13, 0.78, 0.17],
+      [e * 0.24 - 0.13, 0.78, 0.17],
     );
-    L.add(x + k * e * 0.24, y + 0.65, z + s * e * 0.24, LC.amber, 1600, {
+    // the glow belongs in front of the housing, which would hide it otherwise
+    L.add(x + k * e * 0.24 - s * 0.3, y + 0.65, z + s * e * 0.24 + k * 0.3, LC.amber, 1600, {
       hdg: hdg + Math.PI,
       beam: 0.7,
       elev: 0.04,

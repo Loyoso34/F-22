@@ -184,7 +184,7 @@ function shell(b: MeshBuf, [a, e]: number[], i: number) {
           const { ox, oz } = b;
           b.frame(ox + p[0], p[1], oz + p[2], 0);
           b.use(MAT.STEEL, 0, 44);
-          b.cyl(0, 0, 1.15, 1.05, -0.8, 0.5, 10);
+          b.cyl(0, 0, 1.15, 1.05, -0.8, 0.5, 10, false);
           b.use(MAT.GLASS, 23, 45, 46);
           b.cap(oval(2.1, 2.1, 10), 0.5, true);
           b.frame(ox, 0, oz, 0);
@@ -318,9 +318,9 @@ function section(c: Ctx, from: number, to: number) {
     b.more(() => {
       b.use(MAT.STEEL, 25, 60 + i);
       b.box(0, 3.3, 3.4, 0.28, FLOOR + 3.55, FLOOR + 4.95);
-      board(b, (x, y) => [x, FLOOR + 4.25 + y, 3.45], 3.4, 1.4, 25, 60);
+      board(b, (x, y) => [x, FLOOR + 4.25 + y, 3.49], 3.4, 1.4, 25, 60);
       b.use(MAT.METAL, 0, 60 + i, 160);
-      letters(b, 'DOOR ' + (i + 1), 0.62, (x, y) => [x, FLOOR + 4.25 + y, 3.48]);
+      letters(b, 'DOOR ' + (i + 1), 0.62, (x, y) => [x, FLOOR + 4.25 + y, 3.54]);
     });
     // ---- glass lifts and stairs between the levels, benches and bins along the kerb
     for (const k of [-1, 1]) {
@@ -364,13 +364,13 @@ function section(c: Ctx, from: number, to: number) {
       for (const x of [-2.6, 2.6]) b.more(() => b.beam([x, 13.2, 0], [x, roof(g, -52.4) + 0.6, 0], 0.09));
       b.use(MAT.STEEL, 25, 6);
       b.box(0, 0, 7.4, 0.3, 11.6, 13.2, true, true);
-      board(b, (x, y) => [x, 12.4 + y, 0.16], 7.4, 1.6, 25, 50);
-      board(b, (x, y) => [-x, 12.4 + y, -0.16], 7.4, 1.6, 25, 50);
+      board(b, (x, y) => [x, 12.4 + y, 0.2], 7.4, 1.6, 25, 50);
+      board(b, (x, y) => [-x, 12.4 + y, -0.2], 7.4, 1.6, 25, 50);
       b.more(() => {
         b.use(MAT.METAL, 0, 6, 160);
         const t = GATES[Math.floor((i / SHELLS.length) * GATES.length)];
-        letters(b, t, 0.85, (x, y) => [x, 12.4 + y, 0.2]);
-        letters(b, t, 0.85, (x, y) => [-x, 12.4 + y, -0.2]);
+        letters(b, t, 0.85, (x, y) => [x, 12.4 + y, 0.25]);
+        letters(b, t, 0.85, (x, y) => [-x, 12.4 + y, -0.25]);
       });
     }
     // ---- lamps under the eaves, bent like them

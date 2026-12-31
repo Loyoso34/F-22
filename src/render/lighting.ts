@@ -56,11 +56,20 @@ export class FrameUniforms {
 
 const ENV_W = 256,
   ENV_H = 128;
-const harmonics = () =>
-  uniformArray(
-    Array.from({ length: 9 }, () => new THREE.Vector3()),
-    'vec3',
-  );
+const vectors = (length: number) =>
+    uniformArray(
+      Array.from({ length }, () => new THREE.Vector3()),
+      'vec3',
+    ),
+  harmonics = () => vectors(9);
+/** The directions of `Lighting.sides`. */
+const SIDES = [
+  [0, 1, 0],
+  [1, 0, 0],
+  [-1, 0, 0],
+  [0, 0, 1],
+  [0, 0, -1],
+];
 /** What a rough matt surface sends back towards the light beyond the cosine law (Oren-Nayar, slope spread 0.35 rad). `lv` is the cosine between light and view. */
 export const retro = (lv: N, nl: N, nv: N): N =>
   max(lv.sub(nl.mul(nv)), 0)
@@ -85,6 +94,8 @@ export class Lighting {
   /** sky light around the camera, for the aircraft and what surrounds it, and around the country below */
   readonly sh = harmonics();
   readonly shLand = harmonics();
+  /** `skyOn` at sea level for whatever only faces up (0), towards +x, -x (1, 2), or +z, -z (3, 4) */
+  readonly sides = vectors(5);
   readonly ground = uniform(new THREE.Color()); // average radiance of what lies below the camera, for reflections
   readonly floor = uniform(new THREE.Color()); // of the ground, for whatever stands on it
   readonly wall = uniform(new THREE.Color()); // and of the buildings around a street
@@ -220,6 +231,8 @@ export class Lighting {
     shadow: N;
     light: N;
     alt?: N;
+    /** `skyOn` for this surface, where the caller has it already */
+    sky?: N;
     f0?: N;
     env?: N;
     envScale?: N;
@@ -235,22 +248,27 @@ export class Lighting {
     const nv = max(abs(dot(n, V)), 1e-3).toVar(),
       nl = saturate(dot(n, this.dir)).toVar();
     const H = normalize(V.add(this.dir)),
-      nh = saturate(dot(n, H)),
-      vh = saturate(dot(V, H));
-    const a = rough.mul(rough),
-      a2 = a.mul(a).toVar();
-    const d = nh.mul(nh).mul(a2.sub(1)).add(1),
-      D = a2.div(d.mul(d).mul(Math.PI));
-    const vis = float(0.5).div(mix(nl.mul(nv).mul(2), nl.add(nv), a).add(1e-4));
-    const F = f0.add(f0.oneMinus().mul(pow(vh.oneMinus(), 5)));
-    const E = s.light.mul(s.shadow).mul(nl).toVar();
-    const spec = min(D.mul(vis), 260).mul(F);
-    // rough surfaces throw light back towards its source (Oren-Nayar): walls and pavements stay bright under a low sun
-    const matt = smoothstep(0.6, 0.95, rough),
-      lit = nl.mul(matt.mul(-0.13).add(1)).add(retro(dot(this.dir, V), nl, nv).mul(matt));
-    let out = s.light.mul(s.shadow).mul(diff.div(Math.PI)).mul(lit).mul(F.oneMinus()).add(E.mul(spec));
+      nh = saturate(dot(n, H)).toVar(),
+      E = s.light.mul(s.shadow).mul(nl).toVar(),
+      sun = vec3(0).toVar();
+    // about half of all surfaces lie in shade
+    If(E.r.add(E.g).add(E.b).greaterThan(0), () => {
+      const vh = saturate(dot(V, H)),
+        a = rough.mul(rough),
+        a2 = a.mul(a).toVar();
+      const d = nh.mul(nh).mul(a2.sub(1)).add(1),
+        D = a2.div(d.mul(d).mul(Math.PI));
+      const vis = float(0.5).div(mix(nl.mul(nv).mul(2), nl.add(nv), a).add(1e-4));
+      const F = f0.add(f0.oneMinus().mul(pow(vh.oneMinus(), 5)));
+      const spec = min(D.mul(vis), 260).mul(F);
+      // rough surfaces throw light back towards its source (Oren-Nayar): walls and pavements stay bright under a low sun
+      const matt = smoothstep(0.6, 0.95, rough),
+        lit = nl.mul(matt.mul(-0.13).add(1)).add(retro(dot(this.dir, V), nl, nv).mul(matt));
+      sun.assign(s.light.mul(s.shadow).mul(diff.div(Math.PI)).mul(lit).mul(F.oneMinus()).add(E.mul(spec)));
+    });
+    let out: N = sun;
     // ambient diffuse
-    const amb = s.alt ? this.skyOn(n, s.alt) : this.skyDiffuse(n);
+    const amb = s.sky ?? (s.alt ? this.skyOn(n, s.alt) : this.skyDiffuse(n));
     out = out.add(diff.mul(s.bounce ? amb.add(s.bounce) : amb).mul(ao));
     // ambient specular with the analytic environment BRDF
     const R = reflect(V.negate(), n),
@@ -307,6 +325,14 @@ export class Lighting {
     this.landKm.value = state.land;
     this.height1.value.copy(q.height[0]);
     this.height2.value.copy(q.height[1]);
+    SIDES.forEach(([x, y, z], i) => {
+      const w = [1, y, z, x, x * y, y * z, 3 * z * z - 1, x * z, x * x - y * y],
+        [a, b] = q.height,
+        v = (this.sides.array as THREE.Vector3[])[i].set(0, 0, 0);
+      country.sh.forEach((c, j) => v.addScaledVector(c, w[j]));
+      for (const k of ['x', 'y', 'z'] as const)
+        v[k] = Math.max(v[k], 0) * Math.exp(-state.land * (a[k] + b[k] * state.land));
+    });
     const more = (k: 0 | 1 | 2) => clampJs(country.up[k] / Math.max(camera.up[k], 1e-12), 0.05, 20);
     this.high.value.set(more(0), more(1), more(2));
     this.cloudK.value.set(...q.cloud);

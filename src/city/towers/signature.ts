@@ -137,7 +137,7 @@ const twins: Make = (s) => {
   s.upto(3, () => {
     b.use(MAT.SLAB, 53, id, 2);
     b.ao = 0.6;
-    fill(b, deck, y - 1.4, false);
+    fill(b, s.lod > 1 ? deck : inset(deck, 0.6), y - 1.4, false);
     b.ao = 1;
   });
   roofs.club(s, deck, y + 8.4, 3);
@@ -280,10 +280,10 @@ const tiers: Make = (s) => {
     s.tube(p, y, lit, RX.LEDGE, 0);
     s.tube(inset(p, 0.5), lit, Y, RX.LANTERN, 0);
     cornice(s, p, Y, 0.9, 0.9, 0);
-    if (i < 2) ledgeGarden(s, inset(p, -0.8), Y + 0.9, [bounds(oval(2 * R[i + 1], 2 * R[i + 1], 8))], i);
+    if (i < 2) ledgeGarden(s, inset(p, -0.8), Y + 0.96, [bounds(oval(2 * R[i + 1], 2 * R[i + 1], 8))], i);
     y = Y;
   });
-  const top = roofs.club(s, oval(2 * R[2] + 1.6, 2 * R[2] + 1.6, s.seg(48)), y + 0.9, 0);
+  const top = roofs.club(s, oval(2 * R[2] + 1.6, 2 * R[2] + 1.6, s.seg(48)), y + 0.96, 0);
   spire(s, 0, 0, top - 0.5, 26, 0.6, 0);
   beacons(s, rect(24, 24), top, y);
 };

@@ -227,8 +227,9 @@ export function base(s: Site, t: Tower, o: Room, kind: number, ox: number, oz: n
     s.upto(1, () => {
       const o = inset(k, -0.8);
       b.use(MAT.CONCRETE, white, id);
-      b.prism(o, y + h - 0.7, y + h, 0, c === 1);
-      ledge(b, o, k, y + h);
+      // a little lower than the terrace behind it
+      b.prism(o, y + h - 0.7, y + h - 0.05, 0, c === 1);
+      ledge(b, o, k, y + h - 0.05);
       b.use(MAT.SLAB, white, id, 1);
       ledge(b, o, k, y + h - 0.7, false);
     });

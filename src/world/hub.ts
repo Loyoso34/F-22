@@ -75,6 +75,10 @@ export const LAND = {
     [-3232, -5706, -3010, -5630, 0.4, 0.6],
     [-2920, -5706, -2580, -5630, 0.3, 0.55],
     [-3232, -6352, -3030, -6296, 0.4, 0.6],
+    // the west: those who work in the two large halls; guests of the private aviation
+    [-6380, -6046, -6190, -6010, 0.5, 0.45],
+    [-6380, -5934, -6190, -5898, 0, 0.5],
+    [-3905, -4664, -3785, -4629, 0, 0.35],
   ],
   /** ponds: middle and half axes */
   ponds: [
@@ -107,6 +111,40 @@ LAND.paved.push(
   [-3040, LAND.south, -3028, -5550],
   // garages
   [-3638, HUB.z - 94, -3612, HUB.z + 94],
+  // under the wave of the rental cars, and from the street to their ramp
+  [-2990, -6380, -2690, -6351],
+  [-3002, -6430, -2988, -6276],
+  // ---- the west, where freight is handled. The street that ends at its gate, and the one across it down to the plant
+  [-6588, -5968, -6540, -5952],
+  [-6548, -5972, -5800, -5948],
+  [-6034, -6460, -5986, -5382],
+  // yards behind the freight sheds, docks and forecourts of the stores
+  [-5800, -6590, -5706, -5310],
+  ...[-6340, -6112, -5820, -5572].flatMap((z): [number, number, number, number][] => [
+    [-5821, z - 101, -5799, z + 101],
+    [-5987, z - 101, -5968, z + 101],
+  ]),
+  // the two halls: docks on one side, a forecourt with its drive on the other
+  [-6402, -6342, -6033, -6289],
+  [-6402, -6111, -6058, -6087],
+  [-6190, -6088, -6176, -5971],
+  [-6392, -5676, -6033, -5624],
+  [-6392, -5868, -6088, -5844],
+  [-6190, -5949, -6176, -5867],
+  // around the plant, and to the fuel farm
+  [-6092, -5398, -5972, -5381],
+  [-6092, -5398, -6071, -5316],
+  [-6100, -5342, -6052, -5316],
+  [-6284, -5438, -6033, -5424],
+  [-6286, -5438, -6214, -5370],
+  // ---- private aviation: in front of its lounge, and the way to the city
+  [-3895, -4679, -3795, -4663],
+  [-3852, -4630, -3838, -4573],
+  // behind the fire stations
+  [-4540, -4730, -4460, -4702],
+  [-4507, -4703, -4493, -4597],
+  [-4034, -7354, -3956, -7330],
+  [-4002, -7562, -3988, -7353],
 );
 const { n: N, c: C, s: S, K, M, L, B, A, P, Q } = LANES,
   south = LANES.C;
@@ -185,6 +223,9 @@ export const HUB_TREES: [number, number, number, number][] = (() => {
       add(HUB.garden - t, HUB.z + s * Math.min(127, 63 + t * 0.2624), 3, 13, 16);
     }
   }
+  // along the street of the freight, and between its halls and their car parks
+  for (let x = -6528; x < -5830; x += 24) for (const s of [-1, 1]) add(x, -5960 + s * 17.5, x % 48 ? 3 : 2, 10, 14);
+  for (let x = -6370; x < -6195; x += 16) for (const [z, k] of [[-6066, 0], [-5883, 2]]) add(x, z, k, 9, 13); // prettier-ignore
   // around the ponds, hotel, offices; a grove at the edge of the city
   for (const [x, z, a, b] of LAND.ponds)
     for (let i = 0; i < 44; i++) {
@@ -209,6 +250,15 @@ export const HUB_TREES: [number, number, number, number][] = (() => {
     [-2545, -5790, 92, 76, 42],
     [-2290, -5786, 160, 84, 64],
     [-2160, -5650, 60, 34, 12],
+    // in the west, and beside the private aviation
+    [-6116, -6028, 40, 34, 14],
+    [-6116, -5902, 40, 26, 12],
+    [-6470, -6190, 42, 118, 28],
+    [-6472, -5740, 46, 110, 26],
+    [-6200, -5545, 120, 40, 22],
+    [-5890, -5362, 60, 36, 14],
+    [-3952, -4642, 26, 26, 8],
+    [-3738, -4642, 26, 26, 8],
   ])
     for (let i = 0; i < n; i++) {
       // in groups of four with a glade between them
@@ -296,8 +346,13 @@ export const HUB_FIELD: Airfield = {
       pts: km([
         [-5600, -4852],
         [-4690, -4852],
-        [-4690, -4712],
-        [-5600, -4712],
+        [-4690, -4700],
+        [-4836, -4700],
+        // up to the doors, and between the hangars to their workshops
+        [-4836, -4667],
+        [-5590, -4667],
+        [-5590, -4700],
+        [-5600, -4700],
       ]),
     },
     {
@@ -305,8 +360,8 @@ export const HUB_FIELD: Airfield = {
       pts: km([
         [-4560, -4852],
         [-4440, -4852],
-        [-4440, -4762],
-        [-4560, -4762],
+        [-4440, -4754],
+        [-4560, -4754],
       ]),
     },
     {
@@ -314,49 +369,25 @@ export const HUB_FIELD: Airfield = {
       pts: km([
         [-4290, -4852],
         [-3400, -4852],
-        [-3400, -4730],
-        [-4290, -4730],
+        [-3400, -4715],
+        [-3790, -4715],
+        [-3790, -4706],
+        [-3900, -4706],
+        [-3900, -4715],
+        [-4290, -4715],
       ]),
     },
     // fire station in the north
     {
       kind: 'concrete',
       pts: km([
-        [-4040, -7300],
-        [-3950, -7300],
+        [-4040, -7306],
+        [-3950, -7306],
         [-3950, -7250],
         [-4040, -7250],
       ]),
     },
-    // yards behind the freight sheds, and between the stores
-    {
-      kind: 'asphalt',
-      pts: km([
-        [-5706, -6590],
-        [-5800, -6590],
-        [-5800, -5310],
-        [-5706, -5310],
-      ]),
-    },
-    {
-      kind: 'asphalt',
-      pts: km([
-        [-5800, -5972],
-        [-6588, -5972],
-        [-6588, -5948],
-        [-5800, -5948],
-      ]),
-    },
-    {
-      kind: 'asphalt',
-      pts: km([
-        [-5986, -6460],
-        [-6034, -6460],
-        [-6034, -5440],
-        [-5986, -5440],
-      ]),
-    },
-    // streets and car parks between the terminal and the city, and the drives into the garages
+    // streets, car parks and yards
     ...LAND.paved.map(([x0, z0, x1, z1]) => ({ kind: 'asphalt' as const, pts: box(x0, z0, x1, z1) })),
     {
       kind: 'asphalt',
@@ -461,6 +492,9 @@ export const HUB_FIELD: Airfield = {
     [-6640, -6600, -5690, -5290],
     [-3260, -6645, -2000, -5275],
     [-3645, -6060, -3600, -5840],
+    [-3910, -4684, -3780, -4560],
+    [-4545, -4735, -4455, -4590],
+    [-4040, -7570, -3950, -7326],
   ],
   tower: [HUB.tower[0] / 1000, HUB.tower[1] / 1000],
   socks: km([

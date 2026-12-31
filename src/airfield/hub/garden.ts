@@ -42,7 +42,7 @@ function jet(b: MeshBuf, x: number, y: number, z: number, h: number) {
         const f = i % 2 ? 0.6 : 0.8 + 0.4 * hash01(i, Math.round(x + z), 5);
         return [x + p * f, z + q * f];
       }),
-      y + 0.03,
+      y + 0.06,
     ),
   );
 }

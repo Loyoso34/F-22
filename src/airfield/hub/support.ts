@@ -9,17 +9,17 @@ import type { MeshBuf } from '../../city/mesh';
 import { airliner, fuselage, lattice, panel, vehicle, windscreen } from '../../city/parts';
 import { machines, solar } from '../../city/towers/kit';
 import { RX } from '../../city/towers/recipes';
+import { oval } from '../../city/towers/shell';
 import { hash01 } from '../../world/noise';
 import { HUB_FIELD } from '../../world/hub';
 import type { FieldBuild } from '../build';
 import { floodMast } from '../kit';
 import type { Cluster, Ctx } from '../kit';
-import { car, dispenser, dolly, loader, power, pushback, tug } from './gear';
+import { dispenser, dolly, loader, power, pushback, tug } from './gear';
 import { INK, Paint } from './paint';
 import { band, letters, mix, rail, rod, sheet, tyre } from './shapes';
 import { site } from './site';
 
-type V = readonly number[];
 /** Sets the frame of `c` to a place and gives what belongs there back: points in world metres for x to the right and z behind it. */
 const frame = (c: Ctx, x: number, z: number, hdg: number) => {
   c.b.frame(x - c.ox, 0, z - c.oz, hdg);
@@ -55,6 +55,9 @@ const title = (
   letters(b, s, h, (r, u) => [x + f * r, y + u, z + f * 0.12], 0.16);
 };
 
+/** Painted panels with their joints, for the walls of large halls. */
+const panels = (b: MeshBuf, col: number, seed: number) => b.use(MAT.FACADE, col, seed, RX.WALL);
+
 /** Shed for freight or stores: doors to the front (-z), loading docks behind, light from the roof. */
 export function shed(
   c: Ctx,
@@ -70,7 +73,7 @@ export function shed(
   frame(c, x, z, hdg);
   const s = site(c, o.seed),
     r = (k: number) => hash01(o.seed, k, 61);
-  b.use(MAT.METAL, o.col, o.seed);
+  panels(b, o.col, o.seed);
   b.walls(0, 0, w, d, 1.1, h);
   b.use(MAT.CONCRETE, 42, o.seed);
   b.walls(0, 0, w + 0.1, d + 0.1, 0, 1.1);
@@ -109,7 +112,7 @@ export function shed(
     );
   }
   b.use(MAT.STEEL, 0, o.seed);
-  b.box(0, -d / 2 - 2, w - 8, 4, 6.6, 6.95, true, true);
+  b.box(-11.5, -d / 2 - 2, w - 31, 4, 6.6, 6.95, true, true);
   // docks behind, with trailers in front of some
   if (o.docks) {
     const q = Math.floor((w - 20) / o.docks);
@@ -137,7 +140,7 @@ export function shed(
   c.S.push({ x, z, hw: w / 2, hd: d / 2, hdg, y0: c.y, y1: c.y + h + 1 });
 }
 /** Trailer backed up to a dock, with or without the truck in front of it. */
-function trailer(b: MeshBuf, x: number, z: number, q: number, truck: boolean) {
+export function trailer(b: MeshBuf, x: number, z: number, q: number, truck: boolean) {
   b.whole(() => {
     b.use(MAT.CONTAINER, [0, 0, 31, 25, 24, 60, 29, 27][Math.floor(q * 8)], 5);
     b.box(x, z, 2.55, 14, 1.15, 4.05, true, true);
@@ -172,7 +175,7 @@ function hangar(
     // fronts look to the north: local +z is behind
     f = -d / 2;
   frame(c, x, z, 0);
-  b.use(MAT.METAL, 0, seed);
+  panels(b, 0, seed);
   b.box(0, d / 2 - 0.4, w, 0.8, 0, h);
   for (const s of [-1, 1]) b.box(s * (w / 2 - 0.4), 0, 0.8, d, 0, h);
   b.use(MAT.GLOSS, tone, seed);
@@ -184,7 +187,7 @@ function hangar(
       [s * (w / 2 + 0.05), 5.4, s * -d * 0.44].map((v) => v),
     );
   // header over the doors, and the leaves on their rails
-  b.use(MAT.METAL, 0, seed);
+  panels(b, 0, seed);
   b.box(0, f - 0.3, w, 2.6, h - 4.4, h, true, true);
   if (name) title(b, name, 0, h - 2.2, f - 1.62, -1, 2.6, tone);
   const n = 10,
@@ -196,7 +199,7 @@ function hangar(
       side = s * (w / 2 - lw * (0.5 + k * 0.12)),
       X = mix(home, side, open),
       Z = f + 0.5 + (k % 5) * 0.42;
-    b.use(MAT.METAL, 1, seed);
+    panels(b, 1, seed);
     b.quad([X + lw / 2, 0, Z], [X - lw / 2, 0, Z], [X - lw / 2, h - 4.4, Z], [X + lw / 2, h - 4.4, Z]);
     b.use(MAT.GLASS, 23, seed, 50);
     for (const y of [4, 9.4])
@@ -374,7 +377,7 @@ function fire(c: Ctx, x: number, z: number, f: 1 | -1, seed: number) {
     d = 26,
     h = 8.6;
   frame(c, x, z, hdg);
-  b.use(MAT.CONCRETE, 0, seed);
+  panels(b, 0, seed);
   b.walls(0, 0, w, d, 0, h);
   deck(b, w, d, h, 1, 4, 24);
   for (let i = 0; i < 6; i++) {
@@ -397,7 +400,7 @@ function fire(c: Ctx, x: number, z: number, f: 1 | -1, seed: number) {
   // quarters on two floors with a balcony, and the tower where hoses dry
   b.use(MAT.FACADE, 0, seed, RX.TALLGRID);
   b.walls(w / 2 - 13, 0, 25, d + 1, 0, 8.2);
-  b.use(MAT.CONCRETE, 24, seed);
+  panels(b, 24, seed);
   b.box(-w / 2 - 4, 2, 6, 6, 0, 17);
   b.use(MAT.GLASS, 23, seed, 40);
   b.walls(-w / 2 - 4, 2, 6.1, 3, 12, 15.4);
@@ -440,6 +443,9 @@ function tank(b: MeshBuf, x: number, z: number, r: number, h: number, seed: numb
   });
 }
 
+/** Where the business jets stand. */
+export const PLACES = Array.from({ length: 25 }, (_, i) => [-4262 + i * 33, -4772 + (i % 2) * 2]);
+
 export function support(cluster: Cluster, decals: FieldBuild['decals']) {
   const g = new Paint(3500);
   // ---------------------------------------------------------------- maintenance
@@ -475,9 +481,11 @@ export function support(cluster: Cluster, decals: FieldBuild['decals']) {
         machines(site(c, 170 + i), 0, 4, 12, 40, 11, 5);
         c.S.push({ x: X, z: -4640, hw: 9, hd: 29, hdg: 0, y0: c.y, y1: c.y + 13 });
       }
-      for (let k = 0; k < 7; k++) {
+      // what the mechanics need stands in a row in the yard in front of them
+      for (let k = 0; k < 6; k++) {
         const q = hash01(i, k, 412);
-        frame(c, x - w * 0.42 + q * w * 0.84, -4706 - q * 18, q * 6);
+        if (q < 0.15) continue;
+        frame(c, X - 7.6 + k * 3.05, -4674.6 - q * 0.8, (q - 0.5) * 0.12);
         if (k % 3 === 0) power(b, 28);
         else if (k % 3 === 1) dolly(b, 25, 0);
         else tug(b, 28);
@@ -519,7 +527,7 @@ export function support(cluster: Cluster, decals: FieldBuild['decals']) {
     for (const [i, X] of [-4240, -4170, -4100, -4030, -3660, -3590, -3520, -3450].entries()) {
       frame(c, X, -4694, 0);
       const h = 11;
-      b.use(MAT.METAL, i % 3 ? 0 : 1, 184);
+      panels(b, i % 3 ? 0 : 1, 184);
       b.walls(0, 0, 58, 44, 0, h);
       b.use(MAT.METAL, [31, 0, 61][i % 3], 185);
       for (const s of [-1, 1])
@@ -531,7 +539,7 @@ export function support(cluster: Cluster, decals: FieldBuild['decals']) {
           1,
           1,
         );
-      b.use(MAT.METAL, 0, 185);
+      panels(b, 0, 185);
       for (const f of [-1, 1])
         b.quad([f * -29, h, f * 22], [f * 29, h, f * 22], [0, h + 2.9, f * 22], [0, h + 2.9, f * 22]);
       b.use(MAT.CONTAINER, [25, 61, 29][i % 3], 185);
@@ -542,14 +550,13 @@ export function support(cluster: Cluster, decals: FieldBuild['decals']) {
     }
     // jets side by side, at an angle
     const TONE = [25, 7, 24, 48, 0, 52, 45, 7, 25, 31];
-    for (let i = 0; i < 26; i++) {
+    for (const [i, [x, z]] of PLACES.entries()) {
       const q = hash01(i, 3, 88);
       if (q > 0.66) continue;
-      const x = -4262 + i * 33,
-        L = 15 + q * 14;
-      frame(c, x, -4772 + (i % 2) * 2, (35 + 180) * DEG);
+      const L = 15 + q * 14;
+      frame(c, x, z, (35 + 180) * DEG);
       jet(b, L, TONE[(i * 7) % 10]);
-      c.S.push({ x, z: -4772, hw: 2.5, hd: L * 0.45, hdg: 35 * DEG, y0: c.y, y1: c.y + 4 });
+      c.S.push({ x, z, hw: 2.5, hd: L * 0.45, hdg: 35 * DEG, y0: c.y, y1: c.y + 4 });
     }
     for (const [x, k] of [
       [-4010, 0],
@@ -691,6 +698,7 @@ export function support(cluster: Cluster, decals: FieldBuild['decals']) {
       b.box(-32 + i * 12.4, -8, 10, 11, 12, 16.2);
       b.use(MAT.STEEL, 7, 241);
       b.cyl(-32 + i * 12.4, -8, 4.1, 3.7, 16.2, 17.4, 16, false);
+      b.prism(oval(7.24, 7.24, 16).map(([x, z]) => [x - 32 + i * 12.4, z - 8]).reverse(), 16.3, 17.4, 0, true); // prettier-ignore
       b.cyl(-32 + i * 12.4, -8, 3.6, 3.6, 16.25, 16.4, 16);
     }
     machines(site(c, 242), 0, 11, 70, 12, 12, 8);
@@ -791,27 +799,5 @@ export function support(cluster: Cluster, decals: FieldBuild['decals']) {
       });
     }
   }
-  // edges and middle lines on the roads between the stores and in the yards
-  const road = (a: V, e: V, w: number) => {
-    const l = Math.hypot(e[0] - a[0], e[1] - a[1]),
-      nx = ((a[1] - e[1]) / l) * (w / 2),
-      nz = ((e[0] - a[0]) / l) * (w / 2);
-    for (const s of [-1, 1]) g.line([a[0] + nx * s, a[1] + nz * s], [e[0] + nx * s, e[1] + nz * s], 0.14, INK.white);
-    g.line(a, e, 0.14, INK.yellow, 90);
-  };
-  road([-5800, -5960], [-6586, -5960], 14);
-  road([-6010, -6458], [-6010, -5442], 14);
-  road([-5784, -6588], [-5784, -5312], 12);
   decals.push(...g.done());
-  // cars of those who work here
-  cluster(-6010, -5950, (c) => {
-    for (let i = 0; i < 150; i++) {
-      const q = hash01(i, 1, 641);
-      if (q > 0.7) continue;
-      const s = i % 2 ? 1 : -1;
-      frame(c, -6540 + Math.floor(i / 2) * 7.4, -5960 + s * 9.6, s > 0 ? 0 : Math.PI);
-      if (Math.abs(c.b.ox + c.ox + 6010) < 30) continue;
-      car(c.b, q);
-    }
-  });
 }

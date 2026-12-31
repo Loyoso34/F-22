@@ -18,7 +18,7 @@ import {
   strip,
   title,
 } from './details';
-import { RX } from './recipes';
+import { RECIPES, RX } from './recipes';
 import * as roofs from './roofs';
 import { basin, ledgeGarden, surface } from './roofs';
 import {
@@ -262,7 +262,7 @@ const cubes: Family = (s, H, o) => {
             for (const [X, Z] of inset(p, 1.6)) b.beam([X, y, Z], [X, y + gap, Z], 1);
           });
         });
-        if (i) ledgeGarden(s, B[i - 1], y, [under!], i);
+        if (i) ledgeGarden(s, B[i - 1], y, [under!, bounds(core)], i);
         s.upto(2, () => {
           b.use(MAT.SLAB, 53, id, 1);
           b.ao = 0.55;
@@ -423,7 +423,8 @@ const interlock: Family = (s, H, o) => {
     build(y0, y1) {
       const ya = storeys(y0, y1, set[0]),
         yb = storeys(y0, y0 + (y1 - y0) * kb, set[2]),
-        yc = storeys(y0, y0 + (y1 - y0) * kc, set[4]);
+        // the third roof lies lower than the second also where the building is not tall
+        yc = storeys(y0, Math.min(y0 + (y1 - y0) * kc, yb - 1.5 * RECIPES[set[4]].fh), set[4]);
       s.tube(A, y0, ya, set[0], set[1]);
       s.tube(B, y0, yb, set[2], set[3]);
       s.tube(C, y0, yc, set[4], set[5]);
@@ -648,8 +649,12 @@ const steps: Family = (s, H, o) => {
     home: false,
     build(y0, y1) {
       let y = y0;
+      const T = h.slice(1).map((q) => storeys(y0, y0 + (y1 - y0) * q, rx));
+      // each step a storey or more
+      for (let i = 2; i >= 0; i--) T[i] = Math.min(T[i], T[i + 1] - RECIPES[rx].fh);
       for (let i = 0; i < 4; i++) {
-        const top = storeys(y0, y0 + (y1 - y0) * h[i + 1], rx);
+        const top = T[i];
+        if (top - y < 1) continue;
         s.tube(P[i], y, top, rx, col, { v0: y0 });
         s.upto(3, () => {
           // piers of the corners end in a cap
@@ -844,7 +849,7 @@ const portal: Family = (s, H, o) => {
       s.upto(3, () => {
         // the deck between the legs
         b.use(MAT.CONCRETE, 0, id);
-        b.box(0, 0, W - 2 * leg + 0.4, D, yb - 2.4, yb, false);
+        b.box(0, 0, W - 2 * leg, D, yb - 2.4, yb, false);
         b.use(MAT.SLAB, 53, id, 1);
         b.ao = 0.6;
         fill(b, rect(W - 2 * leg, D), yb - 2.4, false);
@@ -994,7 +999,7 @@ const pleats: Family = (s, H, o) => {
         ([x, z]) => y1 + 3 + 11 * Math.max(0, Math.sin((x / w + 0.5) * Math.PI * 1.35 + (z > 0 ? 0.6 : 0))),
       );
       screen(s, seen, y1, y1 + 5, rx, col, 0.4, ys, y0);
-      roofs.plant(s, rect(w - 1.6, d - 2 * deep - 1), y1 + 0.02, 0);
+      roofs.plant(s, rect(w - 1.6, d - 2 * deep - 1), y1 + (s.lod > 2 ? 0.16 : 0.06), 0);
       surface(s, seen, y1, 0, 43);
       beacons(s, rect(w, d), y1 + 12, y1);
     },
@@ -1132,14 +1137,14 @@ const bladesHome: Family = (s, H, o) => {
         b.use(MAT.FACADE, col, id, RX.WALL);
         b.always(() => {
           for (let i = 1; i < n - 1; i++)
-            for (const k of [-1, 1]) b.box((i / (n - 1) - 0.5) * (w + 1.1), k * (d / 2 + 0.3), 1, 1.8, y0, y1 + 3);
+            for (const k of [-1, 1]) b.box((i / (n - 1) - 0.5) * (w + 1.1), k * (d / 2 + 0.25), 1, 1.9, y0, y1 + 3);
         });
       });
       homeRoof(s, inset(p, 0.3), y1, 0);
       s.upto(2, () => {
         // a slender beam joins the blades over the terrace
         b.use(MAT.CONCRETE, col, id);
-        for (const k of [-1, 1]) b.box(0, k * (d / 2 + 0.7), w + 2, 0.9, y1 + up - 1, y1 + up, true, true);
+        for (const k of [-1, 1]) b.box(0, k * (d / 2 + 0.7), w + 2, 0.9, y1 + up - 1.06, y1 + up - 0.06, true, true);
       });
       beacons(s, p, y1 + up, y1);
     },
@@ -1195,7 +1200,7 @@ const bent: Family = (s, H, o) => {
           z = (A[1] + B[1]) / 2,
           a = Math.atan2(B[0] - A[0], -(B[1] - A[1])),
           e = x * Math.cos(a) + z * Math.sin(a) > 0 ? 1 : -1;
-        gable(s, move(turn(rect(1.2, d + 2.2), a), x, z), e * Math.cos(a), e * Math.sin(a), y0, y1, T, col, end);
+        gable(s, move(turn(rect(1.44, d + 2.2), a), x, z), e * Math.cos(a), e * Math.sin(a), y0, y1, T, col, end);
       }
       homeRoof(s, inset(p, 0.3), y1, 0);
       beacons(s, p, T, y1);
@@ -1266,11 +1271,13 @@ const terraces: Family = (s, H, o) => {
           Math.abs(nx) > 0.9 ? (nx * f > 0 ? { rx: RX.FLUSH, col } : { rx: RX.WALL, col }) : undefined,
         P = (k: number) => rect(w * k, d, x0 + (f * w * k) / 2);
       let y = y0;
-      for (let i = 0; i <= n; i++) {
-        const k = 1 - (0.58 * i) / n,
-          top = storeys(y0, y0 + (y1 - y0) * (0.5 + (0.5 * i) / n), rx);
+      // each step two storeys or more
+      const m = Math.min(n, Math.max(1, Math.floor(((y1 - y0) * 0.5) / (2 * RECIPES[rx].fh))));
+      for (let i = 0; i <= m; i++) {
+        const k = 1 - (0.58 * i) / m,
+          top = storeys(y0, y0 + (y1 - y0) * (0.5 + (0.5 * i) / m), rx);
         s.tube(P(k), y, top, rx, col, { side: ends, v0: y0 });
-        if (i < n) ledgeGarden(s, P(k), top, [bounds(P(1 - (0.58 * (i + 1)) / n))], i);
+        if (i < m) ledgeGarden(s, P(k), top, [bounds(P(1 - (0.58 * (i + 1)) / m))], i);
         else homeRoof(s, P(k), top, 0);
         y = top;
       }
@@ -1452,7 +1459,11 @@ const hotel: Family = (s, H, o) => {
       );
       title(s, q, y1 - 0.2, 2.6, true);
       for (const k of [-1, 1])
-        strip(s, [e.x0, cutY + h - 0.1, k > 0 ? e.z1 : e.z0], [e.x1, cutY + h - 0.1, k > 0 ? e.z1 : e.z0]);
+        strip(
+          s,
+          [e.x0, cutY + h - 0.1, k > 0 ? e.z1 + 0.1 : e.z0 - 0.1],
+          [e.x1, cutY + h - 0.1, k > 0 ? e.z1 + 0.1 : e.z0 - 0.1],
+        );
       beacons(s, q, y1 + 8, y1);
     },
   };

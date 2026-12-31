@@ -11,6 +11,7 @@ import {
   exp,
   float,
   floor,
+  int,
   ivec2,
   max,
   min,
@@ -26,6 +27,7 @@ import {
   uniform,
   vec2,
   vec3,
+  vec4,
 } from '../render/tsl';
 import type { N } from '../render/tsl';
 import type { WorkerPool } from '../world/pool';
@@ -50,8 +52,8 @@ export class Town {
   private readonly floor: THREE.DataTexture;
   /** origin of the floating frame, counted from the corner of the map */
   private readonly at = uniform(new THREE.Vector2(-1e6, -1e6));
-  /** 1 once the map is there */
-  private readonly on = uniform(0);
+  /** height of the tallest tower above the streets, 0 until the map is there */
+  private readonly top = uniform(0);
   constructor() {
     const { nx, nz } = TOWN,
       n = 128 * FLOOR.n;
@@ -67,7 +69,9 @@ export class Town {
     (this.map.image as { data: Uint8Array }).data.set(map);
     (this.floor.image as { data: Uint8Array }).data.set(ground);
     this.map.needsUpdate = this.floor.needsUpdate = true;
-    this.on.value = 1;
+    let top = 1;
+    for (let i = 0; i < map.length; i += 8) top = Math.max(top, map[i]);
+    this.top.value = top * STEP.y;
   }
   /** Call whenever the origin of the floating frame has moved. */
   origin(o: V3) {
@@ -84,8 +88,8 @@ export class Town {
       seen = env(normalize(vec3(R.x, max(R.y, 0.012), R.z))).toVar(),
       E = sun.div(Math.PI).toVar();
     If(
-      this.on
-        .greaterThan(0.5)
+      this.top
+        .greaterThan(0)
         .and(o.x.greaterThan(0))
         .and(o.y.greaterThan(0))
         .and(o.x.lessThan(TOWN.nx * TOWN.cell))
@@ -113,32 +117,45 @@ export class Town {
               .oneMinus()
               .mul(smoothstep(50, 200, down))
               .toVar(),
-            sky = light.skyOn(vec3(0, 1, 0), float(0)),
-            wet = env(vec3(R.x, R.y.negate(), R.z)).mul(
-              pow(saturate(R.y.add(1)), 5)
-                .mul(0.96)
-                .add(0.03),
-            ),
             // the houses in between take part of the light away
-            lit = mix(g.xyz.mul(g.xyz), vec3(0.19, 0.185, 0.175), shut).mul(
-              E.mul(max(light.dir.y, 0))
-                .mul(mix(float(0.72), float(1), g.w))
-                .add(sky),
+            lit = mix(g.xyz.mul(g.xyz), vec3(0.19, 0.185, 0.175), shut)
+              .mul(
+                E.mul(max(light.dir.y, 0))
+                  .mul(mix(float(0.72), float(1), g.w))
+                  .add(light.sides.element(0)),
+              )
+              .toVar(),
+            water = g.w.mul(shut.oneMinus()).toVar();
+          If(water.greaterThan(0.004), () => {
+            lit.addAssign(
+              env(vec3(R.x, R.y.negate(), R.z)).mul(
+                pow(saturate(R.y.add(1)), 5)
+                  .mul(0.96)
+                  .add(0.03)
+                  .mul(water),
+              ),
             );
-          seen.assign(mix(seen, lit.add(wet.mul(g.w).mul(shut.oneMinus())), exp(down.div(-9000))));
+          });
+          seen.assign(mix(seen, lit, exp(down.div(-9000))));
         });
         // ---- the towers in the squares that the view crosses, front to back
         const left = float(1).toVar(),
+          /** edges are as soft as the pixel is wide */
+          rim = size.mul(3).add(1).toVar(),
           got = vec3(0).toVar();
-        Loop({ start: 0, end: STEPS, type: 'int', condition: '<' }, () => {
+        Loop({ start: 0, end: STEPS, type: 'int', condition: '<' }, ({ i }: { i: N }) => {
           const t0 = cell.mul(TOWN.cell).sub(o).mul(inv).toVar(),
             t1 = t0.add(inv.mul(TOWN.cell)).toVar(),
             enter = max(min(t0.x, t1.x), min(t0.y, t1.y)).toVar(),
             leave2 = max(t0, t1).toVar(),
-            leave = min(leave2.x, leave2.y).toVar();
+            leave = min(leave2.x, leave2.y).toVar(),
+            /** how low the view gets over this square */
+            low = from.add(select(R.y.greaterThan(0), max(enter, 0), leave).mul(R.y)).toVar();
           If(
             enter
               .greaterThan(down)
+              // on its way up it has left the roofs behind
+              .or(R.y.greaterThan(0).and(low.greaterThan(this.top.add(rim))))
               .or(cell.x.lessThan(0))
               .or(cell.y.lessThan(0))
               .or(cell.x.greaterThanEqual(cells.x))
@@ -148,13 +165,18 @@ export class Town {
             },
           );
           const at = ivec2(cell).toVar(),
-            b = textureLoad(this.map, ivec2(at.x.mul(2), at.y))
-              .mul(255)
-              .add(0.5)
-              .floor()
-              .toVar(),
-            H = b.x.mul(STEP.y).toVar();
-          If(H.greaterThan(0).and(from.add(min(R.y, 0).mul(leave)).lessThan(H)), () => {
+            b = vec4(0).toVar();
+          // the first square is that of the tower itself, which no view away from its wall can meet
+          If(i.greaterThan(0), () => {
+            b.assign(
+              textureLoad(this.map, ivec2(at.x.mul(2), at.y))
+                .mul(255)
+                .add(0.5)
+                .floor(),
+            );
+          });
+          const H = b.x.mul(STEP.y).toVar();
+          If(H.greaterThan(0).and(low.lessThan(H.add(rim))), () => {
             const pair = (v: N) => vec2(floor(v.div(16)), v.mod(16)),
               c = cell.mul(TOWN.cell).add(pair(b.y).mul(STEP.at)).sub(o).toVar(),
               // towers taper: their width counts at the height where the view passes the middle
@@ -174,7 +196,7 @@ export class Town {
               hit = mix(near, roof, top).toVar(),
               blur = size.mul(hit.max(1).mul(0.004).add(1)).add(0.05).toVar(),
               cover = saturate(far.sub(hit).div(blur.mul(3)))
-                // its own tower does not count
+                // nor does what stands over the border of its square
                 .mul(step(2.5, near))
                 .mul(mix(saturate(H.sub(y).div(blur).add(0.5)), step(R.y, -1e-4).mul(step(roof, far)), top))
                 .toVar();
@@ -187,10 +209,10 @@ export class Town {
                   top,
                 ).toVar(),
                 along = mix(o.x.add(d.x.mul(near)), o.y.add(d.y.mul(near)), sideX),
-                sky = light.skyOn(n, float(0)).toVar(),
+                sky = light.sides.element(int(mix(mix(way.y.add(3), way.x.add(1), sideX), 0, top).add(0.5))).toVar(),
                 // streets are deep: the lower floors get less sky and hardly any sun
                 open = smoothstep(-20, 70, y).mul(0.6).add(0.4),
-                low = smoothstep(-10, 60, y).mul(0.75).add(0.25),
+                sunny = smoothstep(-10, 60, y).mul(0.75).add(0.25),
                 rows = stripe(y.div(4), float(0.3), blur.div(4))
                   .add(stripe(along.div(4.5), float(0.2), blur.div(4.5)))
                   .mul(0.5)
@@ -200,7 +222,7 @@ export class Town {
                 look = skin
                   .mul(
                     E.mul(saturate(n.dot(light.dir)))
-                      .mul(mix(low, 1, top))
+                      .mul(mix(sunny, 1, top))
                       .add(sky.mul(mix(open, 1, top))),
                   )
                   // and its glass mirrors the sky in turn
