@@ -124,20 +124,29 @@ const vert = {
   },
   /** direction, and light that reaches the corner */
   get normal(): N {
-    return unpackSnorm4x8(attribute('vert', 'uvec4').z);
+    const v = attribute('vert', 'uvec4'),
+      q = unpackSnorm4x8(v.y).zw.toVar(),
+      y = float(1).sub(abs(q.x)).sub(abs(q.y)).toVar(),
+      t = max(y.negate(), 0);
+    return vec4(
+      normalize(
+        vec3(q.x.sub(select(q.x.lessThan(0), t.negate(), t)), y, q.y.sub(select(q.y.lessThan(0), t.negate(), t))),
+      ),
+      float(v.w.shiftRight(uint(28))).div(15),
+    ).toVar();
   },
   /** metres */
   get uv(): N {
-    return unpackUnorm2x16(attribute('vert', 'uvec4').w).mul(65535 / UV_K);
+    return unpackUnorm2x16(attribute('vert', 'uvec4').z).mul(65535 / UV_K);
   },
   /** kind of surface, colour, and two that mean something else on every kind */
   get ids(): N {
-    const d = attribute('ids', 'uint');
+    const d = attribute('vert', 'uvec4').w;
     return uvec4(
-      d.bitAnd(uint(255)),
-      d.shiftRight(uint(8)).bitAnd(uint(255)),
-      d.shiftRight(uint(16)).bitAnd(uint(255)),
-      d.shiftRight(uint(24)),
+      d.bitAnd(uint(63)),
+      d.shiftRight(uint(6)).bitAnd(uint(63)),
+      d.shiftRight(uint(12)).bitAnd(uint(255)),
+      d.shiftRight(uint(20)).bitAnd(uint(255)),
     );
   },
 };
@@ -167,7 +176,6 @@ export class StructureKit {
       g = new THREE.BufferGeometry(),
       b = new THREE.InterleavedBuffer(v, WORDS);
     g.setAttribute('vert', new THREE.InterleavedBufferAttribute(b, 4, 0));
-    g.setAttribute('ids', new THREE.InterleavedBufferAttribute(b, 1, 4));
     g.setIndex(new THREE.BufferAttribute(idx, 1));
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
     giveAway(g);

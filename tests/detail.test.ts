@@ -119,11 +119,11 @@ describe('the city', () => {
   });
   const Q = 4;
   /** Height of the highest triangle over each square of Q metres. */
-  const heights = (m: MeshData, n: number, k: number, size: number) => {
+  const heights = (m: MeshData, n: number, k: number, size: number, from = 0) => {
     const N = size / Q,
       h = new Float32Array(N * N).fill(-1e3),
       at = (v: number) => [0, 1, 2].map((i) => (m.pos[v * 4 + i] * k) / POS_K + (i === 1 ? m.y : size / 2));
-    for (let t = 0; t < n; t += 3) {
+    for (let t = from; t < n; t += 3) {
       const [a, b, c] = [at(m.idx[t]), at(m.idx[t + 1]), at(m.idx[t + 2])],
         D = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
       if (Math.abs(D) < 1e-6) continue;
@@ -142,6 +142,7 @@ describe('the city', () => {
     return h;
   };
   it('keeps its shape where the plain mesh takes over from the detailed one', () => {
+    let rough = 0;
     // downtown, the beach, the port, estates with docks and boats, a breakwater, a marina
     for (const [x, z] of [
       [0, 0],
@@ -157,7 +158,8 @@ describe('the city', () => {
         [cx, cz] = [x, z].map((v) => (Math.floor(v / s) + 0.5) * s),
         a = buildChunk(S, map, 0, cx, cz).m!,
         b = buildChunk(S, map, 1, cx, cz).m!,
-        fine = heights(a, a.idx.length, MESH_K[0], s),
+        all = a.cuts![STEPS - 1],
+        fine = heights(a, all, MESH_K[0], s),
         left = heights(a, a.cuts![0], MESH_K[0], s),
         plain = heights(b, b.idx.length, MESH_K[1], s);
       let n = 0,
@@ -170,7 +172,23 @@ describe('the city', () => {
       expect(n, `${x} ${z}`).toBeGreaterThan(500);
       expect(lost / n, `${x} ${z}`).toBeLessThan(0.004);
       // and the details are worth leaving out
-      expect(a.cuts![0]).toBeLessThanOrEqual(a.idx.length);
+      expect(a.cuts![0]).toBeLessThanOrEqual(all);
+      expect(a.idx.length - (a.rough ?? 0)).toBe(all);
+      if (a.rough) {
+        // the simple shapes for the mirror have the towers and houses where they are, for far fewer triangles
+        const simple = heights(a, a.idx.length, MESH_K[0], s, all);
+        let tall = 0,
+          off = 0;
+        for (let i = 0; i < fine.length; i++) {
+          if (fine[i] < 14) continue;
+          tall++;
+          if (Math.abs(simple[i] - fine[i]) > 5) off++;
+        }
+        rough++;
+        expect(a.rough * 2).toBeLessThanOrEqual(a.cuts![0]);
+        expect(off, `${x} ${z}`).toBeLessThanOrEqual(tall * 0.05);
+      }
     }
+    expect(rough).toBeGreaterThan(2);
   });
 });

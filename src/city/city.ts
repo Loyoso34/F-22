@@ -39,6 +39,8 @@ interface Node extends Stocked {
   cuts?: Uint32Array;
   /** see `rungs` */
   rung?: Uint8Array;
+  /** how many of its indices are for rough pictures, see `ROUGH` */
+  rough?: number;
   d: number;
   top?: number;
   heavy?: boolean;
@@ -59,11 +61,19 @@ const SPECK = 4,
 /** Breakwaters built of single stones are only drawn in full up to here. */
 const HEAVY = 720;
 /**
+ * The mirror of the water and shadow maps with texels of more metres than this show next to nothing of what makes the finest meshes so large:
+ * there the simple shapes at their end do.
+ */
+const ROUGH = 1.5;
+/** From the second distance on a single mesh stands for 4 x 4 km of town; it is fetched from the first on, and kept no nearer. */
+const SKYLINE = [6000, 7500];
+/**
  * Between these distances the walls of towers draw back behind their balconies, whose slabs and balustrades are modelled then (see
- * `Facades.moved`). The cells with nothing but those are fetched from FETCH metres on.
+ * `Facades.moved`). They come in cells of their own, fetched from FETCH metres on, whose towers may stand up to OVER metres outside.
  */
 const RELIEF = [430, 290],
-  FETCH = 700;
+  OVER = 90,
+  FETCH = 600;
 /** Cells are asked for as many seconds of flight ahead of their time. */
 const AHEAD = 2.5;
 /** Buildings farther away throw no shadow. */
@@ -88,8 +98,6 @@ export class City {
   private readonly vel: V3 = [0, 0, 0];
   /** heights of the topmost points of the finest cells, by their place in the grid */
   private readonly peaks = new Map<number, number>();
-  /** distance of the nearest balconies that are not there yet */
-  private gap = Infinity;
   private relief = 0;
   tris = 0;
   loading = 0;
@@ -168,6 +176,7 @@ export class City {
           n.bytes = r.m.v.byteLength + r.m.idx.byteLength + r.lights.byteLength;
           n.cuts = r.m.cuts;
           n.rung = n.cuts && rungs(n.cuts);
+          n.rough = r.m.rough;
           n.heavy = r.heavy;
           if (n.lv === BALCONIES) n.body.layers.disable(LAYER.MIRROR);
           else if (n.lv < 2 && r.m.top !== undefined)
@@ -232,11 +241,9 @@ export class City {
     return hyp3(Math.max(0, Math.abs(x - c[0]) - s / 2), Math.max(0, Math.abs(z - c[2]) - s / 2), up);
   }
   /** Metres to one of the finest cells; its towers may reach up to the camera. */
-  private close(i: number, j: number, c = this.cam) {
-    const x = (i + 0.5) * 512,
-      z = (j + 0.5) * 512,
-      top = this.peaks.get(cellAt(i, j)) ?? roofline(x, z);
-    return this.dist(x, z, 512, Math.max(0, this.w.high - Math.max(top * 0.85, this.w.high * 0.1)), c);
+  private close(x: number, z: number, s: number, c = this.cam) {
+    const top = this.peaks.get(cellAt(Math.floor(x / 512), Math.floor(z / 512))) ?? roofline(x, z);
+    return this.dist(x, z, s, Math.max(0, this.w.high - Math.max(top * 0.85, this.w.high * 0.1)), c);
   }
   /**
    * Finest cells first try the detail that suits their distance and fall back to whichever is loaded. The full mesh is fetched ahead of time and
@@ -244,18 +251,14 @@ export class City {
    */
   private leaf(i: number, j: number): boolean {
     const key = cellAt(i, j) * 8,
-      d = this.close(i, j),
-      e = Math.min(d, this.close(i, j, this.soon)),
+      x = (i + 0.5) * 512,
+      z = (j + 0.5) * 512,
+      d = this.close(x, z, 512),
+      e = Math.min(d, this.close(x, z, 512, this.soon)),
       full = this.nodes.get(key),
       far = (full?.heavy ? HEAVY : FULL[1]) * this.k,
-      a = this.node(e < far || (full?.state === 2 && d < far * 1.12) ? 0 : 1, i, j),
-      ok = this.want(a);
-    if (e < FETCH * this.k) {
-      const b = this.node(BALCONIES, i, j);
-      if (!this.want(b)) this.gap = Math.min(this.gap, d);
-      else if (b.o && d < RELIEF[0] * this.k) this.show(b);
-    }
-    if (ok) {
+      a = this.node(e < far || (full?.state === 2 && d < far * 1.12) ? 0 : 1, i, j);
+    if (this.want(a)) {
       this.show(a);
       return true;
     }
@@ -266,6 +269,38 @@ export class City {
       return true;
     }
     return false;
+  }
+  /** Balconies around the camera, and how far from it walls may draw back: only where their balconies are there to stay behind. */
+  private balconies(dt: number) {
+    const s = CELL[BALCONIES],
+      { k, cam, soon } = this,
+      R = FETCH * k,
+      from = (a: number) => Math.floor((Math.min(cam[a], soon[a]) - R) / s),
+      to = (a: number) => Math.floor((Math.max(cam[a], soon[a]) + R) / s);
+    let far = RELIEF[0] * k;
+    for (let j = from(2); j <= to(2); j++)
+      for (let i = from(0); i <= to(0); i++) {
+        const x = (i + 0.5) * s,
+          z = (j + 0.5) * s,
+          d = this.close(x, z, s);
+        if (Math.min(d, this.close(x, z, s, soon)) > R || !mayBeBuilt(x, z, s)) continue;
+        const n = this.node(BALCONIES, i, j);
+        if (!this.want(n)) far = Math.min(far, d - OVER);
+        else if (n.o && d < RELIEF[0] * k + OVER) this.show(n);
+      }
+    this.relief = far < this.relief || this.w.e.fresh ? far : Math.min(far, this.relief + 120 * dt);
+    const q = Math.max(1, this.relief);
+    this.kit.facades.relief.value.set(q, (q * RELIEF[1]) / RELIEF[0]);
+  }
+  /** What there is of 4 x 4 km of town, as long as the mesh that shows all of it is not ready. */
+  private linger(i: number, j: number) {
+    for (let b = 0; b < 4; b++)
+      for (let a = 0; a < 4; a++) {
+        const n = this.nodes.get(cellAt(i * 4 + a, j * 4 + b) * 8 + 2);
+        if (n?.state !== 2) continue;
+        n.used = this.w.clock;
+        this.show(n);
+      }
   }
   /** Where the camera is heading. */
   private lead(c: V3, dt: number) {
@@ -282,7 +317,7 @@ export class City {
     if (this.w.e.fresh || Math.abs(this.detail - this.k) < 0.002) this.k = this.detail;
     const k = (this.k += (this.detail - this.k) * 0.03);
     this.ground.houseFar.value = ((HOUSES[0] + HOUSES[1]) / 2) * k;
-    this.ground.bigFar.value = 7500 * k;
+    this.ground.bigFar.value = SKYLINE[1] * k;
     this.ground.update(this.w.e.origin, c);
     this.send();
     for (const n of this.shown) {
@@ -294,7 +329,6 @@ export class City {
     seen.length = 0;
     for (const n of this.sent) seen.push(n.o!);
     this.tris = 0;
-    this.gap = Infinity;
     const R = 70000,
       up = this.w.high * 0.9,
       i0 = Math.floor((c[0] - R) / 4096),
@@ -308,10 +342,11 @@ export class City {
         if (!mayBeBuilt(x, z, 4096)) continue;
         const d = this.dist(x, z, 4096, up);
         if (d > R) continue;
-        const top = this.node(3, i, j),
-          ready = this.want(top);
-        if (d > 7500 * k) {
+        const top = d > SKYLINE[0] * k ? this.node(3, i, j) : null,
+          ready = top && this.want(top);
+        if (d > SKYLINE[1] * k) {
           if (ready) this.show(top);
+          else this.linger(i, j);
           continue;
         }
         for (let b = 0; b < 4; b++)
@@ -337,18 +372,12 @@ export class City {
             } else if (mr) this.show(mid);
           }
       }
-    // walls draw back only where their balconies are there to stay behind
-    const to = Math.min(RELIEF[0] * k, this.gap);
-    this.relief = to < this.relief || this.w.e.fresh ? to : Math.min(to, this.relief + 120 * dt);
-    this.kit.facades.relief.value.set(Math.max(1, this.relief), (Math.max(1, this.relief) * RELIEF[1]) / RELIEF[0]);
+    this.balconies(dt);
     const night = this.w.e.frame.night.value as number;
     const hz = this.w.horizon;
     for (const n of this.shown) {
       const s = CELL[n.lv],
-        d =
-          n.lv === 2 || n.lv === 3
-            ? this.dist(n.x, n.z, s, up)
-            : this.close(Math.floor(n.x / 512), Math.floor(n.z / 512));
+        d = n.lv === 2 || n.lv === 3 ? this.dist(n.x, n.z, s, up) : this.close(n.x, n.z, s);
       if (d > 1500 && hz.hides(n.x - s / 2, n.z - s / 2, s, this.top(n))) continue;
       n.d = d;
       if (n.o) {
@@ -367,8 +396,16 @@ export class City {
   /** Before a cell is drawn into a picture: leave out what cannot be made out in it. False if nothing remains. */
   private fits(n: Node, { width, angle, stretch }: Sight): boolean {
     if (n.state !== 2) return true;
+    const g = n.body!.geometry,
+      into = g.drawRange;
+    into.start = 0;
     if (!n.cuts) {
-      n.body!.geometry.drawRange.count = Infinity;
+      into.count = Infinity;
+      return true;
+    }
+    if (n.rough && (stretch > 1 || width > ROUGH)) {
+      into.start = g.index!.count - n.rough;
+      into.count = n.rough;
       return true;
     }
     let c = degree((n.lv > 1 ? DOT : SPECK) * (width + angle * n.d) ** 2);
@@ -378,7 +415,7 @@ export class City {
         f = sat((q[1] - (n.d * stretch) / this.k) / (q[1] - q[0]));
       if (f < 1) c = Math.min(c, Math.round(f * (n.lv ? LOTS : FINE)));
     }
-    return (n.body!.geometry.drawRange.count = n.cuts[n.rung![c]]) > 0;
+    return (into.count = n.cuts[n.rung![c]]) > 0;
   }
   private drop(n: Node) {
     this.nodes.delete(n.key);

@@ -134,6 +134,8 @@ interface Shape {
   top?: number;
   /** how many of the indices to draw at each of STEPS degrees of fullness, 0 the least and the last one everything; see `MeshBuf.done` */
   cuts?: Uint32Array;
+  /** The last so many indices show the same in rough shapes, for pictures in which the rest would be lost. They are not among the others. */
+  rough?: number;
 }
 /** A mesh while it is being built. */
 export interface MeshData extends Shape {
@@ -142,11 +144,11 @@ export interface MeshData extends Shape {
   uv: Uint16Array;
   ids: Uint8Array;
 }
-/** A mesh as it is drawn: every vertex is WORDS numbers of 32 bits, two for its place and one each for normal, uv and ids. */
+/** A mesh as it is drawn: every vertex is WORDS numbers of 32 bits, see `pack`. */
 export interface Packed extends Shape {
   v: Uint32Array;
 }
-export const WORDS = 5;
+export const WORDS = 4;
 export const STEPS = 67;
 /** Degree at which pieces with a surface of `m2` square metres and more are drawn: from 1 for 1024 m² on four for every halving. */
 export const degree = (m2: number) => clamp(Math.ceil(41 - 4 * Math.log2(m2 + 1e-9)), 1, STEPS - 1);
@@ -331,10 +333,10 @@ export class MeshBuf {
     this.p[a] = Math.round((this.ox + x * c - z * s) * q);
     this.p[a + 1] = Math.round((this.oy + y - this.base) * q);
     this.p[a + 2] = Math.round((this.oz + x * s + z * c) * q);
-    this.n[a] = (nx * c - nz * s) * 127;
-    this.n[a + 1] = ny * 127;
-    this.n[a + 2] = (nx * s + nz * c) * 127;
-    this.n[a + 3] = ao * 127;
+    this.n[a] = Math.round((nx * c - nz * s) * 127);
+    this.n[a + 1] = Math.round(ny * 127);
+    this.n[a + 2] = Math.round((nx * s + nz * c) * 127);
+    this.n[a + 3] = Math.round(ao * 127);
     this.t[k * 2] = Math.max(0, Math.min(65535, Math.round(u * UV_K)));
     this.t[k * 2 + 1] = Math.max(0, Math.min(65535, Math.round(w * UV_K)));
     this.d[a] = this.mat;
@@ -345,7 +347,7 @@ export class MeshBuf {
   }
   /** Set the share of open sky at a vertex already added. */
   shade(k: number, ao: number) {
-    this.n[k * 4 + 3] = ao * 127;
+    this.n[k * 4 + 3] = Math.round(ao * 127);
   }
   tri(a: number, b: number, c: number) {
     if (this.mute) return;
@@ -792,25 +794,64 @@ export function gather(
   return all;
 }
 /**
- * Everything about a vertex side by side. three.js would widen single bytes to 32 bits each on their way to the graphics processor, which
- * made a vertex 32 bytes long; packed like this it has 20, and a mesh is two buffers instead of five.
+ * A direction on two bytes: the point where it meets an octahedron, whose lower half is folded out into the corners of a square. Of the four
+ * places next to it the best is taken; it is off by two thirds of a degree at most, by a third on average and not at all along the axes.
+ */
+export function folded(x: number, y: number, z: number): number {
+  const s = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1;
+  let a = x / s,
+    b = z / s;
+  if (y < 0) {
+    const t = a;
+    a = (1 - Math.abs(b)) * (t < 0 ? -1 : 1);
+    b = (1 - Math.abs(t)) * (b < 0 ? -1 : 1);
+  }
+  const p = Math.floor(a * 127),
+    q = Math.floor(b * 127);
+  let best = -2,
+    to = 0;
+  for (let k = 0; k < 4; k++) {
+    const i = Math.min(127, p + (k & 1)),
+      j = Math.min(127, q + (k >> 1)),
+      v = 1 - Math.abs(i / 127) - Math.abs(j / 127),
+      t = Math.max(-v, 0),
+      u = i / 127 + (i < 0 ? t : -t),
+      w = j / 127 + (j < 0 ? t : -t),
+      d = (u * x + v * y + w * z) / Math.sqrt(u * u + v * v + w * w);
+    if (d > best + 1e-9) {
+      best = d;
+      to = (i & 255) | ((j & 255) << 8);
+    }
+  }
+  return to;
+}
+/**
+ * Everything about a vertex side by side in 16 bytes: x and y; z and the normal; uv; and in the last number six bits each for the kind of
+ * surface and its colour, eight for the seed and for the extra parameter and four for the light that reaches it. three.js would widen single
+ * bytes to 32 bits each on their way to the graphics processor, which made a vertex twice as large.
  */
 export function pack(m: MeshData): Packed {
   const { pos, nrm, uv, ids, ...rest } = m,
     n = m.count,
-    words = (a: Int16Array | Int8Array | Uint16Array | Uint8Array, k: number) =>
-      new Uint32Array(a.buffer, a.byteOffset, n * k),
-    p = words(pos, 2),
-    q = words(nrm, 1),
-    t = words(uv, 1),
-    d = words(ids, 1),
+    p = new Uint16Array(pos.buffer, pos.byteOffset, n * 4),
+    t = new Uint32Array(uv.buffer, uv.byteOffset, n),
     v = new Uint32Array(n * WORDS);
-  for (let i = 0, o = 0; i < n; i++) {
-    v[o++] = p[i * 2];
-    v[o++] = p[i * 2 + 1];
-    v[o++] = q[i];
+  for (let i = 0, o = 0, k = 0, last = NaN, dir = 0; i < n; i++, k += 4) {
+    // the corners of a flat piece all have the same normal
+    const now = (nrm[k] * 256 + nrm[k + 1]) * 256 + nrm[k + 2];
+    if (now !== last) {
+      last = now;
+      dir = folded(nrm[k], nrm[k + 1], nrm[k + 2]) << 16;
+    }
+    v[o++] = p[k] | (p[k + 1] << 16);
+    v[o++] = p[k + 2] | dir;
     v[o++] = t[i];
-    v[o++] = d[i];
+    v[o++] =
+      ids[k] |
+      (ids[k + 1] << 6) |
+      (ids[k + 2] << 12) |
+      (ids[k + 3] << 20) |
+      (Math.round((Math.max(0, nrm[k + 3]) / 127) * 15) << 28);
   }
   return { ...rest, v };
 }

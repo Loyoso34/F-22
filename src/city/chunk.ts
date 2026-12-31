@@ -15,7 +15,7 @@ import type { BlockMap } from './lattice';
 import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, isTall, lotHash, place } from './lots';
 import { vacant } from './vacant';
 import type { Block, House } from './lots';
-import { MAT, MeshBuf, baseFor } from './mesh';
+import { MAT, MeshBuf, baseFor, coarse, join } from './mesh';
 import { parkedCars } from './parking';
 import { buildWall, rubble, seawalls } from './seawall';
 import { cart, clubhouse, pin } from './clubhouse';
@@ -29,7 +29,7 @@ import type { MeshData } from './mesh';
 
 /** Detail levels: 0 everything, 1 plain houses, 2 larger buildings as simple volumes, 3 skyline only; BALCONIES has nothing but their parts. */
 export const BALCONIES = 4,
-  CELL = [512, 512, 1024, 4096, 512] as const,
+  CELL = [512, 512, 1024, 4096, 256] as const,
   MESH_K = [1, 1, 2, 8, 1] as const;
 /** x, z, heading, half width, half depth, bottom, top; relative to the chunk centre horizontally */
 export const SOLID_N = 7;
@@ -162,14 +162,55 @@ const seedOf = (b: Block, n: number) => (b.i * 7919 + b.j * 104729 + n * 1299709
 
 /** Everything standing in one cell of the world. */
 export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: number, cz: number): ChunkOut {
-  const size = CELL[level],
-    x0 = cx - size / 2,
-    z0 = cz - size / 2,
-    near = level === BALCONIES,
+  const near = level === BALCONIES,
     q = new Out(near ? 0 : level, MESH_K[level]),
     { b } = q;
   b.base = baseFor(S.at(cx, cz));
   if (near) b.only();
+  const heavy = fill(q, S, map, level, cx, cz),
+    order = (['size', 'chance', 'far', 'far', undefined] as const)[level];
+  let m = b.empty ? null : b.done(order);
+  if (near) {
+    const none = () => new Float32Array(0);
+    return { m, solids: none(), lights: none(), cars: none(), parked: none() };
+  }
+  if (m && !level) m = withRough(m, S, map, cx, cz);
+  return {
+    m,
+    solids: new Float32Array(q.solids),
+    lights: q.lights.done(),
+    cars: q.cars.done(),
+    parked: new Float32Array(q.parked),
+    heavy,
+  };
+}
+/** Pieces of fewer square metres are missing in the rough shapes. */
+const PLAIN = 30;
+/**
+ * The finest mesh with a second one at its end, for pictures as coarse as the mirror of the water: towers as the level after the next has them,
+ * houses and shores as the next has them. Left out where that would save less than half of the triangles.
+ */
+function withRough(m: MeshData, S: WorldShape, map: BlockMap, cx: number, cz: number): MeshData {
+  const q = new Out(2, 1),
+    low = new Out(1, 1);
+  q.b.base = low.b.base = m.y;
+  fill(q, S, map, 0, cx, cz, low);
+  const [a, c] = [q, low].map((o) => (o.b.empty ? null : coarse(o.b.done(), PLAIN))),
+    r = a && c ? join(a, c) : (a ?? c);
+  if (!r || !r.idx.length || r.idx.length * 2 > m.cuts![0]) return m;
+  const { cuts, top, tris } = m;
+  return { ...join(m, r), cuts, top, tris, rough: r.idx.length };
+}
+/**
+ * Puts everything into `q` that stands in a cell, and says whether there is a breakwater of very many stones. With `low` this holds the towers
+ * alone, and that one the single houses and shores.
+ */
+function fill(q: Out, S: WorldShape, map: BlockMap, level: number, cx: number, cz: number, low?: Out): boolean {
+  const size = CELL[level],
+    x0 = cx - size / 2,
+    z0 = cz - size / 2,
+    near = level === BALCONIES,
+    { b } = q;
   let heavy = false;
   for (const g of GRIDS) {
     const R = Math.max(g.ni * g.cu, g.nj * g.cv);
@@ -200,31 +241,33 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
         const k = blockAt(g, map, i, j);
         if (!k || (near && !isTall(k.k))) continue;
         q.taken.length = 0;
+        if (low) {
+          lots(isHouses(k.k) ? low : q, S, k, cx, cz);
+          continue;
+        }
         block(q, S, k, cx, cz);
         if (level < 2)
           parkedCars(S, k, cx, cz, (x, z) => q.occupied(x - cx, z - cz, 1.1) || onPlaza(x, z, 1.1), q.parked);
       }
   }
-  if (near) {
-    const none = () => new Float32Array(0);
-    return { m: b.empty ? null : b.done(), solids: none(), lights: none(), cars: none(), parked: none() };
-  }
+  if (near) return false;
   if (level < 2)
     for (const h of hoods(S))
       for (const l of h.lots)
-        if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(q, S, l, cx, cz);
+        if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(low ?? q, S, l, cx, cz);
   if (level < 2) {
     // the next coarser mesh has none of this
     const shores = () => {
-      lanes(q, S, x0, z0, size, cx, cz);
-      const n = b.ni;
-      b.always(() => rubble(b, cx, cz, size, level === 0));
-      heavy = b.ni - n > HEAVY;
+      if (!low) lanes(q, S, x0, z0, size, cx, cz);
+      const to = (low ?? q).b,
+        full = !level && !low,
+        n = to.ni;
+      to.always(() => rubble(to, cx, cz, size, full));
+      heavy = to.ni - n > HEAVY;
       for (const w of seawalls(S)) {
         const x = (w.ax + w.bx) / 2,
           z = (w.az + w.bz) / 2;
-        if (x >= x0 && x < x0 + size && z >= z0 && z < z0 + size && w.name !== 'ramp')
-          buildWall(b, w, cx, cz, level === 0);
+        if (x >= x0 && x < x0 + size && z >= z0 && z < z0 + size && w.name !== 'ramp') buildWall(to, w, cx, cz, full);
       }
     };
     if (level) b.more(shores);
@@ -238,9 +281,9 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
       if (club && here(club.x, club.z)) {
         b.frame(club.x - cx, S.at(club.x, club.z), club.z - cz, club.a);
         clubhouse(q, Math.round(Math.abs(club.x)));
-        if (!level) for (let i = 0; i < 7; i++) cart(q, 25 + i * 1.9, -14.4, i);
+        if (!level && !low) for (let i = 0; i < 7; i++) cart(q, 25 + i * 1.9, -14.4, i);
       }
-      if (level) continue;
+      if (level || low) continue;
       holes.forEach((h, i) => {
         const n = h.line.length,
           x = h.line[n - 2],
@@ -267,14 +310,7 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
       b.frame(l.x - cx, l.h, l.z - cz, l.a);
       harbour(q, l);
     }
-  return {
-    m: b.empty ? null : b.done((['size', 'chance', 'far', 'far'] as const)[level]),
-    solids: new Float32Array(q.solids),
-    lights: q.lights.done(),
-    cars: q.cars.done(),
-    parked: new Float32Array(q.parked),
-    heavy,
-  };
+  return heavy;
 }
 
 /** What stands on one block, for trees that have to keep clear of it, and those that belong to its buildings. Positions are relative to (cx, cz). */

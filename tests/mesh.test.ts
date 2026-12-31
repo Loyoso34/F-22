@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { MAT, MeshBuf, POS_K, WORDS, coarse, gather, join, pack, transfer } from '../src/city/mesh';
+import { MAT, MeshBuf, PALETTE, POS_K, WORDS, coarse, folded, gather, join, pack, transfer } from '../src/city/mesh';
 import type { MeshData } from '../src/city/mesh';
 import { airliner, disc, fuselage, loft, powerCart, vehicle, wheel } from '../src/city/parts';
 import type { Vehicle } from '../src/city/parts';
@@ -14,6 +14,14 @@ import { AIRFIELDS } from '../src/world/design';
 import type { WorldShape } from '../src/world/shape';
 import { holes } from './holes';
 
+/** What the shaders make of a folded direction. */
+const unfold = (a: number, b: number) => {
+  const y = 1 - Math.abs(a) - Math.abs(b),
+    t = Math.max(-y, 0),
+    n = [a - (a < 0 ? -t : t), y, b - (b < 0 ? -t : t)],
+    l = Math.hypot(...n);
+  return n.map((v) => v / l);
+};
 type T = { mid: number[]; geo: number[]; area: number; nrm: number[]; vol: number };
 /** Triangles of a mesh with their geometric normal (counter-clockwise front) and the normal stored for shading. */
 function tris(f: (b: MeshBuf) => void): T[] {
@@ -258,23 +266,65 @@ describe('meshes gathered into one', () => {
     b.frame(-120, 0, 35, 0.7);
     b.use(MAT.STUCCO, 47, 201, 255).box(-100, 40, 12.3, 7.7, -2, 31, true, true);
     b.use(MAT.GLASS, 3, 7).cyl(300, -200, 4, 1, 0, 90);
+    b.ao = 0.6;
+    b.use(MAT.NOOK, 63, 0, 129).hip(20, -30, 14, 9, 6, 0.7);
     const m = b.done('size'),
       p = pack(m),
       half = (w: number, hi: boolean) => ((hi ? w >>> 16 : w & 65535) << 16) >> 16,
-      byte = (w: number, k: number) => (w >>> (8 * k)) & 255;
+      byte = (w: number, k: number) => (((w >>> (8 * k)) & 255) << 24) >> 24;
     expect(p.v.length).toBe(m.count * WORDS);
-    // read in the way the shaders do: two places in a word, four bytes in a word, the lowest first
+    // read in the way the shaders do: two places in a word, a folded direction on two bytes, the lowest first
     for (let i = 0; i < m.count; i++) {
-      const w = p.v.subarray(i * WORDS, (i + 1) * WORDS);
+      const w = p.v.subarray(i * WORDS, (i + 1) * WORDS),
+        n = unfold(byte(w[1], 2) / 127, byte(w[1], 3) / 127),
+        was = [...m.nrm.subarray(i * 4, i * 4 + 3)],
+        l = Math.hypot(...was);
       expect([half(w[0], false), half(w[0], true), half(w[1], false)]).toEqual([...m.pos.subarray(i * 4, i * 4 + 3)]);
-      expect([0, 1, 2, 3].map((k) => (byte(w[2], k) << 24) >> 24)).toEqual([...m.nrm.subarray(i * 4, i * 4 + 4)]);
-      expect([w[3] & 65535, w[3] >>> 16]).toEqual([...m.uv.subarray(i * 2, i * 2 + 2)]);
-      expect([0, 1, 2, 3].map((k) => byte(w[4], k))).toEqual([...m.ids.subarray(i * 4, i * 4 + 4)]);
+      expect(n[0] * was[0] + n[1] * was[1] + n[2] * was[2]).toBeGreaterThan(l * Math.cos(0.67 * (Math.PI / 180)));
+      expect([w[2] & 65535, w[2] >>> 16]).toEqual([...m.uv.subarray(i * 2, i * 2 + 2)]);
+      expect([w[3] & 63, (w[3] >>> 6) & 63, (w[3] >>> 12) & 255, (w[3] >>> 20) & 255]).toEqual([
+        ...m.ids.subarray(i * 4, i * 4 + 4),
+      ]);
+      expect(Math.abs((w[3] >>> 28) / 15 - m.nrm[i * 4 + 3] / 127)).toBeLessThan(0.034);
     }
     const { v, ...rest } = p,
       { pos, nrm, uv, ids, ...was } = m;
     expect(rest).toEqual(was);
     expect(transfer(p)).toEqual([v.buffer, m.idx.buffer]);
     for (const a of [pos, nrm, uv, ids]) expect(a.byteLength).toBeGreaterThan(0);
+  });
+  it('keep their directions on two bytes', () => {
+    const sb = (v: number) => ((v << 24) >> 24) / 127;
+    let worst = 0,
+      sum = 0;
+    for (let i = 0; i < 20000; i++) {
+      const y = 1 - (2 * (i + 0.5)) / 20000,
+        a = i * 2.399963,
+        r = Math.sqrt(1 - y * y),
+        v = [r * Math.cos(a), y, r * Math.sin(a)],
+        f = folded(v[0], v[1], v[2]),
+        n = unfold(sb(f & 255), sb(f >> 8));
+      const off = (Math.acos(Math.min(1, v[0] * n[0] + v[1] * n[1] + v[2] * n[2])) * 180) / Math.PI;
+      worst = Math.max(worst, off);
+      sum += off;
+    }
+    expect(worst).toBeLessThan(0.67);
+    expect(sum / 20000).toBeLessThan(0.33);
+    for (const v of [
+      [1, 0, 0],
+      [-1, 0, 0],
+      [0, 1, 0],
+      [0, -1, 0],
+      [0, 0, 1],
+      [0, 0, -1],
+    ]) {
+      const f = folded(v[0], v[1], v[2]);
+      unfold(sb(f & 255), sb(f >> 8)).forEach((q, k) => expect(q).toBeCloseTo(v[k], 6));
+    }
+  });
+  it('use no more kinds and colours than six bits hold', () => {
+    expect(Math.max(...Object.values(MAT))).toBeLessThan(64);
+    // 63 stands for the paint of vehicles
+    expect(PALETTE.length).toBeLessThan(64);
   });
 });
