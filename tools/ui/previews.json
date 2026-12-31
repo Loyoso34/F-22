@@ -12,6 +12,6 @@
   {"name": "skyline", "args": {"preset": "skyline", "run": 18, "body": [-9.5, 3.0, 12.0, 2.0, 0.2, -6.0, 48]}},
   {"name": "islands", "args": {"preset": "islands", "run": 2.0, "script": [{"t": 0, "roll": -0.5}, {"t": 0.35, "roll": 0, "pitch": 0.15}], "body": [6.5, 5.5, 15.0, 0, -0.2, -2.0, 48]}},
   {"name": "coastal", "args": {"preset": "coastal", "run": 3, "body": [-10.6, 1.9, -13.4, 0, 0.3, -2.6, 46]}},
-  {"name": "arrival", "args": {"preset": "arrival", "run": 50, "body": [8.0, 5.0, 17.0, 3.5, -1.5, -12.0, 52]}},
+  {"name": "arrival", "args": {"preset": "arrival", "run": 60, "body": [10.0, 3.2, -17.0, -1.0, 0.4, 2.0, 44]}},
   {"name": "departure", "args": {"preset": "departure", "run": 17, "script": [{"t": 0, "thrL": 1, "thrR": 1}, {"t": 6.2, "pitch": 0.5}, {"t": 9, "pitch": 0.1}, {"t": 9.4, "gearDown": false}], "sw": {"pbrake": false}, "body": [9.0, 4.4, 12.5, -3.0, -1.2, -4.0, 50]}}
 ]
