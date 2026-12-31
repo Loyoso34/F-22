@@ -45,6 +45,8 @@ const TAILS = [25, 24, 45, 27, 26, 13, 52, 19, 41],
   /** radius of the cabin and height of its doors, by size */
   CABIN = [1.98, 3.2],
   SILL = [3.35, 5];
+/** Does the road along the heads of the stands turn off beside the bridge of this one? */
+const bend = (s: Stand) => toRoad(...spot(s, -19, -4.4)) < 4.6;
 /** The bridges of a stand: its rotunda, the door of the aircraft and where the cab waits for one; metres to the right of the nose and behind it. */
 export const bridges = (s: Stand): [post: P2, door: P2, rest: P2][] =>
   !s.wall
@@ -64,7 +66,8 @@ export const bridges = (s: Stand): [post: P2, door: P2, rest: P2][] =>
         ]
       : [
           [
-            [-19, -4.4],
+            // the first one of a pier leaves room for the bend of the road
+            [bend(s) ? -16.8 : -19, -4.4],
             [-1.95, 5.2],
             [-9.5, 0.5],
           ],

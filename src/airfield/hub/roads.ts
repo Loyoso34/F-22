@@ -106,7 +106,7 @@ const alone = CONCOURSES.filter((k) => k.id === 'H' || k.id === 'J'),
     [J.x, J.z - J.len - J.half - ROAD],
   ];
 export const NET: readonly (readonly P2[])[] = [
-  bent(terminal(), 8),
+  bent(terminal(), 6),
   ...alone.map((k) => {
     const d = k.half + ROAD;
     return [...tip(k, k.len, d, true), ...tip(k, 0, d, false), beside(k, k.len, d)];
