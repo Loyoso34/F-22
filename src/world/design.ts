@@ -3,6 +3,7 @@
  * Natural relief comes from the rasters; everything built by people starts here.
  */
 import { DESOLATION, MIRAGE, SIERRA } from './routes';
+import { HUB_FIELD, HUB_ROADS } from './hub';
 import { hyp, smooth } from '../core/math';
 
 export type Pt = [number, number];
@@ -22,6 +23,8 @@ export interface Runway {
   wid: number;
   names: [string, string];
   surface: 'concrete' | 'asphalt';
+  /** how far down the runway the thresholds of its two names lie where they are displaced */
+  shift?: [number, number];
 }
 export interface Airfield {
   id: string;
@@ -33,9 +36,20 @@ export interface Airfield {
   /** where slabs, stains and puddles are counted from. Without it that is the corner of the ground, and all of them move with its outline. */
   joints?: Pt;
   aprons: { pts: Pt[]; kind: 'concrete' | 'asphalt' }[];
-  taxiways: { pts: Pt[]; w: number }[];
+  /** `name` as on the signs; `rapid` marks fast exits, whose middle line already leaves the runway in a curve */
+  taxiways: { pts: Pt[]; w: number; name?: string; rapid?: boolean }[];
+  /** areas in metres (x0, z0, x1, z1) where pavement is road or car park and has no yellow edge lines */
+  /** its fence where the public may come onto its ground: an open line in the direction of `ground`, which the fence follows otherwise */
+  fence?: Pt[];
+  plain?: [number, number, number, number][];
   tower: Pt;
   socks: Pt[];
+}
+/** Where landings on a runway begin, in metres: at its end or, displaced, farther down. `e` 0 for the first of its names, 1 for the other one. */
+export function threshold(r: Runway, e: 0 | 1): [number, number] {
+  const t = (r.hdg * Math.PI) / 180,
+    k = (e ? -1 : 1) * (r.len / 2 - (r.shift?.[e] ?? 0));
+  return [r.x * 1000 - Math.sin(t) * k, r.z * 1000 + Math.cos(t) * k];
 }
 
 const rect = (x0: number, z0: number, x1: number, z1: number): Pt[] => [
@@ -917,6 +931,7 @@ export const AIRFIELDS: Airfield[] = [
     tower: off([-168, 52], 114, 160, 420),
     socks: [off([-168, 52], 114, -700, 90)],
   },
+  HUB_FIELD,
 ];
 /** Both ends of every runway: threshold in metres, direction of the approach lights, length and shape of the zone that stays empty. */
 const ENDS = AIRFIELDS.flatMap((a) =>
@@ -967,7 +982,8 @@ export interface Road {
   pts: Pt[];
   w: number;
   lanes: number;
-  kind: 'freeway' | 'arterial' | 'causeway' | 'rural';
+  /** `loop`: all lanes run in the direction of its points */
+  kind: 'freeway' | 'arterial' | 'causeway' | 'rural' | 'loop';
   /** drawn by the street grid, listed here only for maps */
   grid?: boolean;
   bridges?: { a: number; b: number; h: number; type: 'girder' | 'suspension' | 'cable' }[];
@@ -979,6 +995,10 @@ export interface Road {
   gate?: boolean;
   /** share of the usual traffic */
   flow?: number;
+  /** runs level on columns between two of its points, at this altitude */
+  deck?: { from: Pt; to: Pt; h: number };
+  /** between these points a building joins it on the right, so that no barrier stands there */
+  kerb?: [Pt, Pt];
 }
 export const ROADS: Road[] = [
   {
@@ -1287,6 +1307,7 @@ export const ROADS: Road[] = [
     from: 'North Bay Causeway',
     pts: [[4.42, -7.352], [4.3, -6.83], ...nautilusCurve(180).slice(-2).reverse()],
   },
+  ...HUB_ROADS,
 ];
 
 // ------------------------------------------------------------------ districts

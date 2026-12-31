@@ -1,6 +1,7 @@
 /** Builds everything that stands on an airfield. Paved ground needs no mesh, see surface.ts. */
+import { BlockMap, gridAt, inStreet, toGrid } from '../city/lattice';
 import { MeshBuf, coarse, gather, join } from '../city/mesh';
-import { LightList } from '../render/lights';
+import { LIGHT_STRIDE, LightList } from '../render/lights';
 import { Clutter, bulkhead, perimeter, signs } from './detail';
 import { SDF_CELL, SDF_RANGE, fieldFrame, fieldSdf } from './surface';
 import { glowMap, lighting } from './lighting';
@@ -8,6 +9,9 @@ import { lines } from './markings';
 import { base } from './airbase';
 import { airport } from './airport';
 import { lake } from './drylake';
+import { hub } from './hub';
+import { guidance } from './hub/guidance';
+import { HUB } from '../world/hub';
 import { hyp } from '../core/math';
 import type { MeshData } from '../city/mesh';
 import type { Airfield } from '../world/design';
@@ -31,8 +35,11 @@ export interface FieldBuild {
   }[];
   /** fence: segments as for makeWires, in clusters */
   wires: { x: number; z: number; w: Float32Array }[];
-  decals: { x: number; z: number; m: MeshData }[];
+  /** `r`: how far away they can be seen, 9 km if missing; `scale` as above, 8 if missing */
+  decals: { x: number; z: number; m: MeshData; r?: number; scale?: number }[];
   lights: Float32Array;
+  /** lights that burn by day as well */
+  signals: Float32Array;
   lx: number;
   lz: number;
   solids: Solid[];
@@ -46,7 +53,9 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
     cxz = a.runways[0],
     lx = Math.round(cxz.x * 1000),
     lz = Math.round(cxz.z * 1000),
+    big = a.id === HUB.id,
     L = new LightList(),
+    P = big ? new LightList() : L,
     S: Solid[] = [],
     M: number[] = [],
     parts: FieldBuild['parts'] = [],
@@ -64,6 +73,14 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
       skip: [number, number][] = [];
     f({ b, far: fb, skip, L, S, M, ox: x, oz: z, y });
     if (b.empty) return;
+    if (big) {
+      // its pieces come and go one by one as they get large enough to be seen
+      const m = b.done('far');
+      parts.push({ x, z, m, r: 14000 });
+      const far = coarse(m, 150);
+      if (far.tris) distant.push({ x, z, m: far, r0: 14000, r: 14000 });
+      return;
+    }
     // from afar without the details that would be smaller than a pixel
     const m = b.done(),
       body = fb.empty ? null : fb.done(),
@@ -77,29 +94,60 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
     if (mid.tris) parts.push({ x, z, m: mid, r0: 2200, r: 5500 });
     if (far.tris) distant.push({ x, z, m: far, r0: 5500, r: 14000 });
   };
-  const cl = new Clutter();
-  lighting(a, L, D, cl);
+  const cl = new Clutter(big);
+  lighting(a, L, D, cl, P, big ? streets(shape) : undefined);
   lines(a, decals, D);
-  signs(a, cl, D);
+  if (big) guidance(a, cl, L, decals, D);
+  else signs(a, cl, D);
   if (a.id !== 'mirage') perimeter(a, cl, shape, D); // no fence across the dry lake
   if (a.id === 'halcyon') {
     base(cluster);
     bulkhead(cl, shape, 'ramp', a.elev);
   } else if (a.id === 'solana') airport(a, cluster, decals);
+  else if (a.id === HUB.id) hub(cluster, decals);
   else lake(a, cluster);
-  const ld = L.done();
-  for (let i = 0; i < ld.length; i += 12) {
-    ld[i] -= lx;
-    ld[i + 2] -= lz;
-  }
-  parts.push(...cl.done(), ...distant);
+  const near = (l: LightList) => {
+      const d = l.done();
+      for (let i = 0; i < d.length; i += LIGHT_STRIDE) {
+        d[i] -= lx;
+        d[i + 2] -= lz;
+      }
+      return d;
+    },
+    ld = near(L);
+  parts.push(...cl.done(big), ...(big ? [] : distant));
   // beyond that all buildings are one mesh. It begins early enough for the nearest of them to have been drawn on its own until then.
   const all = gather(distant, lx, lz, 16);
   if (all) {
     const reach = Math.max(...distant.map((p) => hyp(p.x - lx, p.z - lz)));
     parts.push({ x: lx, z: lz, m: all, r0: 14000 - reach, r: 45000, scale: 16 });
   }
-  return { sdf, parts, decals, wires: clusters(cl.wires, a.elev), lights: ld, lx, lz, solids: S, glow: glowMap(fr, M) };
+  return {
+    sdf,
+    parts,
+    decals,
+    wires: clusters(cl.wires, a.elev),
+    lights: ld,
+    signals: big ? near(P) : new Float32Array(0),
+    lx,
+    lz,
+    solids: S,
+    glow: glowMap(fr, M),
+  };
+}
+/** Is a place in one of the streets of the city? */
+function streets(S: WorldShape) {
+  const map = S.blocks && new BlockMap(S.blocks),
+    o = [0, 0];
+  return (x: number, z: number) => {
+    const g = gridAt(x, z);
+    if (!g || !map) return false;
+    toGrid(g, x, z, o);
+    const i = Math.floor(o[0] / g.cu),
+      j = Math.floor(o[1] / g.cv),
+      q = map.index(g, i, j);
+    return q >= 0 && inStreet(g, i, j, o[0] - i * g.cu, o[1] - j * g.cv, map.d[q + 1], 1.5);
+  };
 }
 
 /** Sort fence segments into 1 km squares, relative to their centres. */

@@ -22,20 +22,64 @@ export function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: 
         );
       });
   const line = (p: number[], q: number[], w: number, col: number, dash = 0) =>
-    decalLine(b, [p[0] - ox, p[1] - oz], [q[0] - ox, q[1] - oz], w, col, dash);
+      longLine(b, [p[0] - ox, p[1] - oz], [q[0] - ox, q[1] - oz], w, col, dash),
+    /** on the blast pad behind the end of a runway */
+    behind = (x: number, z: number) =>
+      a.runways.some((r) => {
+        const t = r.hdg * DEG,
+          dx = x - r.x * 1000,
+          dz = z - r.z * 1000;
+        return (
+          Math.abs(dx * Math.sin(t) - dz * Math.cos(t)) > r.len / 2 - 1 &&
+          Math.abs(dx * Math.cos(t) + dz * Math.sin(t)) < r.wid / 2
+        );
+      });
   for (const t of a.taxiways) {
     const P = t.pts.map((p) => [p[0] * 1000, p[1] * 1000]);
-    for (let i = 1; i < P.length; i++) line(P[i - 1], P[i], 0.22, 28);
+    if (t.rapid) {
+      // a fast exit runs into the taxiway in one long bend
+      const n = P.length - 1,
+        [e, o] = [P[n], P[n - 1]],
+        l = hyp(e[0] - o[0], e[1] - o[1]),
+        u = [(e[0] - o[0]) / l, (e[1] - o[1]) / l],
+        R = 62,
+        from = [e[0] - u[0] * R, e[1] - u[1] * R],
+        v =
+          a.taxiways
+            .flatMap((w) => w.pts.slice(1).map((q, i) => [w.pts[i][0], w.pts[i][1], q[0], q[1]].map((m) => m * 1000)))
+            .filter((q) => {
+              const m = hyp(q[2] - q[0], q[3] - q[1]);
+              return Math.abs((e[0] - q[0]) * (q[3] - q[1]) - (e[1] - q[1]) * (q[2] - q[0])) / m < 1;
+            })
+            .map((q) => {
+              const m = hyp(q[2] - q[0], q[3] - q[1]) * Math.sign((q[2] - q[0]) * u[0] + (q[3] - q[1]) * u[1] || 1);
+              return [(q[2] - q[0]) / m, (q[3] - q[1]) / m];
+            })
+            .find((q) => q[0] * u[0] + q[1] * u[1] < 0.99) ?? u;
+      for (let i = 1; i < n; i++) line(P[i - 1], P[i], 0.22, 28);
+      line(o, from, 0.22, 28);
+      let last = from;
+      for (let k = 1; k <= 8; k++) {
+        const m = k / 8,
+          c = (i: number) => from[i] * (1 - m) ** 2 + 2 * m * (1 - m) * e[i] + m * m * (e[i] + v[i] * R),
+          to = [c(0), c(1)];
+        line(last, to, 0.22, 28);
+        last = to;
+      }
+    } else for (let i = 1; i < P.length; i++) line(P[i - 1], P[i], 0.22, 28);
     // curved leads where a stub meets a crossing line
-    for (const [e, o] of [
-      [P[0], P[1]],
-      [P[P.length - 1], P[P.length - 2]],
-    ]) {
+    for (const [e, o] of t.rapid
+      ? []
+      : [
+          [P[0], P[1]],
+          [P[P.length - 1], P[P.length - 2]],
+        ]) {
       const l = hyp(o[0] - e[0], o[1] - e[1]),
         u = [(o[0] - e[0]) / l, (o[1] - e[1]) / l],
         R = Math.min(34, l * 0.45);
       for (const s of [-1, 1]) {
         let last: number[] | null = null;
+        if (behind(e[0] - u[1] * s * R, e[1] + u[0] * s * R)) continue;
         for (let k = 0; k <= 8; k++) {
           const th = (k / 8) * Math.PI * 0.5,
             x = e[0] + u[0] * R * (1 - Math.sin(th)) - u[1] * s * R * (1 - Math.cos(th)),
@@ -194,6 +238,16 @@ function lakeBed(out: FieldBuild['decals']) {
   });
 }
 
+/** `decalLine` in pieces short enough to follow the curve of the earth: in the middle of a long one the paint would lie below the ground. */
+export function longLine(b: MeshBuf, p: number[], q: number[], w: number, col: number, dash = 0) {
+  const l = hyp(q[0] - p[0], q[1] - p[1]),
+    per = dash / 10 || 1,
+    s = Math.floor(360 / per) * per;
+  for (let a = 0; a < l - 1e-3; a += s) {
+    const at = (t: number) => [p[0] + ((q[0] - p[0]) * t) / l, p[1] + ((q[1] - p[1]) * t) / l];
+    decalLine(b, at(a), at(Math.min(l, a + s)), w, col, dash);
+  }
+}
 /** A painted line of constant width; the material widens it to at least a pixel. Coordinates relative to the buffer origin. */
 export function decalLine(b: MeshBuf, p: number[], q: number[], w: number, col: number, dash = 0, y = 0) {
   const l = hyp(q[0] - p[0], q[1] - p[1]) || 1,

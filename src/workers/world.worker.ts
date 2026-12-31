@@ -120,6 +120,7 @@ function run(j: Job) {
         d.sdf.buffer,
         d.glow.buffer,
         d.lights.buffer,
+        d.signals.buffer,
         ...d.wires.map((w) => w.w.buffer),
         ...[...parts, ...decals].flatMap((p) => transfer(p.m)),
       ]);

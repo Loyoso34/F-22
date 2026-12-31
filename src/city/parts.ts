@@ -199,17 +199,19 @@ export function airliner(
   windscreen(b, rows, z0, H + 0.34, H + 0.94, lod ? 1 : 2);
   // cabin windows as a dark band of small panes
   b.use(MAT.GLASS, 30, 3);
-  for (const s of [-1, 1]) {
-    const n = lod || tanker ? 0 : Math.floor((L * 0.62) / 1.05);
-    for (let i = 0; i < n; i++) {
-      const zz = z0 + 6 + i * 1.05,
-        xx = s * (r * 0.985 + 0.012),
-        a = [xx, H + 0.32, zz],
-        c = [s * (r * 0.955 + 0.012), H + 0.62, zz + 0.34 * s],
-        d = [a[0], a[1], zz + 0.34 * s];
-      b.quad(s > 0 ? d : d, a, [c[0], c[1], zz], c);
-    }
-  }
+  for (const s of [-1, 1])
+    // all of a side at once: single ones would go one after the other as the distance grows
+    b.whole(() => {
+      const n = lod || tanker ? 0 : Math.floor((L * 0.62) / 1.05);
+      for (let i = 0; i < n; i++) {
+        const zz = z0 + 6 + i * 1.05,
+          xx = s * (r * 0.985 + 0.012),
+          a = [xx, H + 0.32, zz],
+          c = [s * (r * 0.955 + 0.012), H + 0.62, zz + 0.34 * s],
+          d = [a[0], a[1], zz + 0.34 * s];
+        b.quad(s > 0 ? d : d, a, [c[0], c[1], zz], c);
+      }
+    });
   // tanker: refuelling boom under the tail, cargo door and dark walkway lines
   if (tanker) {
     b.use(MAT.STEEL, 31, 5);

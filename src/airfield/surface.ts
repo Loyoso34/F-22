@@ -177,6 +177,30 @@ function polySd(p: number[][], x: number, z: number) {
   return w ? Math.sqrt(d) : -Math.sqrt(d);
 }
 
+/** A flat sheet over the whole field, with holes where no pavement is near: there every pixel would be worked out for nothing. */
+function sheet(sdf: Uint8Array, f: FieldFrame): THREE.BufferGeometry {
+  const C = 16,
+    w = Math.ceil(f.nx / C),
+    h = Math.ceil(f.nz / C),
+    at: number[] = [],
+    idx: number[] = [];
+  for (let j = 0; j <= h; j++)
+    for (let i = 0; i <= w; i++) at.push(Math.min(1, (i * C) / f.nx), 0, Math.min(1, (j * C) / f.nz));
+  for (let j = 0; j < h; j++)
+    for (let i = 0; i < w; i++) {
+      let any = false;
+      for (let b = Math.max(0, j * C - 1); b <= Math.min(f.nz - 1, (j + 1) * C) && !any; b++)
+        for (let a = Math.max(0, i * C - 1); a <= Math.min(f.nx - 1, (i + 1) * C) && !any; a++)
+          any = sdf[(b * f.nx + a) * 2] > 0;
+      if (!any) continue;
+      const k = j * (w + 1) + i;
+      idx.push(k, k + w + 1, k + 1, k + 1, k + w + 1, k + w + 2);
+    }
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(at), 3));
+  g.setIndex(idx);
+  return g;
+}
 let digits: THREE.DataTexture | null = null;
 /**
  * Cracks in some of the slabs: one slightly crooked line from joint to joint, or a broken corner. A part of them is filled with bitumen.
@@ -238,9 +262,7 @@ export class AirfieldSurface {
     const gw = Math.ceil((f.nx * SDF_CELL) / 16),
       gt = dataTexture(glow, gw, glow.length / gw, THREE.RedFormat, THREE.UnsignedByteType, { once: true });
     (gt as THREE.Texture).unpackAlignment = 1;
-    const g = new THREE.PlaneGeometry(1, 1, 48, 48);
-    g.rotateX(-Math.PI / 2);
-    g.translate(0.5, 0, 0.5);
+    const g = sheet(sdf, f);
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(0.5, 0, 0.5), 1);
     this.mesh = new THREE.Mesh(g, this.material(tex, gt));
     this.mesh.scale.set(f.nx * SDF_CELL, 1, f.nz * SDF_CELL);
@@ -278,7 +300,8 @@ export class AirfieldSurface {
         .and(abs(b).lessThan(hw + 8.5)),
       () => {
         const end = step(0, a),
-          s = float(hl).sub(abs(a)).toVar(),
+          brink = float(hl).sub(abs(a)).toVar(), // from the end of the runway
+          s = (r.shift ? brink.sub(mix(float(r.shift[0]), float(r.shift[1]), end)).toVar() : brink) as N,
           x = b.mul(end.mul(2).sub(1)).toVar(); // s from the nearest threshold, x to the right as seen while landing there
         const X = abs(x).toVar(),
           g1 = texture(noise, vec2(a, b).mul(1 / 47)).toVar(),
@@ -291,7 +314,7 @@ export class AirfieldSurface {
               .div(fb)
               .add(0.5),
           )
-            .mul(saturate(s.add(0.5).div(fa).add(0.5)))
+            .mul(saturate(brink.add(0.5).div(fa).add(0.5)))
             .toVar();
         // traffic and rain draw dirt out along the runway; patches without direction stay faint
         const drawn = texture(noise, vec2(b.div(3.3), a.div(260)))
@@ -419,7 +442,31 @@ export class AirfieldSurface {
                 .mul(bandAA(s, float(at), float(at + 22.9), fa)),
             ),
           );
-        paint.assign(max(paint, box(hw - 1.4, hw - 0.49, 0, hl)));
+        paint.assign(
+          max(paint, r.shift ? bandAA(X, float(hw - 1.4), float(hw - 0.49), fb) : box(hw - 1.4, hw - 0.49, 0, hl)),
+        );
+        if (r.shift) {
+          // the part in front of a displaced threshold: arrows along the middle point to it, and four heads stand side by side before the bar
+          const S0 = mix(float(r.shift[0]), float(r.shift[1]), end),
+            d = s.negate(),
+            on = step(0.5, S0).mul(step(0, d)).toVar(),
+            q = fract(d.sub(24).div(61)).mul(61).toVar(),
+            fq = fa.add(fb),
+            head = (y: N, half: N) =>
+              bandAA(half, float(-1), y.mul(0.17).add(0.02), fq).mul(bandAA(y, float(0.02), float(13.7), fa));
+          paint.assign(mix(paint, bandAA(X, float(hw - 1.4), float(hw - 0.49), fb), on));
+          paint.assign(
+            max(
+              paint,
+              max(
+                max(bandAA(X, float(-1), float(0.455), fb).mul(bandAA(q, float(9), float(36.6), fa)), head(q, X))
+                  .mul(step(24, d))
+                  .mul(step(d, S0.sub(8))),
+                head(d.sub(2.5), abs(fract(X.div(12).add(0.5)).sub(0.5)).mul(12)).mul(step(X, hw - 4)),
+              ).mul(on),
+            ),
+          );
+        }
         // paint goes from the grains that stand out first, so worn places look speckled from close by and grey from afar
         const held = smoothstep(0.3, 0.62, g2.r.mul(0.6).add(g1.g.mul(0.5)))
             .mul(0.55)
@@ -439,11 +486,11 @@ export class AirfieldSurface {
         surf.mulAssign(exp(X.sub(2.6).div(3.4).pow(2).negate()).mul(-0.1).add(1));
         // --- blast pad with yellow chevrons beyond the threshold, dark shoulders beside the edge line
         const pad = vec3(0.085, 0.086, 0.086).mul(g1.r.mul(0.6).add(0.7)).toVar(),
-          chev = stripe(s.add(X).div(15.2), float(0.06), fa.add(fb).div(15.2))
-            .mul(step(s, -1))
+          chev = stripe(brink.add(X).div(15.2), float(0.06), fa.add(fb).div(15.2))
+            .mul(step(brink, -1))
             .mul(step(X, hw - 1));
         pad.assign(mix(pad, vec3(0.5, 0.3, 0.035), chev.mul(wear)));
-        const bar = bandAA(s, float(0), float(1.2), fa).mul(step(X, hw));
+        const bar = bandAA(s, float(0), float(r.shift ? 3 : 1.2), fa).mul(step(X, hw));
         surf.assign(mix(surf, vec3(0.6), bar.mul(wear)));
         alb.assign(mix(pad, surf, body));
         rough.assign(mix(float(0.86), float(0.62), max(rub, paint.mul(0.4))));
@@ -455,7 +502,7 @@ export class AirfieldSurface {
         glow.addAssign(
           vec3(1, 0.86, 0.62)
             .mul(float(26).div(r2.mul(0.9).add(3)).mul(0.055))
-            .mul(step(-0.5, s)),
+            .mul(step(-0.5, brink)),
         );
       },
     );
@@ -627,6 +674,12 @@ export class AirfieldSurface {
             .oneMinus(),
         );
       } // not on roads
+      if (this.field.plain) {
+        const f = this.from,
+          w = W.add(vec2(...f)).toVar();
+        for (const [x0, z0, x1, z1] of this.field.plain)
+          el.mulAssign(step(x0, w.x).mul(step(w.x, x1)).mul(step(z0, w.y)).mul(step(w.y, z1)).oneMinus());
+      }
       alb.assign(mix(alb, vec3(0.5, 0.3, 0.035), el.mul(g2.r.mul(0.7).add(0.35))));
       for (const r of this.field.runways) this.runway(r, P, alb, rough, pave, noise, glow, grit);
       const rag = g2.r.sub(0.5).mul(1.6).add(g1.g.sub(0.5).mul(1.2)),

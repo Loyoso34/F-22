@@ -9,6 +9,11 @@ import type { Spec } from '../city/towers/plan';
 import { signature } from '../city/towers/signature';
 import type { Signature } from '../city/towers/signature';
 import { FLOOR, TOWN, survey } from '../city/towers/town';
+import type { FieldBuild } from '../airfield/build';
+import { PARTS } from '../airfield/hub';
+import type { Cluster } from '../airfield/kit';
+import { LIGHT_STRIDE, LightList, LightSprites } from '../render/lights';
+import { HUB } from '../world/hub';
 import { AssetLoader } from '../core/assets';
 import { DEG } from '../core/math';
 import { RenderEngine } from '../render/engine';
@@ -41,6 +46,8 @@ interface Item extends Partial<Spec> {
 }
 interface Shot {
   items?: Item[];
+  /** instead of towers parts of the large airport, by the names in src/airfield/hub; the middle of its terminal is that of the plate */
+  hub?: string[];
   /** eye and target, metres around the middle of the plate */
   eye: number[];
   at: number[];
@@ -68,6 +75,7 @@ async function main() {
   );
   const w = await World.create(e, files),
     kit = new StructureKit(w.deps),
+    sprites = new LightSprites(e.frame),
     O = [30000, 1, 0],
     mine: THREE.Object3D[] = [];
   e.mirror.seen = false;
@@ -86,8 +94,54 @@ async function main() {
     mine.push(g);
     return b.ni / 3;
   };
-  async function shot(o: Shot) {
+  /** The airport around its terminal, everything at once. */
+  const airport = (names: string[]) => {
+    for (const g of mine.splice(0)) e.scene.remove(g);
     let tris = 0;
+    const put1 = (g: THREE.Object3D, x: number, z: number, y = 0) => {
+      g.userData.at = [O[0] + x - HUB.x, O[1] + y, O[2] + z - HUB.z];
+      e.scene.add(g);
+      mine.push(g);
+    };
+    const decals: FieldBuild['decals'] = [],
+      L = new LightList(),
+      cluster: Cluster = (x, z, make) => {
+        const b = new MeshBuf(1);
+        make({ b, far: new MeshBuf(1), skip: [], L, S: [], M: [], ox: x, oz: z, y: 0 });
+        if (b.empty) return;
+        tris += b.ni / 3;
+        put1(kit.make(b.done('far'), 1, 'lab', true), x, z);
+      };
+    for (const n of names) PARTS[n](cluster, decals);
+    for (const d of decals) put1(kit.makePaint(d.m, d.scale ?? 8, 'lines'), d.x, d.z);
+    const l = L.done();
+    for (let i = 0; i < l.length; i += LIGHT_STRIDE) {
+      l[i] -= HUB.x;
+      l[i + 2] -= HUB.z;
+    }
+    if (l.length) put1(sprites.make(l, 2500), HUB.x, HUB.z);
+    const b = new MeshBuf(8);
+    b.use(MAT.APRON, 43, 1);
+    b.flat(-2000, -1000, 1500, 1000, -0.05);
+    // the two roads around the court
+    for (const [r, w, y] of [
+      [HUB.upper, 13.3, HUB.deck],
+      [HUB.lower, 9.8, 0.05],
+    ])
+      for (let i = -8; i < 26; i++) {
+        const P = (k: number, q: number) => {
+          const t = Math.max(0, Math.min(18, k)) * 10 * DEG;
+          return [-(q * Math.sin(t)) + (k < 0 ? -k * 37.5 : k > 18 ? (k - 18) * 37.5 : 0), y, -q * Math.cos(t)];
+        };
+        b.use(MAT.ROAD, 41, 1, 32 + 3);
+        b.quad(P(i, r + w / 2), P(i, r - w / 2), P(i + 1, r - w / 2), P(i + 1, r + w / 2));
+        b.quad(P(i, r - w / 2), P(i, r + w / 2), P(i + 1, r + w / 2), P(i + 1, r - w / 2));
+      }
+    put1(kit.make(b.done(), 8, 'lab', true), HUB.x, HUB.z);
+    return tris;
+  };
+  async function shot(o: Shot) {
+    let tris = o.hub ? airport(o.hub) : 0;
     if (o.items) {
       for (const g of mine.splice(0)) e.scene.remove(g);
       const trees: number[][] = [];
@@ -174,7 +228,8 @@ async function main() {
     e.cut();
     for (let i = 0; i < (o.frames ?? 3); i++) {
       for (const g of mine) {
-        put(g, O[0] - e.origin[0], O[1], O[2] - e.origin[2]);
+        const at = (g.userData.at as number[] | undefined) ?? O;
+        put(g, at[0] - e.origin[0], at[1], at[2] - e.origin[2]);
       }
       w.update(0.016, i * 0.016);
       e.shadowTarget = new THREE.Vector3(O[0] - e.origin[0] + o.at[0], O[1] + o.at[1], O[2] - e.origin[2] + o.at[2]);

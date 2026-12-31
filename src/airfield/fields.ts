@@ -5,10 +5,14 @@ import type { Airfield } from '../world/design';
 import type { World } from '../world/world';
 import type { StructureKit } from '../city/material';
 import type { LightSprites } from '../render/lights';
-import { put } from '../render/gpu';
+import { discard, put } from '../render/gpu';
+import type { Placed, Sight } from '../render/graph';
 import { LAYER } from '../render/shadows';
+import { room, surplus } from '../world/stock';
+import type { Stocked } from '../world/stock';
 import { AirfieldSurface } from './surface';
-import type { Sent } from '../city/mesh';
+import { degree, rungs } from '../city/mesh';
+import type { Packed, Sent } from '../city/mesh';
 import type { FieldBuild } from './build';
 import { inSolid } from './solid';
 import type { Solid } from './solid';
@@ -37,17 +41,50 @@ export function showItems(items: readonly Item[], eye: Readonly<V3>) {
       for (const m of i.o.children) if (!m.layers.isEnabled(LAYER.MAIN)) m.visible = d < SHADOWS;
     }
 }
+/**
+ * A mesh of an airfield. It waits here until it may soon be seen, and leaves the graphics processor again when that was some time ago:
+ * from the middle of the city three airfields would otherwise take their share of its memory for nothing.
+ */
+interface Piece extends Stocked {
+  m: Packed;
+  scale: number;
+  x: number;
+  y: number;
+  z: number;
+  /** drawn from r0 to r metres away */
+  r: number;
+  r0: number;
+  /** metres to the nearest point it can have */
+  d: number;
+  o: THREE.Group | null;
+  /** not there, in the line for the graphics processor, being handed over, ready */
+  state: 0 | 1 | 2 | 3;
+  rung?: Uint8Array;
+}
+/** Pieces are asked for this many metres before they are needed. */
+const AHEAD = 1500,
+  /** things with less surface than this many points of a picture stay out of it */
+  SPECK = 4,
+  SPARE = room(6);
 interface Live {
   group: THREE.Group;
+  name: string;
   surface: AirfieldSurface;
   items: Item[];
+  pieces: Piece[];
   lights: THREE.Mesh;
+  /** those that burn by day, too */
+  signals: THREE.Mesh | null;
   solids: Solid[];
   cx: number;
   cz: number;
 }
-/** The three airfields. All are built while the game loads, so that none of their materials has to be compiled in flight, and kept in place on the floating origin. */
+/** The airfields. All are built while the game loads and kept in place on the floating origin. */
 export class Airfields {
+  /** pieces that will be needed soon and are not there yet */
+  loading = 0;
+  private readonly line: [Live, Piece][] = [];
+  private readonly sent: Piece[] = [];
   private readonly live: Live[] = [];
   private readonly root = new THREE.Group();
   private readonly wire: THREE.NodeMaterial;
@@ -60,6 +97,7 @@ export class Airfields {
     this.wire = wireMaterial(w.deps);
     this.socks = new Windsocks(kit, w.e.frame);
     w.e.scene.add(this.root);
+    w.e.keep(kit.specimen());
     w.e.onOrigin.push(() => {
       for (const l of this.live) this.place(l);
     });
@@ -79,21 +117,33 @@ export class Airfields {
       g = new THREE.Group(),
       l: Live = {
         group: g,
+        name: 'field ' + a.id,
         surface: new AirfieldSurface(this.w.deps, a, b.sdf, b.glow),
         items: [],
+        pieces: b.parts.map((p) => ({
+          m: p.m,
+          scale: p.scale ?? 1,
+          x: p.x,
+          y: a.elev,
+          z: p.z,
+          r: p.r,
+          r0: p.r0 ?? 0,
+          d: 0,
+          o: null,
+          state: 0,
+          used: -1,
+          bytes: p.m.v.byteLength + p.m.idx.byteLength,
+          rung: p.m.cuts && rungs(p.m.cuts),
+        })),
         lights: this.sprites.make(b.lights, 9000),
+        signals: b.signals.length ? this.sprites.make(b.signals, 5000) : null,
         solids: b.solids,
         cx: a.runways[0].x * 1000,
         cz: a.runways[0].z * 1000,
       };
-    for (const p of b.parts) {
-      const o = this.kit.make(p.m, p.scale ?? 1, 'field ' + a.id, !p.scale);
-      l.items.push({ o, x: p.x, z: p.z, y: a.elev, r: p.r, r0: p.r0, detail: true });
-      g.add(o);
-    }
     for (const p of b.decals) {
-      const o = this.kit.makePaint(p.m, 8, 'lines ' + a.id);
-      l.items.push({ o, x: p.x, z: p.z, y: a.elev, r: 9000, detail: true });
+      const o = this.kit.makePaint(p.m, p.scale ?? 8, 'lines ' + a.id);
+      l.items.push({ o, x: p.x, z: p.z, y: a.elev, r: p.r ?? 9000, detail: true });
       g.add(o);
     }
     for (const c of b.wires) {
@@ -106,8 +156,12 @@ export class Airfields {
       l.items.push({ o, x: p[0] * 1000, z: p[1] * 1000, y: a.elev, r: 2600, detail: true });
       g.add(o);
     }
-    l.items.push({ o: l.lights, x: b.lx, z: b.lz, y: 0, r: 80000, detail: false });
-    g.add(l.surface.mesh, l.lights);
+    for (const o of [l.lights, l.signals])
+      if (o) {
+        l.items.push({ o, x: b.lx, z: b.lz, y: 0, r: 80000, detail: false });
+        g.add(o);
+      }
+    g.add(l.surface.mesh);
     this.live.push(l);
     this.place(l);
     this.root.add(g);
@@ -119,10 +173,80 @@ export class Airfields {
     l.surface.setOrigin(o);
     if (l === this.near) this.kit.paved.value.copy(l.surface.corner.value);
     for (const i of l.items) put(i.o, i.x - o[0], i.y, i.z - o[2]);
+    for (const p of l.pieces) if (p.o) put(p.o, p.x - o[0], p.y, p.z - o[2]);
+  }
+  /** Find out which pieces to draw from here, and which to have ready. */
+  private pick(l: Live, c: V3) {
+    const now = this.w.clock;
+    for (const p of l.pieces) {
+      const d = hyp3(p.x - c[0], p.y - c[1], p.z - c[2]);
+      p.d = Math.max(0, d - p.m.rad);
+      if (d < p.r + AHEAD && d >= p.r0 - AHEAD) {
+        p.used = now;
+        if (!p.state) {
+          p.state = 1;
+          this.loading++;
+          this.line.push([l, p]);
+        }
+      }
+      if (p.state === 3) this.show(p, d < p.r && d >= p.r0);
+    }
+    for (const p of surplus(l.pieces, now, SPARE))
+      if (p.state === 3) {
+        discard(p.o!);
+        p.o = null;
+        p.state = 0;
+      }
+  }
+  private show(p: Piece, on: boolean) {
+    p.o!.visible = on;
+    const shade = p.o!.children[1];
+    if (shade) shade.visible = p.d < SHADOWS;
+  }
+  /**
+   * A mesh goes to the graphics processor when it is first drawn. So that no quick turn brings many of them at once, they are drawn in advance,
+   * a few per picture, the nearest first and with nothing to be seen, and count as ready afterwards.
+   */
+  private send(c: V3) {
+    for (const p of this.sent) {
+      p.state = 3;
+      p.o!.children[0].frustumCulled = true;
+      const d = hyp3(p.x - c[0], p.y - c[1], p.z - c[2]);
+      this.show(p, d < p.r && d >= p.r0);
+    }
+    this.loading -= this.sent.length;
+    this.sent.length = 0;
+    if (!this.line.length) return;
+    this.line.sort((a, b) => b[1].d - a[1].d);
+    for (let i = this.w.e.fresh ? Infinity : Math.ceil(this.w.uploadsPerFrame / 3); i > 0 && this.line.length; i--) {
+      const [l, p] = this.line.pop()!,
+        o = (p.o = this.kit.make(p.m, p.scale, l.name, p.scale === 1)),
+        [body, shade] = o.children as (THREE.Mesh & Placed)[],
+        at = this.w.e.origin;
+      body.fit = (into) => this.fits(p, body, into);
+      if (shade) {
+        shade.fit = body.fit;
+        shade.visible = false;
+      }
+      body.geometry.setDrawRange(0, 1);
+      body.frustumCulled = false;
+      put(o, p.x - at[0], p.y, p.z - at[2]);
+      l.group.add(o);
+      p.state = 2;
+      this.sent.push(p);
+    }
+  }
+  /** Before a piece is drawn into a picture: leave out what cannot be made out in it. */
+  private fits(p: Piece, { geometry: g }: THREE.Mesh, { width, angle, stretch }: Sight): boolean {
+    if (p.state !== 3) return true;
+    if (!p.rung) g.drawRange.count = Infinity;
+    else g.drawRange.count = p.m.cuts![p.rung[degree(SPECK * (width + angle * p.d * stretch) ** 2)]];
+    return g.drawRange.count > 0;
   }
   private tick = 0;
   private readonly seen: V3 = [1e9, 0, 0];
   private update(c: V3) {
+    this.send(c);
     const s = this.seen;
     if (this.tick++ % 12 && hyp3(c[0] - s[0], c[1] - s[1], c[2] - s[2]) < 40) return;
     s[0] = c[0];
@@ -134,7 +258,10 @@ export class Airfields {
     for (const l of this.live) {
       const far = hyp(l.cx - c[0], l.cz - c[2]);
       l.group.visible = far < 90000;
-      if (!l.group.visible) continue;
+      if (!l.group.visible) {
+        this.pick(l, c); // lets go of what is left of it
+        continue;
+      }
       if (far < best) {
         best = far;
         this.near = l;
@@ -142,7 +269,9 @@ export class Airfields {
       }
       l.surface.lightsOn = on;
       l.lights.visible = on > 0.02;
+      if (l.signals) l.signals.visible = far < 26000;
       showItems(l.items, c);
+      this.pick(l, c);
     }
   }
   /** raised by the weather system when lights would be switched on by day */

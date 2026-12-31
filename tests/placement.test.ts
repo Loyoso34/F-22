@@ -284,9 +284,14 @@ describe('the city', () => {
               [r.x * 1000 + ux * (r.len / 2 + s) - uz * q, r.z * 1000 + uz * (r.len / 2 + s) + ux * q] as const;
           zones++;
           expect(obstacleLimit(...at(300, 0))).toBe(-Infinity);
-          expect(obstacleLimit(...at(2060, 0))).toBeCloseTo(a.elev + 40, 6);
-          expect(obstacleLimit(...at(300, 900))).toBe(Infinity);
-          expect(obstacleLimit(...at(-300, 0))).toBe(Infinity);
+          if (a.id === 'meridian' || a.id === 'solana') {
+            // the approaches to the two large airports and to their parallel runways lie side by side: the lowest surface counts
+            expect(obstacleLimit(...at(2060, 0))).toBeLessThanOrEqual(a.elev + 40 + 1e-6);
+          } else {
+            expect(obstacleLimit(...at(2060, 0))).toBeCloseTo(a.elev + 40, 6);
+            expect(obstacleLimit(...at(300, 900))).toBe(Infinity);
+            expect(obstacleLimit(...at(-300, 0))).toBe(Infinity);
+          }
           for (let s = 0; s < 2200; s += 200)
             for (let q = -400; q <= 400; q += 200) {
               const [x, z] = at(s, q);
@@ -311,7 +316,7 @@ describe('the city', () => {
             }
           }
         }
-    expect(zones).toBe(10);
+    expect(zones).toBe(16);
     expect(things).toBeGreaterThan(20000);
     expect(bad).toEqual([]);
   });
@@ -322,7 +327,7 @@ describe('approach path indicators', () => {
     for (const a of AIRFIELDS) {
       const f = buildField(a, S),
         fr = fieldFrame(a),
-        l = f.lights,
+        l = [...f.lights, ...f.signals],
         papi: number[][] = [];
       for (let i = 0; i < l.length; i += LIGHT_STRIDE)
         if (Math.floor(l[i + 7]) === LM.PAPI)
@@ -340,7 +345,7 @@ describe('approach path indicators', () => {
                 return { al: dx * ux + dz * uz, ac: dx * -uz + dz * ux, p };
               })
               .filter((q) => {
-                const s = r.len / 2 - q.al * e;
+                const s = r.len / 2 - (r.shift?.[e < 0 ? 0 : 1] ?? 0) - q.al * e;
                 return s > 309 && s < 361 && Math.abs(q.ac) < 100;
               })
               .sort((x, y) => Math.abs(x.ac) - Math.abs(y.ac));

@@ -5,7 +5,7 @@ import { MAT, MeshBuf } from '../city/mesh';
 import { NAME, board, ellipse, parapet, rectPts } from '../city/parts';
 import { floodMast, vehicle } from './kit';
 import { hangar, tower, plane } from './hangars';
-import { decalLine } from './markings';
+import { longLine } from './markings';
 import type { Vehicle } from '../city/parts';
 import type { Airfield } from '../world/design';
 import type { Ctx } from './kit';
@@ -25,7 +25,7 @@ export function airport(
     ];
   const db = new MeshBuf(8),
     dl = (p: number[], q: number[], w: number, col: number, dash = 0) =>
-      decalLine(
+      longLine(
         db,
         [p[0] - Math.round(C[0]), p[1] - Math.round(C[1])],
         [q[0] - Math.round(C[0]), q[1] - Math.round(C[1])],

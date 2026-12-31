@@ -260,10 +260,13 @@ export class StructureKit {
         V = F.camPos.sub(P).toVar(),
         dist = length(V),
         W = P.xz.sub(this.paved).toVar(),
-        per = id.w.div(10),
+        // 254: the lines between parking bays 2.7 m wide, drawn by one line as wide as the bays are long; 255: a field without wear
+        solid = step(254.5, float(id.w)),
+        bays = step(253.5, float(id.w)).sub(solid),
+        per = mix(float(id.w).div(10), float(2.7), bays).mul(solid.oneMinus()),
         dash = select(
           per.greaterThan(0.05),
-          stripe(vS.z.div(max(per, 0.05)), float(0.5), fwidth(vS.z).div(max(per, 0.05))),
+          stripe(vS.z.div(max(per, 0.05)), mix(float(0.5), float(0.044), bays), fwidth(vS.z).div(max(per, 0.05))),
           float(1),
         ),
         wear = smoothstep(
@@ -274,7 +277,8 @@ export class StructureKit {
             .add(texture(noise, W.mul(1 / 41)).g.mul(0.5)),
         )
           .mul(0.5)
-          .add(0.45);
+          .add(0.45)
+          .max(solid);
       const pud = puddle(
           P.xz.add(F.originMod),
           texture(noise, W.mul(1 / 53)).r,

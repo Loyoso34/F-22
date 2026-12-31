@@ -15,13 +15,15 @@ import type { Block, House } from '../city/lots';
 import { portTrees } from '../city/port';
 import { vacant } from '../city/vacant';
 import { DISTRICTS, PALMS, SUPPORT_TREES, obstacleLimit } from '../world/design';
+import { HUB_TREES } from '../world/hub';
 import { fbm2, hash01, noise2 } from '../world/noise';
 import { Poly } from '../world/shape';
 import type { WorldShape } from '../world/shape';
 import { woodland } from '../world/tilegen';
 import { CROWD, CROWN, SIZE, SP } from './species';
 
-const PLANTED = [...portTrees(), ...SUPPORT_TREES];
+const PLANTED = [...portTrees(), ...SUPPORT_TREES],
+  KINDS = [SP.OAK, SP.TALL, SP.COCONUT, SP.ROYAL];
 
 export const TREE_CELL = 512;
 /** pos: x, y, z relative to the cell centre (height absolute) and size factor; aux: species (3 bits) and crowding (5 bits), heading, hue, rank. Random order, so any prefix is an even thinning. */
@@ -237,7 +239,8 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
     for (let i = 0; i < 5; i++)
       at((q.next() * 2 - 1) * (w - 2), l.d * (0.2 + 0.05 * q.next()), SP.SHRUB, 0.4 + 0.3 * q.next());
   }
-  for (const [x, z, s, k] of PLANTED) add(x, z, [SP.OAK, SP.TALL, SP.COCONUT, SP.ROYAL][k], s);
+  for (const [x, z, s, k] of PLANTED) add(x, z, KINDS[k], s);
+  for (const [x, z, h, k] of HUB_TREES) add(x, z, KINDS[k], h / SIZE[KINDS[k]][0]);
   for (const [x, z, s, royal] of PALMS) add(x, z, royal ? SP.ROYAL : SP.COCONUT, s);
   T.sort((a, b) => a[0] - b[0]);
   const near = crowding(T),

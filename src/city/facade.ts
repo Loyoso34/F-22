@@ -357,7 +357,8 @@ export class Facades {
     const U = u.add(s.x.mul(deep)).toVar(),
       up = hit.y.sub(slab).toVar(),
       barX = select(r1.w.greaterThan(0.001), stripe(U.div(r1.z), r1.w.div(r1.z), fu.div(r1.z)), 0),
-      barY = select(r2.x.greaterThan(0.001), bandAA(up, r2.x, r2.x.add(r1.w), fv), 0),
+      transom = select(fh.greaterThan(12).and(up.greaterThan(r2.x)), mod(up, max(r2.x, 1)).add(r2.x), up),
+      barY = select(r2.x.greaterThan(0.001), bandAA(transom, r2.x, r2.x.add(r1.w), fv), 0),
       bars = barX.oneMinus().mul(barY.oneMinus()).oneMinus().toVar(),
       behind = open.mul(back).toVar(),
       pane = vec2(floor(U.div(r1.z)), iy).toVar(),
@@ -398,9 +399,10 @@ export class Facades {
       inner = average.mul(h1.sub(0.5).mul(0.35).mul(sharp).add(1)).toVar(),
       work = step(0, r2.w).toVar(),
       rw = max(abs(r2.w), 1).toVar(),
+      hall = step(17.5, r2.w).mul(step(r2.w, 36)).toVar(),
       X = U.div(rw).toVar(),
       room = vec2(floor(X), iy).toVar(),
-      coarse = smoothstep(0.13, 0.34, max(fy, fu.div(rw))).toVar();
+      coarse = smoothstep(0.13, 0.34, mix(max(fy, fu.div(rw)), max(fu, fv).div(8), hall)).toVar();
     If(coarse.lessThan(0.99).and(out.glass.greaterThan(0.01)), () => {
       // rooms behind the panes, found by following the view to their ceiling, floor and walls
       const rx = fract(X).mul(rw).toVar(),
@@ -408,9 +410,11 @@ export class Facades {
         a2 = hash21(room.yx.add(seed.mul(173)).add(7)).toVar(),
         a3 = fract(a1.mul(57.3)).toVar(),
         a4 = fract(a2.mul(91.7)).toVar(),
-        rd = mix(float(5.2), float(8.5), work),
-        ex = select(s.x.greaterThan(0), rw.sub(rx), rx).div(as.x).toVar(),
-        ey = select(s.y.greaterThan(0), size.y.sub(up), up).div(as.y).toVar(),
+        rd = mix(mix(float(5.2), float(8.5), work), float(26), hall).toVar(),
+        // a hall runs on behind the walls that offices have, and the ceiling of a very high one is just above whoever looks in
+        ex = select(s.x.greaterThan(0), rw.sub(rx), rx).div(as.x).add(hall.mul(100)).toVar(),
+        roof = select(fh.greaterThan(12), max(float(13), up.add(0.6)), size.y),
+        ey = select(s.y.greaterThan(0), roof.sub(up), up).div(as.y).toVar(),
         zr = min(min(ex, ey), rd).toVar(),
         px = rx.add(s.x.mul(zr)).toVar(),
         py = up.add(s.y.mul(zr)).toVar(),
@@ -419,7 +423,11 @@ export class Facades {
       const paint = mix(vec3(0.74, 0.7, 0.62), vec3(0.6, 0.64, 0.68), a4)
           .mul(a3.mul(0.35).add(0.6))
           .toVar(),
-        ground = mix(mix(vec3(0.27, 0.17, 0.1), vec3(0.42, 0.38, 0.33), a3), vec3(0.16, 0.165, 0.175), work),
+        ground = mix(
+          mix(mix(vec3(0.27, 0.17, 0.1), vec3(0.42, 0.38, 0.33), a3), vec3(0.16, 0.165, 0.175), work),
+          vec3(0.45, 0.42, 0.38),
+          hall,
+        ),
         // doors, pictures and shelves on the wall opposite
         slot = floor(px.div(1.3)).toVar(),
         g = hash21(vec2(slot, a2.mul(311))).toVar(),
@@ -430,32 +438,63 @@ export class Facades {
           .mul(step(0.35, fract(g.mul(3.7))))
           .mul(deepest),
         solid = mix(
-          mix(paint.mul(0.82), mix(ground, vec3(0.8), above), flat),
+          mix(paint.mul(0.82), mix(ground, mix(vec3(0.8), vec3(0.55, 0.4, 0.26), hall), above), flat),
           paint.mul(fract(g.mul(17.3)).mul(0.75).add(0.12)),
           thing,
         ).toVar();
-      const lit = float(1).div(zr.mul(zr).mul(0.1).add(1)).toVar(),
+      // how far daylight gets: halls have skylights
+      const fade = mix(float(0.1), float(0.008), hall).toVar(),
+        lit = float(1).div(zr.mul(zr).mul(fade).add(1)).toVar(),
         patch = flat
           .mul(above.oneMinus())
           .mul(facing)
           .mul(step(zr.mul(l.y).add(l.y.mul(full)), size.y))
           .mul(max(light.dir.y, 0));
       // tables, sofas and desks between the window and that wall
-      const zf = mix(float(1.2), float(3), a2).toVar(),
+      const zf = mix(mix(float(1.2), float(3), a2), float(4.4), hall).toVar(),
         qx = rx.add(s.x.mul(zf)).toVar(),
         g2 = hash21(vec2(floor(qx.div(1.1)), a1.mul(517))).toVar(),
+        // in halls people, and rows of seats with ways between them
+        someone = step(0.7, g2)
+          .mul(step(abs(fract(qx.div(1.1)).sub(0.5)), 0.2))
+          .mul(hall)
+          .toVar(),
         tall = mix(
-          fract(g2.mul(7.7)).mul(0.75).add(0.35),
-          step(0.7, fract(g2.mul(13.1)))
-            .mul(0.5)
-            .add(0.74),
-          work,
-        ).mul(step(0.3, g2)),
+          mix(
+            fract(g2.mul(7.7)).mul(0.75).add(0.35),
+            step(0.7, fract(g2.mul(13.1)))
+              .mul(0.5)
+              .add(0.74),
+            work,
+          ).mul(step(0.3, g2)),
+          max(
+            someone.mul(fract(g2.mul(17.9)).mul(0.2).add(1.6)),
+            step(fract(qx.div(9.3)), 0.78)
+              .mul(step(abs(fract(qx.div(0.6)).sub(0.5)), 0.45))
+              .mul(0.86),
+          ),
+          hall,
+        ).toVar(),
         stuff = step(up.add(s.y.mul(zf)), tall)
           .mul(step(zf, zr))
           .toVar();
-      solid.assign(mix(solid, mix(vec3(0.06, 0.055, 0.05), vec3(0.5, 0.46, 0.4), fract(g2.mul(31.7))), stuff));
-      lit.assign(mix(lit, float(1).div(zf.mul(zf).mul(0.1).add(1)), stuff));
+      // round columns behind them
+      const post9 = step(abs(fract(rx.add(s.x.mul(9.5)).div(9)).sub(0.5)), 0.05)
+        .mul(step(9.5, zr))
+        .mul(hall);
+      solid.assign(mix(solid, vec3(0.78, 0.77, 0.74), post9));
+      solid.assign(
+        mix(
+          solid,
+          mix(
+            mix(vec3(0.06, 0.055, 0.05), vec3(0.5, 0.46, 0.4), fract(g2.mul(31.7))),
+            vec3(0.055, 0.08, 0.1),
+            hall.mul(someone.oneMinus()),
+          ),
+          stuff,
+        ),
+      );
+      lit.assign(mix(lit, float(1).div(zf.mul(zf).mul(fade).add(1)), stuff));
       const gain = tint.mul(7).toVar(),
         view = gain
           .mul(solid)
@@ -471,13 +510,22 @@ export class Facades {
         .mul(above)
         .mul(work)
         .mul(step(fract(zr.div(2.4)), 0.16))
-        .mul(step(0.35, a3))
+        .mul(max(step(0.35, a3), hall))
         .mul(step(abs(fract(px.div(3)).sub(0.5)), 0.4));
       view.addAssign(
         vec3(1, 0.95, 0.86)
           .mul(gain)
           .mul(strips.mul(c.F.pre).mul(NIT * 2600))
           .mul(c.F.night.oneMinus()),
+      );
+      // the lamps of a hall burn all night, and one sees everything in it
+      out.emit.addAssign(
+        vec3(1, 0.87, 0.7)
+          .mul(gain)
+          .mul(solid.mul(lit.mul(70).add(60)).add(strips.mul(900)))
+          .mul(out.glass)
+          .mul(coarse.oneMinus())
+          .mul(hall),
       );
       // blinds let down to different heights in offices, curtains drawn to the sides in homes
       const g3 = hash21(vec2(floor(U.div(r1.z.mul(2))), iy.mul(1.7).add(seed.mul(57)))).toVar(),
@@ -494,7 +542,7 @@ export class Facades {
           .mul(smoothstep(0.16, 0.05, fu))
           .mul(0.14)
           .add(0.86),
-        cloth = mix(curtain.mul(folds), blind, work).toVar();
+        cloth = mix(curtain.mul(folds), blind, work).mul(hall.oneMinus()).toVar();
       view.assign(
         mix(
           view,
@@ -522,7 +570,7 @@ export class Facades {
       glow = c
         .window(
           room,
-          this.lamps(c, iy, work).mul(lantern.oneMinus()),
+          this.lamps(c, iy, work).mul(max(lantern, hall).oneMinus()),
           out.glass.mul(panel.oneMinus()).mul(0.8),
           rw,
           fh,
@@ -535,6 +583,8 @@ export class Facades {
         .mul(h1.sub(0.5).mul(0.3).mul(sharp).add(1))
         .mul(out.glass.mul(lantern).mul(26)),
     );
+    // a hall as one sees it from afar
+    out.emit.addAssign(vec3(1, 0.85, 0.66).mul(tint.mul(7)).mul(out.glass.mul(hall).mul(coarse).mul(38)));
     out.emit.addAssign(glow.mul(col).mul(open.mul(back.oneMinus()).mul(0.2)));
     // ---- what a recessed pane mirrors: the ceiling or deck of its own balcony before anything outside
     const gone2 = at.add(s.mul(full)),

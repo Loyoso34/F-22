@@ -31,7 +31,7 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
     lights = new LightList(),
     st = [1, 2, 4][lod],
     h = p.w / 2,
-    dual = p.lanes >= 4,
+    dual = p.lanes >= 4 && p.kind !== 'loop',
     e = 0.4;
   b.base = baseFor(p.y[c]);
   const P = (i: number, o: number, dy: number) => [p.x[i] + p.rx[i] * o - cx, p.y[i] + dy, p.z[i] + p.rz[i] * o - cz],
@@ -85,10 +85,10 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
         road(i, j, in0 + w, rest, 32, up);
       }
     } else {
-      const n = p.kind === 'ramp' ? 1 : 2,
+      const n = p.kind === 'ramp' ? 1 : p.kind === 'loop' ? p.lanes : 2,
         w = n * 3.5 + 2,
         side = h - (up ? e : 0) - w / 2;
-      road(i, j, -w / 2, w, n | (n === 2 ? 16 : 0), up);
+      road(i, j, -w / 2, w, n | (n === 2 && p.kind !== 'loop' ? 16 : 0), up);
       if (side > 0.1 && lod < 2) {
         road(i, j, -w / 2 - side, side, 32, up);
         road(i, j, w / 2, side, 32, up);
@@ -204,11 +204,13 @@ export function laneSlots(o: Slots, p: Path, s0: number, s1: number, cx: number,
   };
   const mid = p.n >> 1,
     core = Math.exp(-((hyp(p.x[mid], p.z[mid]) / 14000) ** 2)),
-    dens =
-      ((p.kind === 'freeway' ? 0.34 : p.kind === 'causeway' ? 0.32 : p.kind === 'ramp' ? 0.32 : 0.36) + 0.38 * core) *
-      p.flow;
+    dens = ((p.kind === 'freeway' ? 0.34 : p.kind === 'rural' ? 0.36 : 0.32) + 0.38 * core) * p.flow;
   if (p.kind === 'ramp') {
     lane(0, 1, CLS.RAMP, dens, 0);
+    return;
+  }
+  if (p.kind === 'loop') {
+    for (let l = 0; l < p.lanes; l++) lane((l - (p.lanes - 1) / 2) * 3.5, 1, CLS.RAMP, dens, l);
     return;
   }
   if (p.lanes < 4) {
@@ -252,12 +254,12 @@ function column(b: MeshBuf, p: Path, i: number, cx: number, cz: number, lod: num
     b.box(0, 0, p.w * 0.62, 5, p.g[i] - 4 - p.y[i], p.g[i] + 1.1 - p.y[i]);
   }
 }
-/** Lamps stand on the central barrier with an arm to either side, on narrow roads at the edge. */
-const LAMP_CD = { freeway: 5000, causeway: 3000, ramp: 2500, rural: 0 } as const,
+/** Lamps stand on the central barrier with an arm to either side, on narrow roads at the edge: on the left where the right is a kerb. */
+const LAMP_CD = { freeway: 5000, causeway: 3000, ramp: 2500, rural: 0, loop: 3000 } as const,
   LAMP_H = 11,
   LAMP_ARM = 2.6,
-  foot = (p: Path) => (p.lanes >= 4 ? 0 : p.w / 2 - 0.2),
-  arms = (p: Path) => (p.lanes >= 4 ? [-1, 1] : [-1]),
+  foot = (p: Path) => (p.kind === 'loop' ? 0.2 - p.w / 2 : p.lanes >= 4 ? 0 : p.w / 2 - 0.2),
+  arms = (p: Path) => (p.kind === 'loop' ? [1] : p.lanes >= 4 ? [-1, 1] : [-1]),
   /** one at every third section, but not inside tunnels, and great bridges have their own */
   lit = (p: Path, i: number) => i % 3 === 0 && p.kind !== 'rural' && !hung(p, i) && !(p.deep[i] && p.deep[i + 1]);
 function shine(L: LightList, p: Path, i: number, cx: number, cz: number, mode: number) {

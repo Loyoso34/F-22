@@ -4,7 +4,7 @@ import type { Q4, V3 } from '../core/math';
 import { CH } from '../sim/snapshot';
 import type { Snapshot } from '../sim/snapshot';
 import { THR } from '../sim/engine';
-import { AIRFIELDS } from '../world/design';
+import { AIRFIELDS, threshold } from '../world/design';
 import type { Airfield, Runway } from '../world/design';
 
 export const LB = 2.20462262;
@@ -253,26 +253,26 @@ export class FlightData {
     return this.quiet.has(id);
   }
 }
-/** The runway end an aircraft is lined up with, if any: gives localiser and 3 degree glide path deviation. Of parallel runways the one whose centreline is nearer counts, not the one whose threshold is. */
+/** The runway end an aircraft is lined up with, if any: gives localiser and 3 degree glide path deviation. Of parallel runways the one whose centreline is nearer counts, not the one whose threshold is, and where the approaches to two fields cross the one whose direction fits. */
 export function approachTo([x, y, z]: V3, heading: number): Approach | null {
   let best: Approach | null = null,
     score = 1e9;
   for (const f of AIRFIELDS)
     for (const r of f.runways)
-      for (const e of [0, 1]) {
+      for (const e of [0, 1] as const) {
         const h = (r.hdg + e * 180) * DEG,
           ux = Math.sin(h),
           uz = -Math.cos(h),
-          tx = r.x * 1000 - (ux * r.len) / 2,
-          tz = r.z * 1000 - (uz * r.len) / 2,
+          [tx, tz] = threshold(r, e),
           dx = tx - x,
           dz = tz - z,
           along = dx * ux + dz * uz;
         if (along < -300 || along > 28000) continue;
-        if (Math.abs(wrapPi(heading - h)) > 60 * DEG) continue;
+        const off = Math.abs(wrapPi(heading - h));
+        if (off > 60 * DEG) continue;
         const cross = -(-dx * uz + dz * ux),
           loc = Math.atan2(cross, along + 300),
-          q = along + 8 * Math.abs(cross);
+          q = along + 40 * Math.abs(cross) + 1800 * off * RAD;
         if (Math.abs(loc) > 14 * DEG || q > score) continue;
         score = q;
         best = {

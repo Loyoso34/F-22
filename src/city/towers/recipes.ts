@@ -16,7 +16,7 @@ export interface Recipe {
   deep: number;
   /** height of a glass balustrade in the outer face */
   rail: number;
-  /** width of a pane, of the bar between two, and height of a transom above the floor, 0 without */
+  /** width of a pane, of the bar between two, and height of a transom above the floor, 0 without; storeys above 12 m have one that often */
   pane: number;
   bar: number;
   mid: number;
@@ -24,7 +24,7 @@ export interface Recipe {
   span: number;
   /** mirror reflection of the glass, looked at square on */
   f1: number;
-  /** width of a room, negative in homes and hotels, 0 behind glass that is lit as a whole at night */
+  /** width of a room, negative in homes and hotels, 0 behind glass that is lit as a whole at night; from 18 to 35 m a public hall */
   room: number;
   /** what is seen through the glass by day, on average */
   tint: RGB;
@@ -470,6 +470,45 @@ const list: [string, Partial<Recipe>][] = [
       rough: 0.4,
     },
   ],
+  // ---- airport terminals: gate lounges one storey high, and halls as high as their wall, with a transom every three metres
+  [
+    'GATE',
+    {
+      fh: 7.2,
+      bay: 9,
+      slab: 0.3,
+      pier: 0.3,
+      deep: 0.55,
+      pane: 1.5,
+      bar: 0.07,
+      mid: 3.3,
+      span: 0,
+      f1: 0.1,
+      room: 27,
+      tint: [0.085, 0.092, 0.09],
+      frame: [0.55, 0.56, 0.56],
+      rough: 0.4,
+    },
+  ],
+  [
+    'ATRIUM',
+    {
+      fh: 40,
+      bay: 9,
+      slab: 0.3,
+      pier: 0.34,
+      deep: 0.6,
+      pane: 1.5,
+      bar: 0.07,
+      mid: 3,
+      span: 0,
+      f1: 0.1,
+      room: 27,
+      tint: [0.085, 0.092, 0.09],
+      frame: [0.55, 0.56, 0.56],
+      rough: 0.4,
+    },
+  ],
 ];
 export const RECIPES: readonly Recipe[] = list.map(([, r]) => ({ ...base, ...r }));
 type Name =
@@ -506,7 +545,9 @@ type Name =
   | 'SPINE'
   | 'HALL'
   | 'TALLPANE'
-  | 'PANE';
+  | 'PANE'
+  | 'GATE'
+  | 'ATRIUM';
 /** Numbers of the recipes by name, as they stand in the vertices. */
 export const RX = Object.fromEntries(list.map(([n], i) => [n, i])) as Record<Name, number>;
 /** Vectors of four numbers each recipe takes in the shader. */
