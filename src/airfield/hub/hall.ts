@@ -8,6 +8,7 @@ import { MAT } from '../../city/mesh';
 import type { MeshBuf } from '../../city/mesh';
 import { machines } from '../../city/towers/kit';
 import { RX } from '../../city/towers/recipes';
+import { oval } from '../../city/towers/shell';
 import { HUB } from '../../world/hub';
 import type { Cluster, Ctx } from '../kit';
 import { band, board, curve, letters, mix, rod, sheet, shelf } from './shapes';
@@ -119,6 +120,36 @@ function shell(b: MeshBuf, [a, e]: number[], i: number) {
   rim(side.map((t) => P(1, mix(eave(1), tip(1), t))));
   rim([...U].reverse().map((u) => P(u, tip(u))));
   rim(side.map((t) => P(-1, mix(tip(1), eave(1), t))));
+  // gutters along both sides, a grating to walk on beside the ridge with a rail, rods against lightning
+  b.more(() => {
+    b.use(MAT.STEEL, 31, 41);
+    for (const k of [-1, 1])
+      sheet(
+        b,
+        1,
+        12,
+        (p, q) => P(k * 0.945 + mix(-0.022, 0.022, p), mix(TIP + 14, EAVE - 9, q), 0.07),
+        (p, q) => [p * 0.7, q * 80],
+        0.75,
+      );
+    b.use(MAT.METAL, 29, 42);
+    sheet(
+      b,
+      1,
+      10,
+      (p, q) => P(mix(0.125, 0.19, p), mix(-31, 33, q), 0.22),
+      (p, q) => [q * 64, p],
+      0.9,
+    );
+  });
+  b.more(() => {
+    b.use(MAT.STEEL, 31, 43);
+    const Q = Array.from({ length: 11 }, (_, k) => [0.2, mix(-31, 33, k / 10)]);
+    for (let k = 0; k <= 10; k++) rod(b, P(Q[k][0], Q[k][1]), P(Q[k][0], Q[k][1], 1.3), 0.03, 0.03, 3);
+    for (const h of [0.75, 1.3])
+      for (let k = 0; k < 10; k++) rod(b, P(Q[k][0], Q[k][1], h), P(Q[k + 1][0], Q[k + 1][1], h), 0.025, 0.025, 3);
+    for (const o of [-36, 0, 37]) rod(b, P(-0.08, o), P(-0.08, o, 2.6), 0.05, 0.02, 4);
+  });
   // a slit of glass along the back of every other shell, with raised edges
   if (i % 2) {
     const g = 0.055,
@@ -144,8 +175,21 @@ function shell(b: MeshBuf, [a, e]: number[], i: number) {
         (j) => Q(k * g, k > 0 ? 1 - side[j] : side[j])[1] + 0.06,
         { mat: MAT.STEEL, col: 31, seed: 3 },
       );
-  } else
-    // or a row of cowls that let the warm air out
+  } else {
+    // or round eyes that let light into the hall, and a row of cowls that let the warm air out
+    for (const u of [-0.5, 0.5])
+      for (let k = 0; k < 6; k++) {
+        const p = P(u, -20 + k * 9.4);
+        b.more(() => {
+          const { ox, oz } = b;
+          b.frame(ox + p[0], p[1], oz + p[2], 0);
+          b.use(MAT.STEEL, 0, 44);
+          b.cyl(0, 0, 1.15, 1.05, -0.8, 0.5, 10);
+          b.use(MAT.GLASS, 23, 45, 46);
+          b.cap(oval(2.1, 2.1, 10), 0.5, true);
+          b.frame(ox, 0, oz, 0);
+        });
+      }
     for (let k = 0; k < 4; k++) {
       const p = P(0, -14 + k * 11, 0),
         h = outward(s(0));
@@ -159,6 +203,7 @@ function shell(b: MeshBuf, [a, e]: number[], i: number) {
         b.frame(ox, 0, oz, heading);
       });
     }
+  }
 }
 /** Ridge of glass over the gap between two shells. */
 function skylight(b: MeshBuf, s0: number, s1: number, i: number) {
@@ -328,15 +373,19 @@ function section(c: Ctx, from: number, to: number) {
         letters(b, t, 0.85, (x, y) => [-x, 12.4 + y, -0.2]);
       });
     }
-    // ---- lamps under the eaves
-    b.use(MAT.LAMP, 60, 6, 9);
-    for (const [o, y] of [
-      [-39, roof(m, -39) - THICK - 0.12],
-      [HALF + 4, roof(m, HALF + 4) - THICK - 0.12],
-    ]) {
-      at(m, o);
-      b.more(() => b.box(0, 0, (e - a) * 0.7, 0.24, y, y + 0.1, false, true));
-    }
+    // ---- lamps under the eaves, bent like them
+    for (const o of [-39, HALF + 4])
+      b.more(() => {
+        b.frame(-c.ox, 0, -c.oz, 0);
+        b.use(MAT.LAMP, 60, 6, 9);
+        const n = 7,
+          Q = Array.from({ length: n + 1 }, (_, i) => {
+            const s = m + (e - a) * 0.72 * (i / n - 0.5),
+              p = place(s, o);
+            return [p[0], roof(s, o) - THICK - 0.2, p[1]] as const;
+          });
+        for (let i = 0; i < n; i++) rod(b, [...Q[i]], [...Q[i + 1]], 0.12, 0.12, 3);
+      });
     const p = place(m, HALF + 30);
     c.M.push(p[0], p[1], 14, 0.35);
     // ---- something to fly into

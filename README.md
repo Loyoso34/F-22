@@ -4,10 +4,11 @@
 
 - One aircraft, built from scratch at 1:1, with working gear, control surfaces, vectoring nozzles and a complete cockpit
 - Six-degree-of-freedom flight model at a fixed 120 steps per second, with fly-by-wire laws and two independent engines
-- One seamless fictional world: a coastal metropolis, islands, bridges, a port, two airfields and a dry-lake runway, forests, mountains, canyons and desert
+- One seamless fictional world: a coastal metropolis, islands, bridges, a port, an air base, two airports and a dry-lake runway, forests, mountains, canyons and desert
+- A skyline with more than three hundred towers over 100 m, composed one by one, with rooms behind their glass, and Meridian International beside it: three long runways, 196 stands, a terminal to taxi along
 - FFT ocean, ray-marched clouds, physically based sky, day and night, rain and haze
 - All sound synthesised live, including the delay of distance and the sonic boom
-- Thirteen flights, nine cameras, replay, English and Turkish
+- Fifteen flights, nine cameras, replay, English and Turkish
 
 | | |
 |---|---|

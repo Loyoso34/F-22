@@ -1,6 +1,5 @@
 /** Towers: from a line of the plan to everything that stands on the lot. */
 import type { Build } from '../buildings';
-import { MeshBuf } from '../mesh';
 import { base, park } from './bases';
 import { HOME, WORK } from './families';
 import { Site } from './kit';
@@ -20,7 +19,7 @@ function stand(s: Site, W: number, D: number, o: Spec) {
     side = Math.max(0, W / 2 - m - Math.max(f.x1, -f.x0)),
     oz = o.base ? free * (t.home ? 1 : 0.4) : free * 0.35,
     ox = side * r.range(-0.5, 0.5);
-  return { t, foot, f, ox, oz };
+  return { t, foot, ox, oz };
 }
 /** Builds on a lot of W x D metres around the origin of the current frame, front at -z. */
 export function skyscraper(q: Build, seed: number, W: number, D: number, o: Spec) {
@@ -28,11 +27,5 @@ export function skyscraper(q: Build, seed: number, W: number, D: number, o: Spec
     { t, foot, ox, oz } = stand(s, W, D, o),
     y0 = base(s, { ...t, foot }, { w: W, d: D }, o.base, ox, oz);
   s.within(ox, oz, o.turn ? Math.PI / 2 : 0, () => t.build(y0, Math.max(o.H, y0 + 24)));
-}
-/** Box around the foot of the same tower, without building it: middle and half extents on the lot. */
-export function extents(seed: number, W: number, D: number, o: Spec) {
-  const q = { b: new MeshBuf(1), lod: 1, solid() {}, light() {} } as unknown as Build,
-    { f, ox, oz } = stand(new Site(q, seed), W, D, o);
-  return { x: ox + (f.x0 + f.x1) / 2, z: oz + (f.z0 + f.z1) / 2, w: (f.x1 - f.x0) / 2, d: (f.z1 - f.z0) / 2 };
 }
 export { park, Site };

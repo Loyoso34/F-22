@@ -45,6 +45,7 @@ Everything below was chosen or calculated for this project. Comments in the sour
 - **Landing gear**: strut and tyre data for wheels of this size, collapse loads.
 - **Systems and displays**: electrics, hydraulics, auxiliary power, start sequence, display formats and symbols are plausible originals. They are not copies of the real pages.
 - **Obstacle-free approaches**: clear zones and the 1:50 surface in front of the runways follow general civil and military practice, not a particular regulation.
+- **Clearances on the ground**: aircraft of every size have at least 4.5 m of room beside them on their way to a stand, a common value for medium-sized aircraft.
 - **Pilot**: g-tolerance model with typical values for a trained pilot with a g-suit.
 
 ### What the model achieves
@@ -100,6 +101,22 @@ Condensation over the wings, vortices and vapour cones:
 - [F22 Raptor - RIAT 2016 (28422712746)](https://commons.wikimedia.org/wiki/File:F22_Raptor_-_RIAT_2016_%2828422712746%29.jpg), Airwolfhound, CC BY-SA 2.0
 - [Lockheed Martin F-22A Raptor 10 (4816647882)](https://commons.wikimedia.org/wiki/File:Lockheed_Martin_F-22A_Raptor_10_%284816647882%29.jpg), Ronnie Macdonald, CC BY 2.0
 - [F-22 Raptor vapor trails](https://commons.wikimedia.org/wiki/File:F-22_Raptor_vapor_trails.jpg), Jason R. Williams, U.S. Navy, public domain
+
+## Skyscrapers and the international airport
+
+The towers of the city and Meridian International are designs of our own. Dimensions and principles of construction come from published descriptions; shapes were not copied, and no picture, plan or map is part of the simulator.
+
+| What was looked up | What it was used for | Seen in |
+|---|---|---|
+| Panorama Tower 265 m with 85 floors, Brickell Flatiron about 213 to 224 m with 64 to 65 floors, One Thousand Museum 216 m with 62 floors, 830 Brickell 724 ft with 55 to 57 floors | heights and storeys of the business district and of the towers along the bay | CTBUH: [Panorama Tower](https://www.skyscrapercenter.com/building/panorama-tower/781), [Brickell Flatiron](https://www.skyscrapercenter.com/building/brickell-flatiron/959), [830 Brickell](https://www.skyscrapercenter.com/building/830-brickell-avenue/32325) |
+| Sunny Isles Beach: Porsche Design Tower 195 m, Residences by Armani Casa 195 m, Jade Signature 194 m | apartment towers along the ocean front | CTBUH: [Sunny Isles Beach](https://skyscrapercenter.com/city/sunny-isles-beach), [Residences by Armani Casa](https://www.skyscrapercenter.com/building/residences-by-armani-casa/18097) |
+| One World Trade Center: eight tall isosceles triangles, an octagon at mid-height, base 200 ft square and 186 ft tall, panes of clear low-E glass 5 x 13 ft | geometry of the faceted towers, size of their panes | [ENR](https://www.enr.com/articles/37887-best-officeretailmixed-use-the-western-hemispheres-tallest-building), [Architectural Record](https://www.architecturalrecord.com/articles/7991-one-world-trade-center), [CTBUH](https://www.skyscrapercenter.com/building/one-world-trade-center/98) |
+| Dubai Marina: Marina 101 about 425 m, Princess Tower about 414 m, Cayan Tower about 306 m with a turn of 90° | how much the heights within one cluster differ, twisted shafts | CTBUH: [Marina 101](https://skyscrapercenter.com/building/marina-101/207), [Cayan Tower](https://www.skyscrapercenter.com/building/cayan-tower/464) |
+| Miami International Airport: runways of 13,016, 10,506, 9,355 and 8,600 ft, 150 and 200 ft wide; a terminal in the shape of a U with six concourses and some 130 gates; 3,230 acres west of downtown | scale and arrangement of runways, terminal and gates, distance from the city | [Facts at a glance](https://www.miami-airport.com/library/pdfdoc/facts_at_a_glance.pdf), [SKYbrary](https://skybrary.aero/airports/kmia), [OurAirports](https://ourairports.com/airports/KMIA/runways.html) |
+
+One photograph was looked at closely, for the proportions of aprons, piers and car parks: [Aerial view of Miami International Airport in 2026](https://commons.wikimedia.org/wiki/File:Aerial_view_of_Miami_International_Airport_in_2026.jpg), Quintin Soloviev, CC BY 4.0. More could not be studied from this environment: Wikimedia Commons turns automated downloads away, the other sites are out of reach, and neither aerial films nor pictures of other games were available. What is not in the table, such as mullions, balconies, roofs, jet bridges and equipment, follows general knowledge of how such things are built.
+
+Markings, lights and signs of the airport follow the common international patterns (ICAO Annex 14, FAA AC 150/5340-1 and 150/5345-46) as far as they are generally known; the documents themselves were not consulted, so details such as exact widths of lines are estimates.
 
 ## Methods from the literature
 

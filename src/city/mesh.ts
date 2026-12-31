@@ -743,20 +743,24 @@ export function coarse(m: MeshData, area: number, scale = 1, skip: [number, numb
   }
   for (let i = 0; i < idx.length; i += 3) sum[root(idx[i])] += size[i / 3];
   for (const [a, b] of skip) for (let i = a; i < b; i += 3) sum[root(idx[i])] = -1;
-  const map = new Int32Array(m.count).fill(-1),
-    keep: number[] = [],
-    order: number[] = [],
+  const keep: number[] = [],
     min = area * (POS_K / scale) ** 2;
-  for (let i = 0; i < idx.length; i += 3)
-    if (sum[root(idx[i])] >= min)
-      for (let k = 0; k < 3; k++) {
-        const v = idx[i + k];
-        if (map[v] < 0) {
-          map[v] = order.length;
-          order.push(v);
-        }
-        keep.push(map[v]);
-      }
+  for (let i = 0; i < idx.length; i += 3) if (sum[root(idx[i])] >= min) keep.push(idx[i], idx[i + 1], idx[i + 2]);
+  return some(m, keep);
+}
+/** Only the triangles of a mesh that are listed by the indices of their corners, with the vertices they need. */
+function some(m: MeshData, list: ArrayLike<number>): MeshData {
+  const map = new Int32Array(m.count).fill(-1),
+    order: number[] = [],
+    keep = new Uint32Array(list.length);
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i];
+    if (map[v] < 0) {
+      map[v] = order.length;
+      order.push(v);
+    }
+    keep[i] = map[v];
+  }
   const n = order.length,
     pick = <T extends Int16Array | Int8Array | Uint16Array | Uint8Array>(s: T, w: number): T => {
       const o = new (s.constructor as new (n: number) => T)(n * w);
@@ -764,16 +768,31 @@ export function coarse(m: MeshData, area: number, scale = 1, skip: [number, numb
       return o;
     };
   return {
-    pos: pick(pos, 4),
+    pos: pick(m.pos, 4),
     nrm: pick(m.nrm, 4),
     uv: pick(m.uv, 2),
     ids: pick(m.ids, 4),
-    idx: n < 65536 ? new Uint16Array(keep) : new Uint32Array(keep),
+    idx: n < 65536 ? new Uint16Array(keep) : keep,
     count: n,
     tris: keep.length / 3,
     y: m.y,
     rad: m.rad,
   };
+}
+/**
+ * A sorted mesh in two, to be drawn together: what has a surface of `m2` square metres and more, and the small things that go with it. They
+ * only have to be there when they can be seen.
+ */
+export function halve(m: MeshData, m2: number): [MeshData, MeshData | null] {
+  const { idx, top } = m,
+    cuts = m.cuts!,
+    at = cuts[degree(m2)],
+    part = (a: number, b: number): MeshData => ({
+      ...some(m, idx.subarray(a, b)),
+      top,
+      cuts: cuts.map((c) => clamp(c, a, b) - a),
+    });
+  return [part(0, at), at < idx.length ? part(at, idx.length) : null];
 }
 /** Two meshes of the same base height in one. */
 export function join(a: MeshData, b: MeshData): MeshData {

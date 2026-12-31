@@ -1,6 +1,6 @@
 /** Builds everything that stands on an airfield. Paved ground needs no mesh, see surface.ts. */
 import { BlockMap, gridAt, inStreet, toGrid } from '../city/lattice';
-import { MeshBuf, coarse, gather, join } from '../city/mesh';
+import { MeshBuf, coarse, gather, halve, join } from '../city/mesh';
 import { LIGHT_STRIDE, LightList } from '../render/lights';
 import { Clutter, bulkhead, perimeter, signs } from './detail';
 import { SDF_CELL, SDF_RANGE, fieldFrame, fieldSdf } from './surface';
@@ -106,10 +106,12 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
   else if (a.id === HUB.id) hub(cluster, decals);
   else lake(a, cluster);
   for (const { x, z, b } of bundle(apart)) {
-    // its pieces come and go one by one as they get large enough to be seen
+    // its pieces come and go one by one as they get large enough to be seen; the small ones need not even be there from farther away
     const m = b.done('far'),
-      far = coarse(m, 150);
-    parts.push({ x, z, m, r: 14000 });
+      far = coarse(m, 150),
+      [body, trim] = halve(m, 24);
+    parts.push({ x, z, m: body, r: 14000 });
+    if (trim) parts.push({ x, z, m: trim, r: TRIM });
     if (far.tris) distant.push({ x, z, m: far, r0: 14000, r: 14000 });
   }
   const near = (l: LightList) => {
@@ -145,6 +147,8 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
     glow: glowMap(fr, M),
   };
 }
+/** So far away, in metres, no picture shows things with a surface of 24 square metres any more, unless it is zoomed. */
+const TRIM = 3000;
 interface Apart {
   x: number;
   z: number;

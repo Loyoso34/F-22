@@ -243,7 +243,12 @@ export class Airfields {
     if (p.state !== 3) return true;
     if (shore && p.dry) return false;
     if (!p.rung) g.drawRange.count = Infinity;
-    else g.drawRange.count = p.m.cuts![p.rung[degree(SPECK * (width + angle * p.d * stretch) ** 2)]];
+    else {
+      const { cuts } = p.m,
+        c = degree(SPECK * (width + angle * p.d * stretch) ** 2);
+      // where none of its things is large enough, the next smaller ones need not make a draw of their own
+      g.drawRange.count = cuts![c] && cuts![p.rung[c]];
+    }
     return g.drawRange.count > 0;
   }
   private tick = 0;

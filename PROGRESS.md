@@ -12,7 +12,7 @@ Living document: what works, what is left, decisions, measurements, known issues
 | 11-12 | Cockpit, displays, HUD, touch controls | done |
 | 13-14 | Atmosphere, clouds, weather, effects | done |
 | 15-16 | Sound, cameras, replay | done; sound has been measured, not judged by ear |
-| 17 | Loading screen, menu, settings, 13 flights, two languages | done |
+| 17 | Loading screen, menu, settings, 15 flights, two languages | done |
 | 18 | Optimisation | script time, passes and memory traffic reduced and measured on a desktop CPU; GPU time on the phone unknown |
 | 19 | QA | automated tests and scripted runs pass; phone test open |
 | 20 | Documentation, final production check | done |

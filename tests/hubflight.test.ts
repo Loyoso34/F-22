@@ -312,8 +312,7 @@ describe('Meridian International in use', () => {
       },
       roll = (p: P2[], name: string) => {
         P.next();
-        let far = 0,
-          worst = '';
+        let far = 0;
         const l = p.reduce((m, q, i) => m + (i ? Math.hypot(q[0] - p[i - 1][0], q[1] - p[i - 1][1]) : 0), 0),
           done = fly(l / 4 + 60, () => {
             let d = 1e9;
@@ -323,14 +322,11 @@ describe('Meridian International in use', () => {
                 t = clamp((x * ex + z * ez) / (ex * ex + ez * ez || 1), 0, 1);
               d = Math.min(d, Math.hypot(x - ex * t, z - ez * t));
             }
-            if (d > far && process.env.WAY)
-              worst = `${ac.pos.map(Math.round)} off ${d.toFixed(1)} at ${ac.groundSpeed.toFixed(1)} m/s hdg ${(ac.psi / DEG).toFixed(0)}`;
             far = Math.max(far, d);
             return P.taxi(p as [number, number][], 13) < 9;
           });
         expect(done, name).toBe(true);
-        if (process.env.WAY) console.log(name, worst, Math.round(l), 'm');
-        else expect(far, name).toBeLessThan(6);
+        expect(far, name).toBeLessThan(6);
         expect(
           fly(20, () => P.halt() < 0.05),
           name,

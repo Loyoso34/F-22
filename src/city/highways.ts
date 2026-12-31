@@ -173,7 +173,8 @@ export class Highways {
   private want(i: Item, lod: number, d: number): boolean {
     const p = i.lods[lod];
     p.used = this.w.clock;
-    if (!p.state) this.load(i, p, lod, d);
+    // rows only exist in the simplest form
+    if (!p.state) this.load(i, p, i.count > 1 ? 2 : lod, d);
     return p.state === 2;
   }
   private load(i: Item, p: Part, lod: number, d: number) {

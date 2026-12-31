@@ -80,7 +80,7 @@ const AHEAD = 2.5;
 /** Buildings farther away throw no shadow. */
 const SHADE = 3500;
 /** Room for cells that are out of use. */
-const SPARE = room(16);
+const SPARE = room(10);
 /** Streams the built environment: a three-level tree of cells whose finest level comes in two degrees of detail. */
 export class City {
   private readonly nodes = new Map<number, Node>();

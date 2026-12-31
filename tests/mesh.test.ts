@@ -1,5 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { MAT, MeshBuf, PALETTE, POS_K, WORDS, coarse, folded, gather, join, pack, transfer } from '../src/city/mesh';
+import {
+  MAT,
+  MeshBuf,
+  PALETTE,
+  POS_K,
+  WORDS,
+  coarse,
+  folded,
+  gather,
+  halve,
+  join,
+  pack,
+  transfer,
+} from '../src/city/mesh';
 import type { MeshData } from '../src/city/mesh';
 import { airliner, disc, fuselage, loft, powerCart, vehicle, wheel } from '../src/city/parts';
 import type { Vehicle } from '../src/city/parts';
@@ -214,11 +227,15 @@ describe('nobody can look into a model from outside', () => {
     }
   });
   it('airport halls, hangars and control towers', () => {
-    for (const a of AIRFIELDS)
-      for (const p of buildField(a, field)
-        .parts.filter((q) => !q.r0 && q.m.tris > 100)
-        .slice(0, 18))
-        expect(holes(p.m, 1, 250).share).toBeLessThan(5);
+    for (const a of AIRFIELDS) {
+      const all = buildField(a, field).parts.filter((q) => !q.r0),
+        // the small things of the large airport lie in meshes of their own
+        trim = (p: (typeof all)[number]) => all.find((q) => q.r < p.r && q.x === p.x && q.z === p.z && q.m.cuts);
+      for (const p of all.filter((q) => q.m.tris > 100 && q.r !== 3000).slice(0, 18)) {
+        const t = trim(p);
+        expect(holes(t ? join(p.m, t.m) : p.m, 1, 250).share).toBeLessThan(5);
+      }
+    }
   });
   it('distant versions of airfields keep the large surfaces and lose the small parts', () => {
     // surface made of large triangles, which parked cars, lamps and railings do not have
@@ -251,6 +268,30 @@ describe('nobody can look into a model from outside', () => {
         }
       }
     }
+  });
+});
+
+describe('a sorted mesh in two halves', () => {
+  it('is drawn with the same triangles at every distance', () => {
+    const b = new MeshBuf(1);
+    for (let i = 0; i < 60; i++) {
+      b.use(MAT.GLOSS, i % 8, i);
+      const s = 0.3 + (i % 13) * 0.7;
+      b.box((i % 8) * 20, Math.floor(i / 8) * 20, s, s * 1.3, 0, s * 2);
+    }
+    const m = b.done('far'),
+      [large, small] = halve(m, 24) as [MeshData, MeshData],
+      corner = (q: MeshData, i: number) =>
+        [0, 1, 2].map((k) => q.pos[q.idx[i] * 4 + k]).join() + ':' + q.ids[q.idx[i] * 4 + 1];
+    expect(large.tris + small.tris).toBe(m.tris);
+    expect(Math.min(large.tris, small.tris)).toBeGreaterThan(50);
+    m.cuts!.forEach((n, d) => {
+      const [p, q] = [large.cuts![d], small.cuts![d]];
+      expect(p + q).toBe(n);
+      if (q) expect(p).toBe(large.idx.length);
+    });
+    for (let i = 0; i < m.idx.length; i++)
+      expect(i < large.idx.length ? corner(large, i) : corner(small, i - large.idx.length)).toBe(corner(m, i));
   });
 });
 
