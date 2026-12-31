@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { middles, TURN } from '../src/airfield/hub/lanes';
 import { NARROW, STANDS, TAXI, WIDE } from '../src/airfield/hub/plan';
-import { CROSSINGS, NET, rim, toRoad, WIDE as WIDTH } from '../src/airfield/hub/roads';
+import { besideRoad, CROSSINGS, NET, rim, toRoad, WIDE as WIDTH } from '../src/airfield/hub/roads';
 import { fieldFrame, fieldSdf, SDF_CELL } from '../src/airfield/surface';
 import { HUB, HUB_FIELD, LANES } from '../src/world/hub';
 import { Poly } from '../src/world/shape';
@@ -89,6 +89,29 @@ describe('roads and lanes on the apron', () => {
     expect(seen.size).toBe(NET.length);
     expect(CROSSINGS.length).toBeGreaterThan(6);
     for (const c of CROSSINGS) expect(c.sin, `${c.x} ${c.z}`).toBeGreaterThan(0.7);
+  });
+  it('gives the same answer about a road whether all are asked or only those near a line', () => {
+    let seed = 11,
+      beside = 0;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 400; i++) {
+      const not = i % 3 ? -1 : Math.floor(rnd() * NET.length),
+        road = NET[Math.floor(rnd() * NET.length)],
+        from = road[Math.floor(rnd() * road.length)],
+        [px, pz] = [from[0] + (rnd() - 0.5) * 60, from[1] + (rnd() - 0.5) * 60],
+        a = rnd() * 7,
+        l = rnd() ** 2 * 300,
+        [ex, ez] = [Math.sin(a) * l, Math.cos(a) * l],
+        d = 1 + rnd() * 8,
+        near = besideRoad([px, pz], [px + ex, pz + ez], d, not);
+      for (let t = 0; t <= 1; t += 0.02) {
+        const [x, z] = [px + ex * t, pz + ez * t],
+          is = toRoad(x, z, not) < d;
+        expect(near(x, z), `${x} ${z}`).toBe(is);
+        beside += Number(is);
+      }
+    }
+    expect(beside).toBeGreaterThan(1500);
   });
   it('leads every lane into another one or into a taxiway in curves', () => {
     const { line, bend } = middles();

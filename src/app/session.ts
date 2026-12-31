@@ -301,7 +301,12 @@ export class Session {
   /** Streaming state around the camera, 0..1. */
   get ready() {
     const { w, e } = this,
-      n = (this.city?.loading ?? 0) + (this.roads?.loading ?? 0) + (this.forest?.loading ?? 0) + this.fields.loading;
+      n =
+        (this.city?.loading ?? 0) +
+        (this.roads?.loading ?? 0) +
+        (this.forest?.loading ?? 0) +
+        this.fields.loading +
+        this.kit.town.loading;
     if (w.tree.loading) return w.tree.progress;
     return n || w.shade.pending(e.camAbs, e.light.dir.value) ? 0.99 : 1;
   }
@@ -310,7 +315,7 @@ export class Session {
   get stage(): 'terrain' | 'city' | 'woods' | 'shade' | null {
     return this.w.tree.loading
       ? 'terrain'
-      : (this.city?.loading ?? 0) + (this.roads?.loading ?? 0) + this.fields.loading
+      : (this.city?.loading ?? 0) + (this.roads?.loading ?? 0) + this.fields.loading + this.kit.town.loading
         ? 'city'
         : this.forest?.loading
           ? 'woods'

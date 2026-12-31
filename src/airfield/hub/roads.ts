@@ -154,6 +154,17 @@ export const clear = () =>
 /** Metres from a point to the middle of the nearest road other than `not`. */
 export const toRoad = (x: number, z: number, not = -1) =>
   legs.reduce((m, l) => (l.road === not ? m : Math.min(m, away(x, z, l.a, l.b))), 1e9);
+/** Whether a point between p and q lies within `d` metres of the middle of a road other than `not`: for those who ask about many of them. */
+export function besideRoad(p: P2, q: P2, d: number, not = -1) {
+  const near = legs.filter(
+    ({ road, a, b }) =>
+      road !== not &&
+      [0, 1].every(
+        (k) => Math.min(a[k], b[k]) - d < Math.max(p[k], q[k]) && Math.max(a[k], b[k]) + d > Math.min(p[k], q[k]),
+      ),
+  );
+  return (x: number, z: number) => near.some(({ a, b }) => away(x, z, a, b) < d);
+}
 
 /** Where roads and lanes cross: the place, the direction of the road and of the lane, and how steeply they meet, 1 at a right angle. */
 export const CROSSINGS = legs.flatMap(({ a, b, road }) =>
@@ -174,28 +185,24 @@ export const CROSSINGS = legs.flatMap(({ a, b, road }) =>
 export function roads(g: Paint) {
   NET.forEach((road, i) => {
     const own = CROSSINGS.filter((c) => c.road === i),
-      near = legs.filter((l) => l.road !== i);
+      reach = (c: (typeof own)[0]) => ZIP / c.sin + WIDE;
     /** 0 inside another road, 1 on a lane, 2 elsewhere */
-    const kind = (d: number) => (x: number, z: number) =>
-      near.some(
-        ({ a, b }) =>
-          x > Math.min(a[0], b[0]) - d &&
-          x < Math.max(a[0], b[0]) + d &&
-          z > Math.min(a[1], b[1]) - d &&
-          z < Math.max(a[1], b[1]) + d &&
-          away(x, z, a, b) < d,
-      )
-        ? 0
-        : own.some(
-              (c) =>
-                Math.abs((x - c.x) * c.v[1] - (z - c.z) * c.v[0]) < ZIP && hyp(x - c.x, z - c.z) < ZIP / c.sin + WIDE,
-            )
-          ? 1
-          : 2;
+    const kind = (p: P2, q: P2, d: number) => {
+      const inside = besideRoad(p, q, d, i),
+        lanes = own.filter((c) => away(c.x, c.z, p, q) < reach(c));
+      return (x: number, z: number) =>
+        inside(x, z)
+          ? 0
+          : lanes.some(
+                (c) => Math.abs((x - c.x) * c.v[1] - (z - c.z) * c.v[0]) < ZIP && hyp(x - c.x, z - c.z) < reach(c),
+              )
+            ? 1
+            : 2;
+    };
     for (const s of [-1, 0, 1]) {
       const side = s ? offset(road, (s * WIDE) / 2) : road;
       for (let k = 1; k < side.length; k++)
-        for (const [a, b, what] of runs(side[k - 1], side[k], kind(WIDE / 2 - (s ? 0.12 : 0)))) {
+        for (const [a, b, what] of runs(side[k - 1], side[k], kind(side[k - 1], side[k], WIDE / 2 - (s ? 0.12 : 0)))) {
           if (what === 2) g.line(a, b, s ? 0.16 : 0.14, INK.white, s ? 0 : 60);
           else if (what === 1 && s) g.line(a, b, 0.45, INK.white, 24);
         }

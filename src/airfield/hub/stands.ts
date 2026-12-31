@@ -30,7 +30,7 @@ import { lanes, LEAD, traces } from './lanes';
 import { INK, Paint, runs } from './paint';
 import { NARROW, STANDS, WIDE } from './plan';
 import type { Stand } from './plan';
-import { clear, rim, roads, toRoad } from './roads';
+import { besideRoad, clear, rim, roads, toRoad } from './roads';
 import { rect, Room } from './room';
 import type { Rect, Size } from './room';
 import { letters } from './shapes';
@@ -312,9 +312,11 @@ export function stands(cluster: Cluster, decals: FieldBuild['decals'], room = ne
   for (const l of HUB_FIELD.lawns ?? []) {
     for (const d of [1.6, 1.92]) {
       const q = rim(l, d);
-      for (let i = 1; i < q.length; i++)
-        for (const [a, e, what] of runs(q[i - 1], q[i], (x, z) => +(Math.abs(z - HUB.z) < EDGE && toRoad(x, z) > 6)))
+      for (let i = 1; i < q.length; i++) {
+        const road = besideRoad(q[i - 1], q[i], 6);
+        for (const [a, e, what] of runs(q[i - 1], q[i], (x, z) => +(Math.abs(z - HUB.z) < EDGE && !road(x, z))))
           if (what) g.line(a, e, 0.15, INK.yellow);
+      }
     }
   }
   decals.push(...g.done());

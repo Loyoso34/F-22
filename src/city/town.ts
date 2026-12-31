@@ -62,8 +62,21 @@ export class Town {
     });
     this.floor = dataTexture(new Uint8Array(n * n * 4), n, n, THREE.RGBAFormat, THREE.UnsignedByteType, {});
   }
-  static load(pool: WorkerPool): Promise<Around> {
-    return pool.request<Around>({ kind: 'town' });
+  /** 1 while the map is being made */
+  loading = 0;
+  /** Only the first picture waits for it, not the rest of the start: without it the glass mirrors the sky alone. */
+  load(pool: WorkerPool) {
+    const done = () => (this.loading = 0);
+    this.loading = 1;
+    pool.run<Around>(
+      { kind: 'town' },
+      () => 7e5,
+      (a) => {
+        this.fill(a);
+        done();
+      },
+      done,
+    );
   }
   fill({ map, ground }: Around) {
     (this.map.image as { data: Uint8Array }).data.set(map);

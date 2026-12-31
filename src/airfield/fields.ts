@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import type { V3 } from '../core/math';
 import { AIRFIELDS } from '../world/design';
+import { HUB } from '../world/hub';
 import type { Airfield } from '../world/design';
 import type { World } from '../world/world';
 import type { StructureKit } from '../city/material';
@@ -133,7 +134,11 @@ export class Airfields {
   }
   private all?: Promise<unknown>;
   private async build(a: Airfield) {
-    const b = await this.w.pool.request<FieldSent>({ kind: 'field', field: a.id } as never, 8e5),
+    // the largest one takes longer than anything else at the start: begun last, everybody would wait for it alone
+    const b = await this.w.pool.request<FieldSent>(
+        { kind: 'field', field: a.id } as never,
+        a.id === HUB.id ? 2e9 : 8e5,
+      ),
       g = new THREE.Group(),
       l: Live = {
         group: g,
