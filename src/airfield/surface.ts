@@ -485,14 +485,26 @@ export class AirfieldSurface {
         alb.assign(mix(pad, surf, body));
         rough.assign(mix(float(0.86), float(0.62), max(rub, paint.mul(0.4))));
         pave.assign(1);
-        // --- pools of light from the edge fixtures
-        const la = a.sub(floor(a.div(60).add(0.5)).mul(60)),
+        // --- pools of light at the edge lamps, which stand every 60 m from one end on. As the lamps do, the pools turn amber towards the last
+        // 610 m of the runway, and red towards somebody who comes in over a displaced threshold.
+        const from = a.add(hl).toVar(),
+          la = from
+            .sub(
+              floor(from.div(60).add(0.5))
+                .clamp(0, Math.floor((2 * hl + 1) / 60))
+                .mul(60),
+            )
+            .toVar(),
           lb = X.sub(hw + 1.6),
-          r2 = la.mul(la).add(lb.mul(lb));
+          r2 = la.mul(la).add(lb.mul(lb)),
+          out = smoothstep(-1.5, 1.5, la.mul(end.mul(2).sub(1))).toVar(), // 1 on the side of a lamp that faces away from the runway
+          warm = mix(vec3(1, 0.86, 0.62), vec3(1, 0.5, 0.1), step(brink, 610).mul(out.oneMinus()));
+        const [near, far] = r.shift ?? [0, 0],
+          red = mix(float(near ? 1 : 0), float(far ? 1 : 0), end)
+            .mul(step(s, -1))
+            .mul(out);
         glow.addAssign(
-          vec3(1, 0.86, 0.62)
-            .mul(float(26).div(r2.mul(0.9).add(3)).mul(0.055))
-            .mul(step(-0.5, brink)),
+          (r.shift ? mix(warm, vec3(0.8, 0.07, 0.04), red) : warm).mul(float(26).div(r2.mul(0.9).add(3)).mul(0.055)),
         );
       },
     );
