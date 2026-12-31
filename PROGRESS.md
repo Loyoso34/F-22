@@ -185,7 +185,7 @@ Asked for by the player: the high-rise districts rebuilt as luxury architecture,
 
 **References.** What could be read about towers in Brickell, Sunny Isles Beach and Dubai Marina, One World Trade Center and Miami International Airport is listed in docs/SOURCES.md, together with what could not be reached from the build machine (footage, most photographs, pictures of GTA VI). The designs are original.
 
-**Skyline.** Thirty-three kinds of towers and eight single landmarks replace the old generator (`src/city/towers`, see "Skyscrapers" in docs/ARCHITECTURE.md). Counted on the finished map: 1,235 buildings on the lots for towers, 334 of them over 100 m, 36 over 200 m, the tallest 347 m. Facades have depth, rooms and glass that mirrors sky, sea, streets and the towers around it; every roof is composed from the space it has.
+**Skyline.** Thirty-three kinds of towers and eight single landmarks replace the old generator (`src/city/towers`, see "Skyscrapers" in docs/ARCHITECTURE.md). Counted on the finished map: 1,235 buildings on the lots for towers, 334 of them over 100 m, 36 over 200 m, the tallest 347 m. Facades have depth, rooms and glass that mirrors sky, sea, streets and the towers around it; every roof is composed from the space it has. A few dozen towers are still going up, with a facade that climbs after the bare storeys, cranes and a yard behind the fence.
 
 **Airport.** Meridian International (KMDI) lies four kilometres west of midtown, where the approaches are free: runways of 3,900, 3,300 and 2,700 m, fourteen fast exits, a terminal with five piers and two remote concourses, 196 stands, and everything that belongs to an airport up to fire stations and fuel farm. Two flights in the menu begin there.
 

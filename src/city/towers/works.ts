@@ -551,7 +551,7 @@ export function works(s: Site, W: number, D: number, H: number) {
     metal = r.pick([51, 0, 54]),
     // the crane stands on one side, forms and hoist go by the other
     e = r.chance(0.5) ? 1 : -1,
-    screen = r.pick([45, 0, 54, 25]),
+    screen = r.pick([45, 0, 54, 61]),
     panels = r.pick([28, 24, 25, 28]),
     crane = r.pick([28, 0, 24, 28]),
     fence = r.pick([0, 25, 45, 60]),
