@@ -121,16 +121,29 @@ class ShadowMap {
 }
 const _v = new THREE.Vector3();
 
+/**
+ * Is map number `i` of the country drawn in this picture? The first always, the second every n-th and the third every 2n-th time, none of
+ * them together with another or with the water mirror, which is drawn in the pictures 0, n, 2n, ... So no picture takes much longer than
+ * the next. With n = 2 there is one place too few: the third map goes with the mirror as long as that is `idle`, otherwise it takes every
+ * other turn of the second.
+ */
+export function due(i: number, turn: number, n: number, idle: boolean): boolean {
+  const at = turn % (2 * n);
+  if (i === 0) return true;
+  if (i === 1) return at % n === 1 % n && (n !== 2 || idle || at === 1);
+  return at === (n > 2 || (n === 2 && idle) ? 2 : 2 * n - 1);
+}
+
 /** Aircraft map plus three world cascades. */
 export class Shadows {
   readonly air: ShadowMap;
   readonly cascades: ShadowMap[];
   private readonly radii = [55, 330, 2400];
   private readonly at = [0, 0];
-  /** the two wider maps are redrawn every n-th and 2n-th frame, the first of them not in the same as the water mirror, so that all take about as long */
+  /** the rhythm of the two wider maps, see `due` */
   every = 2;
-  /** the widest map goes with the mirror and not with the other one, because the mirror had less to draw in the last round */
-  private aside = false;
+  /** the mirror has next to nothing to draw */
+  private idle = false;
   readonly strength = uniform(1);
   /** silhouette of the aircraft seen from the light, with mips */
   private readonly mask = makeTarget(MASK, MASK, {
@@ -342,10 +355,9 @@ export class Shadows {
       return;
     }
     const { every, cascades } = this;
-    if (o.turn % (2 * every) === 0) this.aside = o.mirror < cascades[1].drew;
+    if (o.turn % (2 * every) === 0) this.idle = o.mirror * 4 < cascades[1].drew;
     cascades.forEach((c, i) => {
-      const when = i > 1 && this.aside ? i % (i * every) : Math.min(i, every - 1);
-      if (!o.force && i > 0 && o.turn % (i * every) !== when) return;
+      if (!o.force && !due(i, o.turn, every, this.idle)) return;
       const R = this.radii[i],
         ctr = _c.copy(o.cam).addScaledVector(_h.set(o.fwd.x, 0, o.fwd.z).normalize(), R * 0.62);
       // where the things are that cast shadows: near the ground there, however high the camera or the country is

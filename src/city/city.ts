@@ -75,6 +75,8 @@ const ROUGH = 1.5;
  */
 const SKYLINE = [6000, 7500],
   STAGGER = 0.4;
+/** In what water mirrors, low buildings go one by one between these distances: there they would be a line of one point, drawn out by the waves. */
+const DROWN = [2500, 4500];
 /**
  * Between these distances the walls of towers draw back behind their balconies, whose slabs and balustrades are modelled then (see
  * `Facades.moved`). They come in cells of their own, fetched from FETCH metres on, whose towers may stand up to OVER metres outside.
@@ -426,7 +428,12 @@ export class City {
     if (n.lv === 1 || n.lv === 2) c = partly(c);
     if (n.lv < 3) {
       const q = n.lv ? HOUSES : FULL,
-        f = n.lv === 2 ? n.share : sat((q[1] - (n.d * stretch) / this.k) / (q[1] - q[0]));
+        f =
+          n.lv < 2
+            ? sat((q[1] - (n.d * stretch) / this.k) / (q[1] - q[0]))
+            : stretch > 1
+              ? Math.min(n.share, sat((DROWN[1] - n.d) / (DROWN[1] - DROWN[0])))
+              : n.share;
       if (f < 1) c = Math.min(c, Math.round(f * (n.lv ? LOTS : FINE)));
     }
     return (into.count = n.cuts[n.rung![c]]) > 0;
