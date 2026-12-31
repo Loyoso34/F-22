@@ -8,7 +8,7 @@ import { room, surplus } from '../world/stock';
 import type { Stocked } from '../world/stock';
 import type { World } from '../world/world';
 import { BALCONIES, CELL, MESH_K, SOLID_N } from './chunk';
-import { HOUSES as LOTS, degree, partly, rungs } from './mesh';
+import { HOUSES as LOTS, degree, partly, rungs, weight } from './mesh';
 import type { ChunkOut } from './chunk';
 import type { Sent } from './mesh';
 import type { UrbanGround } from './ground';
@@ -41,6 +41,8 @@ interface Node extends Stocked {
   rung?: Uint8Array;
   /** how many of its indices are for rough pictures, see `ROUGH` */
   rough?: number;
+  /** see `Packed.total` */
+  total?: number;
   /** how much there is of what the mesh for 4 x 4 km lacks, from 0 to 1; see `SKYLINE` */
   share: number;
   d: number;
@@ -184,7 +186,8 @@ export class City {
           (n.body as Placed).fit = (into) => this.fits(n, into);
           if (n.shade) (n.shade as Placed).fit = (into) => n.d < SHADE && this.fits(n, into);
           n.tris = r.m.tris;
-          n.bytes = r.m.v.byteLength + r.m.idx.byteLength + r.lights.byteLength;
+          n.total = r.m.total;
+          n.bytes = weight(r.m) + r.lights.byteLength;
           n.cuts = r.m.cuts;
           n.rung = n.cuts && rungs(n.cuts);
           n.rough = r.m.rough;
@@ -416,11 +419,11 @@ export class City {
       into = g.drawRange;
     into.start = 0;
     if (!n.cuts) {
-      into.count = Infinity;
+      into.count = n.total!;
       return true;
     }
     if (n.rough && (stretch > 1 || width > ROUGH)) {
-      into.start = g.index!.count - n.rough;
+      into.start = n.total! - n.rough;
       into.count = n.rough;
       return true;
     }

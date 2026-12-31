@@ -13,6 +13,7 @@ import type { Stocked } from '../world/stock';
 import type { World } from '../world/world';
 import type { StructureKit } from './material';
 import { LONG_K, roadLamps } from './roadmesh';
+import { weight } from './mesh';
 import type { Sent } from './mesh';
 import type { RoadOut } from './roadmesh';
 import type { Traffic } from './traffic';
@@ -211,7 +212,7 @@ export class Highways {
           p.lamps.visible = false;
           this.root.add(p.lamps);
         }
-        p.bytes = (r.m ? r.m.v.byteLength + r.m.idx.byteLength : 0) + r.lights.byteLength + r.wires.length * WIRE_BYTES;
+        p.bytes = (r.m ? weight(r.m) : 0) + r.lights.byteLength + r.wires.length * WIRE_BYTES;
         this.place(i, p);
       },
       () => {

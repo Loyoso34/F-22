@@ -12,8 +12,9 @@ import { room, surplus } from '../world/stock';
 import type { Stocked } from '../world/stock';
 import { AirfieldSurface } from './surface';
 import { degree, rungs } from '../city/mesh';
-import type { Packed, Sent } from '../city/mesh';
-import type { FieldBuild } from './build';
+import type { Packed } from '../city/mesh';
+import type { Parcel } from '../city/parcel';
+import type { FieldSent } from './build';
 import { inSolid } from './solid';
 import type { Solid } from './solid';
 import { Windsocks } from './windsock';
@@ -46,7 +47,9 @@ export function showItems(items: readonly Item[], eye: Readonly<V3>) {
  * from the middle of the city three airfields would otherwise take their share of its memory for nothing.
  */
 interface Piece extends Stocked {
-  m: Packed;
+  m: Parcel;
+  /** what was in it, from the moment it has been opened until the graphics processor has it */
+  got?: Packed;
   scale: number;
   x: number;
   y: number;
@@ -60,7 +63,7 @@ interface Piece extends Stocked {
   dry?: boolean;
   /** throws the shadows of the whole field where a shadow map is so wide that nothing small can be made out in it */
   cast?: boolean;
-  /** not there, in the line for the graphics processor, being handed over, ready */
+  /** not there, being opened or in the line for the graphics processor, being handed over, ready */
   state: 0 | 1 | 2 | 3;
   rung?: Uint8Array;
 }
@@ -120,7 +123,7 @@ export class Airfields {
   }
   private all?: Promise<unknown>;
   private async build(a: Airfield) {
-    const b = await this.w.pool.request<Sent<FieldBuild>>({ kind: 'field', field: a.id } as never, 8e5),
+    const b = await this.w.pool.request<FieldSent>({ kind: 'field', field: a.id } as never, 8e5),
       g = new THREE.Group(),
       l: Live = {
         group: g,
@@ -141,7 +144,7 @@ export class Airfields {
           o: null,
           state: 0,
           used: -1,
-          bytes: p.m.v.byteLength + p.m.idx.byteLength,
+          bytes: p.m.bytes,
           rung: p.m.cuts && rungs(p.m.cuts),
         })),
         lights: this.sprites.make(b.lights, 9000),
@@ -196,11 +199,7 @@ export class Airfields {
       near = Math.min(near, p.d);
       if (d < p.r + AHEAD && (d >= p.r0 - AHEAD || (p.cast && near < SHADOWS))) {
         p.used = now;
-        if (!p.state) {
-          p.state = 1;
-          this.loading++;
-          this.line.push([l, p]);
-        }
+        if (!p.state) this.open(l, p);
       }
       if (p.state === 3) this.show(p, d < p.r && d >= p.r0);
     }
@@ -210,6 +209,22 @@ export class Airfields {
         p.o = null;
         p.state = 0;
       }
+  }
+  private open(l: Live, p: Piece) {
+    p.state = 1;
+    this.loading++;
+    this.w.pool.run<Pick<Packed, 'v' | 'idx'>>(
+      { kind: 'open', m: p.m } as never,
+      () => 4e5 - p.d,
+      ({ v, idx }) => {
+        p.got = { ...p.m, v, idx };
+        this.line.push([l, p]);
+      },
+      () => {
+        p.state = 0;
+        this.loading--;
+      },
+    );
   }
   private show(p: Piece, on: boolean) {
     const [body, shade] = p.o!.children,
@@ -235,7 +250,7 @@ export class Airfields {
     this.line.sort((a, b) => b[1].d - a[1].d);
     for (let i = this.w.e.fresh ? Infinity : Math.ceil(this.w.uploadsPerFrame / 3); i > 0 && this.line.length; i--) {
       const [l, p] = this.line.pop()!,
-        o = (p.o = this.kit.make(p.m, p.scale, l.name, p.scale === 1 || p.cast)),
+        o = (p.o = this.kit.make(p.got!, p.scale, l.name, p.scale === 1 || p.cast)),
         [body, shade] = o.children as (THREE.Mesh & Placed)[],
         at = this.w.e.origin;
       body.fit = (into) => this.fits(p, body, into);
@@ -248,6 +263,7 @@ export class Airfields {
       body.frustumCulled = false;
       put(o, p.x - at[0], p.y, p.z - at[2]);
       l.group.add(o);
+      p.got = undefined;
       p.state = 2;
       this.sent.push(p);
     }
@@ -256,7 +272,7 @@ export class Airfields {
   private fits(p: Piece, { geometry: g }: THREE.Mesh, { width, angle, stretch, shore }: Sight): boolean {
     if (p.state !== 3) return true;
     if (shore && p.dry) return false;
-    if (!p.rung) g.drawRange.count = Infinity;
+    if (!p.rung) g.drawRange.count = p.m.total;
     else {
       const { cuts } = p.m,
         c = degree(SPECK * (width + angle * p.d * stretch) ** 2);

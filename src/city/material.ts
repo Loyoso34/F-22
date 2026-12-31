@@ -53,7 +53,7 @@ import { giveAway } from '../render/thrift';
 import { makeCurve, repeats, toClip, toClipNear, toned } from '../render/space';
 import { groundLight } from '../world/terrain';
 import type { SurfaceDeps } from '../world/terrain';
-import { MAT, PALETTE, UV_K, WORDS, pack } from './mesh';
+import { MAT, PALETTE, QUADS, UV_K, WORDS, pack } from './mesh';
 import type { MeshData, Packed } from './mesh';
 import { LAYER } from '../render/shadows';
 import { NIT } from '../render/units';
@@ -115,6 +115,13 @@ export const puddle = (W: N, a: N, b: N, c: N, wet: N, j: N): N => {
   ).mul(smoothstep(0.02, 0.3, wet));
 };
 
+/** Two triangles between each four corners: the indices of all large meshes, see `quads`. */
+let PAIRS: THREE.BufferAttribute | undefined;
+function pairs() {
+  const i = new Uint32Array(QUADS * 6);
+  for (let q = 0, o = 0; q < QUADS * 4; q += 4) for (const c of [0, 1, 2, 0, 2, 3]) i[o++] = q + c;
+  return new THREE.BufferAttribute(i, 1);
+}
 /** The parts of a vertex in the vertex shader; see `pack`. */
 const vert = {
   /** -1..1 */
@@ -171,12 +178,19 @@ export class StructureKit {
     this.shadow = this.buildShadow();
     this.paint = this.buildPaint();
   }
+  /** Whoever draws only a part of it must not ask for more than `Packed.total` indices: the list may be longer. */
   static geometry(m: MeshData | Packed): THREE.BufferGeometry {
-    const { v, idx } = 'v' in m ? m : pack(m),
+    const { v, idx, total } = 'v' in m ? m : pack(m),
       g = new THREE.BufferGeometry(),
       b = new THREE.InterleavedBuffer(v, WORDS);
     g.setAttribute('vert', new THREE.InterleavedBufferAttribute(b, 4, 0));
-    g.setIndex(new THREE.BufferAttribute(idx, 1));
+    if (idx) g.setIndex(new THREE.BufferAttribute(idx, 1));
+    else {
+      g.setIndex((PAIRS ??= pairs()));
+      g.setDrawRange(0, total);
+      // three.js would let go of the indices together with the first shape that goes
+      g.addEventListener('dispose', () => g.setIndex(null));
+    }
     g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), 1);
     giveAway(g);
     return g;

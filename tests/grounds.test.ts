@@ -22,7 +22,8 @@ import {
   toGrid,
   toWorld,
 } from '../src/city/lattice';
-import { MeshBuf, PALETTE, pack, transfer } from '../src/city/mesh';
+import { MeshBuf, PALETTE, pack, transfer, weight } from '../src/city/mesh';
+import { unwrap, wrap } from '../src/city/parcel';
 import { LAYER } from '../src/render/shadows';
 import { AIRFIELDS, GATE, PIERS, PITS } from '../src/world/design';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
@@ -234,6 +235,31 @@ describe('buildings', () => {
       expect(count[1], g.name).toBe(count[0]);
       expect(count[1], g.name).toBeGreaterThan(0);
     }
+  });
+  it('of an airfield wait in small parcels and come out as they were', async () => {
+    let raw = 0,
+      small = 0;
+    for (const a of AIRFIELDS)
+      for (const { m } of buildField(a, S).parts) {
+        const p = pack(m),
+          { z, bits, bytes, ...rest } = await wrap(p),
+          { v, idx, ...was } = p,
+          out = await unwrap({ z, bits, count: p.count, total: p.total });
+        expect(rest).toEqual(was);
+        expect(bytes).toBe(weight(p));
+        // compared as bytes: thousands of numbers one by one take the test tool seconds
+        for (const [x, y] of [
+          [v, out.v],
+          [idx, out.idx],
+        ])
+          // prettier-ignore
+          expect(x && Buffer.compare(Buffer.from(x.buffer, x.byteOffset, x.byteLength), Buffer.from(y!.buffer, y!.byteOffset, y!.byteLength))).toBe(x && 0);
+        expect(out.idx?.constructor).toBe(idx?.constructor);
+        raw += bytes;
+        small += z.byteLength;
+      }
+    expect(raw).toBeGreaterThan(4e7);
+    expect(small / raw).toBeLessThan(0.17);
   });
   it('of an airfield have a version for every distance up to 45 km', () => {
     for (const a of AIRFIELDS) {

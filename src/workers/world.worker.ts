@@ -8,7 +8,10 @@ import { makeDetail } from '../world/detail';
 import { makeChart } from '../world/chart';
 import { AIRFIELDS } from '../world/design';
 import { buildField } from '../airfield/build';
+import type { FieldSent } from '../airfield/build';
 import { pack, transfer } from '../city/mesh';
+import { unwrap, wrap } from '../city/parcel';
+import type { Parcel } from '../city/parcel';
 import { BlockMap } from '../city/lattice';
 import { useRoads } from '../city/corridor';
 import { CityPainter } from '../city/paint';
@@ -40,7 +43,7 @@ self.onmessage = async (e: MessageEvent<InitMsg | Job>) => {
   if (waiting) waiting.push(m);
   else run(m);
 };
-function run(j: Job) {
+async function run(j: Job) {
   const t0 = performance.now();
   try {
     if (j.kind === 'tile') {
@@ -115,16 +118,25 @@ function run(j: Job) {
           AIRFIELDS.find((a) => a.id === j.field)!,
           S,
         ),
-        parts = d.parts.map((p) => ({ ...p, m: pack(p.m) })),
-        decals = d.decals.map((p) => ({ ...p, m: pack(p.m) }));
+        decals = d.decals.map((p) => ({ ...p, m: pack(p.m) })),
+        parts: FieldSent['parts'] = [];
+      // one after the other: each is let go before the next one takes its room
+      for (const p of d.parts.splice(0)) parts.push({ ...p, m: await wrap(pack(p.m)) });
       post({ id: j.id, ...d, parts, decals, ms: performance.now() - t0 }, [
         d.sdf.buffer,
         d.glow.buffer,
         d.lights.buffer,
         d.signals.buffer,
         ...d.wires.map((w) => w.w.buffer),
-        ...[...parts, ...decals].flatMap((p) => transfer(p.m)),
+        ...parts.map((p) => p.m.z.buffer),
+        ...decals.flatMap((p) => transfer(p.m)),
       ]);
+    } else if (j.kind === 'open') {
+      const m = await unwrap(j.m as Parcel);
+      post(
+        { id: j.id, ...m, ms: performance.now() - t0 },
+        [m.v, m.idx].flatMap((a) => (a ? [a.buffer] : [])),
+      );
     }
   } catch (x) {
     post({ id: j.id, error: String((x as Error)?.stack ?? x) });

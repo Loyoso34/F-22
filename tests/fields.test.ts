@@ -28,8 +28,9 @@ function build() {
   const mesh = (tris: number, rad: number) => ({
       tris,
       rad,
-      v: new Uint8Array(tris * 40),
-      idx: new Uint16Array(tris * 3),
+      total: tris * 3,
+      bytes: tris * 46,
+      z: new Uint8Array(tris * 5),
     }),
     parts: object[] = [];
   for (let i = -3; i <= 3; i++) parts.push({ x: X + i * 700, z: Z, m: mesh(4000, 300), r: 14000 });
@@ -39,6 +40,8 @@ function build() {
 function world() {
   const empty = new Float32Array(0),
     scene = new THREE.Scene(),
+    /** parcels that somebody is about to open */
+    jobs: (() => void)[] = [],
     w = {
       e: { scene, keep: () => {}, onOrigin: [], origin: [0, 0, 0], frame: { night: { value: 0 } }, fresh: false },
       clock: 0,
@@ -46,6 +49,10 @@ function world() {
       onUpdate: [] as ((c: number[]) => void)[],
       solids: [],
       pool: {
+        run: (j: { m: { z: Uint8Array } }, _: unknown, done: (r: object) => void) => {
+          expect(j.m.z.byteLength).toBeGreaterThan(0);
+          jobs.push(() => done({ v: new Uint32Array(4), idx: null }));
+        },
         request: ({ field }: { field: string }) =>
           Promise.resolve({
             sdf: null,
@@ -64,11 +71,13 @@ function world() {
     kit = {
       paved: { value: new THREE.Vector3() },
       specimen: () => null,
-      make: (m: { tris: number }, scale: number, name: string, cast: boolean) => {
-        const o = new THREE.Group();
+      make: (m: { tris: number; v: Uint32Array }, scale: number, name: string, cast: boolean) => {
+        expect(m.v.length).toBe(4);
+        const o = new THREE.Group(),
+          g = new THREE.BufferGeometry(); // both draw the same, as they do in the game
         o.name = name;
         for (let i = 0; i < (cast ? 2 : 1); i++) {
-          const q = new THREE.Mesh(new THREE.BufferGeometry());
+          const q = new THREE.Mesh(g);
           q.userData = { tris: m.tris, scale };
           q.layers.set(i ? LAYER.SHADOW_NEAR : LAYER.MAIN);
           if (i) {
@@ -82,7 +91,7 @@ function world() {
     },
     sprites = { specimen: () => null, make: () => new THREE.Mesh() },
     fields = new Airfields(w as never, kit as never, sprites as never);
-  return { w, scene, fields };
+  return { w, scene, fields, jobs };
 }
 /** scales of all meshes that a picture on this layer would show, as `Views` finds them; one that is only being handed over shows nothing */
 function drawn(o: THREE.Object3D, layer: number, sight: Partial<Sight>): number[] {
@@ -90,6 +99,8 @@ function drawn(o: THREE.Object3D, layer: number, sight: Partial<Sight>): number[
   const into = { width: 0, angle: 0, stretch: 1, shore: false, ...sight },
     m = o as THREE.Mesh & Placed,
     own = m.isMesh && m.layers.isEnabled(layer as never) && m.fit?.(into) && m.geometry.drawRange.count !== 1;
+  // the list of indices may be longer than what belongs to the mesh
+  if (own) expect(m.geometry.drawRange.count).toBeLessThanOrEqual(o.userData.tris * 3);
   return [...(own ? [o.userData.scale as number] : []), ...o.children.flatMap((c) => drawn(c, layer, sight))];
 }
 
@@ -98,12 +109,13 @@ describe('meshes of a large airport', () => {
     middle = { width: (2 * 330) / 1024 },
     main = { angle: 0.0006 };
   it('throw their shadows in one piece where the map is too wide to show more', async () => {
-    const { w, scene, fields } = world();
+    const { w, scene, fields, jobs } = world();
     await fields.load();
     const go = (x: number, y: number, pictures: number, each?: () => void) => {
       for (let k = 0; k < pictures; k++) {
         w.clock += 1 / 60;
         for (const f of w.onUpdate) f([x, y, Z]);
+        for (const open of jobs.splice(0, 2)) open();
         each?.();
       }
     };

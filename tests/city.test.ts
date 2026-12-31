@@ -16,7 +16,8 @@ const cell = (least = 0, rough = 0) => ({
     y: 0,
     cuts: Uint32Array.from({ length: STEPS }, (_, i) => (i + least) * 3),
     v: new Uint32Array(12),
-    idx: new Uint16Array((STEPS - 1 + least + rough) * 3),
+    idx: null,
+    total: (STEPS - 1 + least + rough) * 3,
     ...(rough && { rough: rough * 3 }),
   },
   solids: new Float32Array(0),
@@ -49,10 +50,11 @@ function world() {
     kit = {
       facades: { relief: { value: new THREE.Vector2() } },
       specimen: () => new THREE.Group(),
-      make: (m: { idx: Uint16Array }, _: number, name: string) => {
+      make: (_m: unknown, _: number, name: string) => {
         const g = new THREE.BufferGeometry(),
           o = new THREE.Group();
-        g.setIndex(new THREE.BufferAttribute(m.idx, 1));
+        // large meshes share a list that is longer than any of them, see `quads`
+        g.setIndex(new THREE.BufferAttribute(new Uint16Array(999 * 3), 1));
         o.name = name;
         o.add(new THREE.Mesh(g), new THREE.Mesh(g));
         return o;

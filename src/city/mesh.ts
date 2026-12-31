@@ -147,8 +147,12 @@ export interface MeshData extends Shape {
   ids: Uint8Array;
 }
 /** A mesh as it is drawn: every vertex is WORDS numbers of 32 bits, see `pack`. */
-export interface Packed extends Shape {
+export interface Packed extends Omit<Shape, 'idx'> {
   v: Uint32Array;
+  /** none if it is laid out in quads, see `quads` */
+  idx: Shape['idx'] | null;
+  /** how many indices it is drawn with in either case */
+  total: number;
 }
 export const WORDS = 4;
 export const STEPS = 67;
@@ -874,6 +878,62 @@ export function folded(x: number, y: number, z: number): number {
   }
   return to;
 }
+/** So many quads can be drawn with the list of indices that all large meshes share. */
+export const QUADS = 65536;
+/** Meshes with fewer corners have indices of their own, 16 bits each. */
+const LARGE = 65536;
+/**
+ * A mesh of more corners would need indices of 32 bits. They would take a quarter of its memory to say the same over and over: two triangles
+ * between four corners. So it is laid out in quads, one after the other, and shares one list of indices with all others of its kind. A triangle
+ * without a partner becomes a quad of which one half has no surface. Every triangle keeps its place in the order, so everything that says how
+ * many indices to draw still holds, counted anew. Returns which corner goes where; null for smaller meshes, and for one that is too large.
+ */
+export function quads({
+  idx,
+  count,
+  cuts,
+  rough = 0,
+}: MeshData): (Pick<Packed, 'cuts' | 'rough' | 'total'> & { from: Uint32Array }) | null {
+  if (count < LARGE) return null;
+  const end = idx.length,
+    from = new Uint32Array((end / 3) * 4),
+    // no quad may have its halves on two sides of a place where a draw can begin or end
+    stops = [...new Set([...(cuts ?? []), end - rough, end])].sort((a, b) => a - b),
+    at = new Map([[0, 0]]);
+  let n = 0,
+    i = 0;
+  for (const stop of stops) {
+    while (i < stop) {
+      let d = -1,
+        r = 0;
+      if (i + 3 < stop)
+        // the other one runs along one of the three sides the other way round
+        for (; r < 3; r++) {
+          const a = idx[i + r],
+            c = idx[i + ((r + 2) % 3)];
+          for (let k = 0; k < 3; k++)
+            if (idx[i + 3 + k] === a && idx[i + 3 + ((k + 1) % 3)] === c) d = idx[i + 3 + ((k + 2) % 3)];
+          if (d >= 0) break;
+        }
+      if (d < 0) r = 0;
+      const c = idx[i + ((r + 2) % 3)];
+      from[n++] = idx[i + r];
+      from[n++] = idx[i + ((r + 1) % 3)];
+      from[n++] = c;
+      from[n++] = d < 0 ? c : d;
+      i += d < 0 ? 3 : 6;
+    }
+    at.set(stop, (n / 4) * 6);
+  }
+  const total = (n / 4) * 6;
+  if (n > QUADS * 4) return null;
+  return {
+    from: from.subarray(0, n),
+    total,
+    ...(cuts && { cuts: cuts.map((c) => at.get(c)!) }),
+    ...(rough && { rough: total - at.get(end - rough)! }),
+  };
+}
 /**
  * Everything about a vertex side by side in 16 bytes: x and y; z and the normal; uv; and in the last number six bits each for the kind of
  * surface and its colour, eight for the seed and for the extra parameter and four for the light that reaches it. three.js would widen single
@@ -881,11 +941,14 @@ export function folded(x: number, y: number, z: number): number {
  */
 export function pack(m: MeshData): Packed {
   const { pos, nrm, uv, ids, ...rest } = m,
-    n = m.count,
-    p = new Uint16Array(pos.buffer, pos.byteOffset, n * 4),
-    t = new Uint32Array(uv.buffer, uv.byteOffset, n),
+    { from, ...laid } = quads(m) ?? { from: null, total: m.idx.length },
+    n = from ? from.length : m.count,
+    p = new Uint16Array(pos.buffer, pos.byteOffset, m.count * 4),
+    t = new Uint32Array(uv.buffer, uv.byteOffset, m.count),
     v = new Uint32Array(n * WORDS);
-  for (let i = 0, o = 0, k = 0, last = NaN, dir = 0; i < n; i++, k += 4) {
+  for (let j = 0, o = 0, last = NaN, dir = 0; j < n; j++) {
+    const i = from ? from[j] : j,
+      k = i * 4;
     // the corners of a flat piece all have the same normal
     const now = (nrm[k] * 256 + nrm[k + 1]) * 256 + nrm[k + 2];
     if (now !== last) {
@@ -902,9 +965,11 @@ export function pack(m: MeshData): Packed {
       (ids[k + 3] << 20) |
       (Math.round((Math.max(0, nrm[k + 3]) / 127) * 15) << 28);
   }
-  return { ...rest, v };
+  return { ...rest, ...laid, count: n, idx: from ? null : m.idx, v };
 }
-export const transfer = (m: Packed): Transferable[] => [m.v.buffer, m.idx.buffer];
+/** Bytes it takes on the graphics processor. */
+export const weight = (m: Packed) => m.v.byteLength + (m.idx?.byteLength ?? 0);
+export const transfer = (m: Packed): Transferable[] => (m.idx ? [m.v.buffer, m.idx.buffer] : [m.v.buffer]);
 /** What arrives from a worker: the same, with its meshes packed. */
 export type Sent<T> = T extends MeshData
   ? Packed

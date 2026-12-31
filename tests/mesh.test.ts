@@ -4,6 +4,8 @@ import {
   MeshBuf,
   PALETTE,
   POS_K,
+  QUADS,
+  STEPS,
   WORDS,
   coarse,
   folded,
@@ -365,11 +367,76 @@ describe('meshes gathered into one', () => {
       ]);
       expect(Math.abs((w[3] >>> 28) / 15 - m.nrm[i * 4 + 3] / 127)).toBeLessThan(0.034);
     }
-    const { v, ...rest } = p,
+    const { v, total, ...rest } = p,
       { pos, nrm, uv, ids, ...was } = m;
     expect(rest).toEqual(was);
+    expect(total).toBe(m.idx.length);
     expect(transfer(p)).toEqual([v.buffer, m.idx.buffer]);
     for (const a of [pos, nrm, uv, ids]) expect(a.byteLength).toBeGreaterThan(0);
+  });
+  it('are laid out in quads when they are large, triangle by triangle as they were', () => {
+    const b = new MeshBuf(1);
+    for (let i = 0; b.tris < 60000; i++) {
+      b.use(MAT.STUCCO, i % 50, i % 256).box(
+        ((i * 37) % 900) - 450,
+        ((i * 91) % 900) - 450,
+        1 + (i % 9),
+        2 + (i % 7),
+        0,
+        2 + (i % 40),
+        true,
+        true,
+      );
+      b.more(() => b.use(MAT.GLASS, 3, 7).cyl(((i * 53) % 900) - 450, ((i * 17) % 900) - 450, 1 + (i % 3), 1, 0, 9, 7));
+      if (i % 5 === 0) b.use(MAT.STEEL, 1, 2).cap([[i % 400, 0], [i % 400, 2], [(i % 400) + 3, 0]], 5); // prettier-ignore
+    }
+    const m = { ...b.done('size'), rough: 3003 },
+      p = pack(m),
+      { v } = pack({ ...m, idx: new Uint16Array(0), count: 65535 }),
+      corner = (a: Uint32Array, i: number) => a.subarray(i * WORDS, (i + 1) * WORDS).join(),
+      // which triangles the shared list of indices makes of the first corners, from where each starts
+      quad = [0, 1, 2, 0, 2, 3];
+    expect(m.count).toBeGreaterThan(65536);
+    expect(p.idx).toBeNull();
+    expect(transfer(p)).toEqual([p.v.buffer]);
+    expect(p.v.length).toBe(p.count * WORDS);
+    expect(p.total).toBe((p.count / 4) * 6);
+    expect(p.v.byteLength).toBeLessThan((m.count * WORDS + m.idx.length) * 4 * 0.86);
+    const drawn = (from: number, to: number) => {
+        const o: string[] = [];
+        for (let t = from; t < to; t += 3) {
+          const c = [0, 1, 2].map((k) => Math.floor((t + k) / 6) * 4 + quad[(t + k) % 6]);
+          if (corner(p.v, c[1]) === corner(p.v, c[2])) continue; // the empty half of a triangle on its own
+          const w = c.map((i) => corner(p.v, i)),
+            s = [0, 1, 2].sort((x, y) => (w[x] < w[y] ? -1 : 1))[0];
+          o.push([w[s], w[(s + 1) % 3], w[(s + 2) % 3]].join(' '));
+        }
+        return o;
+      },
+      made = (from: number, to: number) => {
+        const o: string[] = [];
+        for (let t = from; t < to; t += 3) {
+          const w = [0, 1, 2].map((k) => (m.idx[t + k] < 65535 ? corner(v, m.idx[t + k]) : late(m.idx[t + k]))),
+            s = [0, 1, 2].sort((x, y) => (w[x] < w[y] ? -1 : 1))[0];
+          o.push([w[s], w[(s + 1) % 3], w[(s + 2) % 3]].join(' '));
+        }
+        return o;
+      },
+      /** corners beyond those that a small mesh can have */
+      rest = pack({
+        ...m,
+        idx: new Uint16Array(0),
+        count: m.count - 65535,
+        pos: m.pos.slice(65535 * 4),
+        nrm: m.nrm.slice(65535 * 4),
+        uv: m.uv.slice(65535 * 2),
+        ids: m.ids.slice(65535 * 4),
+      }).v,
+      late = (i: number) => corner(rest, i - 65535);
+    expect(drawn(0, p.total)).toEqual(made(0, m.idx.length));
+    for (const d of [0, 20, 30, 40, 50, STEPS - 1]) expect(drawn(0, p.cuts![d]).length, `${d}`).toBe(m.cuts![d] / 3);
+    expect(drawn(p.total - p.rough!, p.total)).toEqual(made(m.idx.length - 3003, m.idx.length));
+    expect(QUADS * 6).toBeGreaterThanOrEqual(p.total);
   });
   it('keep their directions on two bytes', () => {
     const sb = (v: number) => ((v << 24) >> 24) / 127;

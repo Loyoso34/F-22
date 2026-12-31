@@ -13,7 +13,8 @@ import { hub } from './hub';
 import { guidance } from './hub/guidance';
 import { HUB } from '../world/hub';
 import { hyp } from '../core/math';
-import type { MeshData } from '../city/mesh';
+import type { MeshData, Sent } from '../city/mesh';
+import type { Parcel } from '../city/parcel';
 import type { Airfield } from '../world/design';
 import type { WorldShape } from '../world/shape';
 import type { Ctx } from './kit';
@@ -49,6 +50,11 @@ export interface FieldBuild {
   solids: Solid[];
   glow: Uint8Array;
 }
+
+/** The same as it is kept: what stands on it waits in parcels until somebody comes near. */
+export type FieldSent = Omit<Sent<FieldBuild>, 'parts'> & {
+  parts: (Omit<FieldBuild['parts'][number], 'm'> & { m: Parcel })[];
+};
 
 /** Build all geometry and lights for one airfield. */
 export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
