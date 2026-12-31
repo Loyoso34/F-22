@@ -30,6 +30,8 @@ export const TREE_CELL = 512;
 export interface TreeCell {
   pos: Float32Array;
   aux: Uint8Array;
+  /** see `WorldShape.inlandOnly` */
+  dry?: boolean;
 }
 const W = [0, 0],
   H0: House = { h: 0, w: 0, d: 0, setback: 0, side: 0, roof: 0, pool: false, px: 0 },
@@ -257,7 +259,7 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
     aux[k * 4 + 2] = t[7];
     aux[k * 4 + 3] = Math.floor((k / N) * 256);
   });
-  return { pos, aux };
+  return { pos, aux, dry: S.inlandOnly(x0, z0, x0 + TREE_CELL, z0 + TREE_CELL, 20) };
 }
 
 /** How closely a tree is surrounded, 0..31: crown widths of its neighbours within 21 m, each with the share of the crown that stands above the middle of this one. */

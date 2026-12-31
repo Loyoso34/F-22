@@ -1,6 +1,7 @@
 import * as THREE from 'three/webgpu';
 import { DEG, hyp } from '../core/math';
 import { LINE, SPOTS, SUPPORT } from '../world/design';
+import { HUB } from '../world/hub';
 import type { Airfield, Runway } from '../world/design';
 import type { SurfaceDeps } from '../world/terrain';
 import { groundLight } from '../world/terrain';
@@ -202,6 +203,21 @@ function sheet(sdf: Uint8Array, f: FieldFrame): THREE.BufferGeometry {
   return g;
 }
 let digits: THREE.DataTexture | null = null;
+/** Repaired places in asphalt, `q` in metres: rectangles of newer, darker mix with a sealed seam. `f`: size of a pixel. */
+const repairs = (q: N, f: N): N => {
+  const size = vec2(41, 13),
+    c = floor(q.div(size)).toVar(),
+    h = hash21(c.add(311)).toVar(),
+    k = fract(vec2(h.mul(917.3), h.mul(413.7))).toVar(),
+    d = abs(q.sub(c.add(k.mul(0.4).add(0.3)).mul(size))).sub(mix(vec2(2.5, 1.6), vec2(9, 3.7), fract(k.mul(7.7)))),
+    e = max(d.x, d.y).toVar(),
+    seam = saturate(float(0.07).sub(abs(e)).div(f).add(0.5)).mul(saturate(float(0.14).div(f)));
+  return saturate(e.negate().div(f).add(0.5))
+    .mul(fract(h.mul(57.1)).mul(0.16).add(0.1))
+    .max(seam.mul(0.45))
+    .mul(step(h, 0.15))
+    .oneMinus();
+};
 /**
  * Cracks in some of the slabs: one slightly crooked line from joint to joint, or a broken corner. A part of them is filled with bitumen.
  * q counts slabs of the given size in metres, f is the width of a pixel along both axes, bend a noise value.
@@ -357,6 +373,7 @@ export class AirfieldSurface {
                   .add(1),
               ),
           );
+        if (!conc && this.field.id === HUB.id) surf.mulAssign(repairs(vec2(a, b), max(fa, fb)));
         surf.mulAssign(
           cracks(
             conc ? vec2(b.div(7.62).add(0.5), a.div(6.1)) : vec2(b.div(7.6).add(0.5), a.div(17)),
@@ -590,6 +607,7 @@ export class AirfieldSurface {
           .mul(g1.r.sub(0.5).mul(0.16).add(g2.g.sub(0.5).mul(0.14)).add(1))
           .mul(j.mul(-0.62).add(1))
           .toVar();
+      if (this.field.id === HUB.id) alb.mulAssign(repairs(R, px));
       slab.mulAssign(
         smoothstep(0.56, 0.86, texture(noise, W.mul(1 / 27)).g)
           .mul(smoothstep(0.52, 0.78, g1.g))

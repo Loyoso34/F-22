@@ -90,7 +90,8 @@ function run(j: Job) {
       const d = plantCell(S, blocks, j.cx as number, j.cz as number);
       post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.pos.buffer, d.aux.buffer]);
     } else if (j.kind === 'road' || j.kind === 'bridge') {
-      const d = (j.kind === 'road' ? buildRoad : buildBridge)(S, j.path as number, j.n as number, j.lod as number),
+      const [path, n, lod] = [j.path, j.n, j.lod] as number[],
+        d = j.kind === 'road' ? buildRoad(S, path, n, lod, j.count as number) : buildBridge(S, path, n, lod),
         m = d.m && pack(d.m);
       post({ id: j.id, ...d, m, ms: performance.now() - t0 }, [
         d.lights.buffer,

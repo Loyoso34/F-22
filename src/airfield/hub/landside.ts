@@ -15,6 +15,7 @@ import { HUB, LAND } from '../../world/hub';
 import type { FieldBuild } from '../build';
 import type { Cluster, Ctx } from '../kit';
 import { canopy, lampPost, ramp } from './court';
+import { garden } from './garden';
 import { bus, car, catering } from './gear';
 import { BAYS, INK, Paint, SOLID } from './paint';
 import { band, board, letters, mix, rod, sheet, shelf } from './shapes';
@@ -500,31 +501,6 @@ function welcome(c: Ctx) {
 }
 
 /** Pond with a stone edge and a fountain. */
-function pond(c: Ctx, [X, Z, rx, rz]: readonly number[], seed: number) {
-  const { b } = c,
-    n = 40,
-    P = (k: number): P2[] =>
-      Array.from({ length: n }, (_, i) => {
-        const a = (i / n) * 2 * Math.PI,
-          q = 0.84 + 0.12 * Math.cos(2 * a + seed) + 0.07 * Math.sin(3 * a + seed * 2) + 0.03 * Math.cos(5 * a);
-        return [Math.cos(a) * rx * q * k, Math.sin(a) * rz * q * k];
-      });
-  at(c, X, Z, 0);
-  b.use(MAT.POOL, 47, 1);
-  fill(b, P(1), 0.3);
-  b.use(MAT.CONCRETE, 44, seed);
-  curb(b, inset(P(1), -1.1), 0, 0.48, 1.3);
-  b.use(MAT.CONCRETE, 60, seed);
-  b.more(() => {
-    for (let i = 0; i < 9; i++) {
-      const a = (i / 8) * 2 * Math.PI,
-        q = i < 8 ? 7 : 0;
-      b.cyl(Math.cos(a) * q - rx * 0.3, Math.sin(a) * q, 0.3, 0.06, 0.3, i < 8 ? 5 : 11, 6, false);
-    }
-  });
-  c.L.add(X - rx * 0.3, c.y + 1.2, Z, LC.white, 160);
-}
-
 export function landside(cluster: Cluster, decals: FieldBuild['decals']) {
   const g = new Paint(4000);
   for (const [i, p] of LAND.parks.entries()) {
@@ -537,7 +513,7 @@ export function landside(cluster: Cluster, decals: FieldBuild['decals']) {
   cluster(-3120, -6170, buses);
   cluster(-2376, -5636, fuel);
   cluster(-3166, HUB.z, welcome);
-  LAND.ponds.forEach((p, i) => cluster(p[0], p[1], (c) => pond(c, p, i + 2)));
+  garden(cluster, g);
   cluster(-3120, -5792, authority);
   cluster(-2752, -5790, business);
   // kitchen of the airlines: trucks for the aircraft on one side, deliveries on the other

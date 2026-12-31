@@ -517,6 +517,7 @@ export class Forest {
       new THREE.Vector3(0, (c.lo + c.hi) / 2, 0),
       hyp(S * 0.72, (c.hi - c.lo) / 2) + 12,
     );
+    (c.o as Placed).fit = ({ shore }) => !(shore && t.dry);
     c.o.visible = c.cast.visible = false;
     this.root.add(c.o, c.cast);
     this.place(c);

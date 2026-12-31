@@ -369,6 +369,19 @@ export class WorldShape {
     this.nearRiver(x, z, c.r, spacing);
     return this.finish(x, z, h, sx, sz, spacing, this.rb, this.rh, this.rl, c.f, c.a, c.road);
   }
+  /**
+   * Can things in a rectangle that rise to `h` metres be left out of what water mirrors? The view down to the edge of the water goes up as
+   * steeply behind it, and passes over what is lower and stands far back; the little that remains hides behind the first houses, and waves
+   * blur it away.
+   */
+  inlandOnly(x0: number, z0: number, x1: number, z1: number, h: number): boolean {
+    if (h > 120) return false;
+    const m = 300 + 15 * h,
+      s = Math.max(64, (x1 - x0) / 32);
+    for (let z = z0 - m; z <= z1 + m; z += s)
+      for (let x = x0 - m; x <= x1 + m; x += s) if (this.at(x, z, s) < (this.inland ? this.water : 0)) return false;
+    return true;
+  }
   /** Level of the nearest river or lake within `reach` metres of a point, or 0 where there is only the sea. */
   freshWater(x: number, z: number, reach: number): number {
     let b = reach,

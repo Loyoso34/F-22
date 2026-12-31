@@ -13,11 +13,12 @@ export class Clutter {
   constructor(readonly plain = false) {}
   /** buffer covering a point, with its frame set there */
   at(x: number, z: number, hdg = 0, y = 0): MeshBuf {
-    const i = Math.round(x / 400),
-      j = Math.round(z / 400),
+    const s = this.plain ? 640 : 400,
+      i = Math.round(x / s),
+      j = Math.round(z / s),
       k = i * 4096 + j;
     let c = this.m.get(k);
-    if (!c) this.m.set(k, (c = { x: i * 400, z: j * 400, b: new MeshBuf(1) }));
+    if (!c) this.m.set(k, (c = { x: i * s, z: j * s, b: new MeshBuf(1) }));
     c.b.frame(x - c.x, y, z - c.z, hdg);
     return c.b;
   }

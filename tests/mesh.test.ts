@@ -51,6 +51,36 @@ function tris(f: (b: MeshBuf) => void): T[] {
 }
 const dot = (a: number[], b: number[]) => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
 
+describe('a buffer that takes in another', () => {
+  const some = (x: number, seed: number) => {
+    const b = new MeshBuf(1);
+    b.frame(x, 0, 0, 0.3);
+    b.use(MAT.STUCCO, 4, seed);
+    b.box(0, 0, 8, 6, 0, 5);
+    b.more(() => {
+      for (let i = 0; i < 5; i++) b.whole(() => b.box(i, 1, 0.4, 0.4, 5, 5.4 + i * 0.2));
+    });
+    return b;
+  };
+  it('holds what both held, at the same places and in as many pieces', () => {
+    const far = [300, -170],
+      one = some(0, 1),
+      two = some(7, 2),
+      all = some(0, 1),
+      count = one.tris + two.tris;
+    all.take(two, far[0], far[1]);
+    expect(all.tris).toBe(count);
+    expect(all.reach).toBeGreaterThan(Math.hypot(...far));
+    const [a, b, m] = [one, two, all].map((q) => q.done('far')),
+      places = (d: typeof a, x = 0, z = 0) =>
+        Array.from(d.idx.slice(0, d.tris * 3), (v) =>
+          [d.pos[v * 4] + x * POS_K, d.pos[v * 4 + 1], d.pos[v * 4 + 2] + z * POS_K, d.ids[v * 4 + 2]].join(),
+        ).sort();
+    expect(places(m)).toEqual([...places(a), ...places(b, far[0], far[1])].sort());
+    expect(m.cuts!.length).toBe(a.cuts!.length);
+    expect(m.cuts!.at(-1)).toBe(m.tris * 3);
+  });
+});
 describe('mesh primitives face outwards', () => {
   const solids: Record<string, [(b: MeshBuf) => void, number[]]> = {
     box: [(b) => b.box(0, 0, 2, 3, 0, 1, true, true), [0, 0.5, 0]],
@@ -145,7 +175,14 @@ describe('vehicles are closed the right way round', () => {
 });
 const stub = (b: MeshBuf): Build => ({ b, lod: 0, lights: new LightList(), solid() {}, light() {} });
 describe('nobody can look into a model from outside', () => {
-  const field = { at: () => 3, inland: false, fields: [], fills: [], water: 0 } as unknown as WorldShape;
+  const field = {
+    at: () => 3,
+    inland: false,
+    fields: [],
+    fills: [],
+    water: 0,
+    inlandOnly: () => true,
+  } as unknown as WorldShape;
   const seen = (f: (b: MeshBuf) => void, limit = 2.6) => {
     const b = new MeshBuf(1);
     b.frame(0, 0, 0, 0);

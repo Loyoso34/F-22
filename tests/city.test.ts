@@ -65,7 +65,7 @@ function world() {
   const drawn = (angle = 0.0012, stretch = 1, width = 0) => {
     const o: { name: string; n: number; from: number; g: THREE.BufferGeometry; free: boolean; x: number; z: number }[] =
         [],
-      into: Sight = { width, angle, stretch };
+      into: Sight = { width, angle, stretch, shore: false };
     for (const c of (e.scene.getObjectByName('city') as Placed).shown!) {
       const m = c.children[0] as THREE.Mesh & Placed;
       expect(c.visible && m.visible).toBe(true);

@@ -152,6 +152,8 @@ const S = {
   'p.skyline': ['Downtown Skyline Flight', '\u015eehir Silueti'],
   'p.islands': ['Tropical Island Exploration', 'Tropik Adalar'],
   'p.coastal': ['Coastal Low-Level Flight', 'K\u0131y\u0131 Boyunca Al\u00e7ak U\u00e7u\u015f'],
+  'p.arrival': ['City Airport Landing', '\u015eehir Havaliman\u0131na \u0130ni\u015f'],
+  'p.departure': ['City Airport Takeoff', '\u015eehir Havaliman\u0131ndan Kalk\u0131\u015f'],
   'd.cold': [
     'Bring a silent jet to life, switch by switch, then taxi to runway 09R.',
     'Sessiz jeti anahtar anahtar uyand\u0131r\u0131n, sonra 09R pistine taksi yap\u0131n.',
@@ -203,6 +205,14 @@ const S = {
   'd.coastal': [
     'Down the beach at two hundred and fifty feet in the morning sun.',
     'Sabah g\u00fcne\u015finde sahil boyunca 75 metrede.',
+  ],
+  'd.arrival': [
+    'Three-degree final to runway 27L of Meridian International, the towers of downtown off the left wing.',
+    'Meridian Uluslararas\u0131 Havaliman\u0131, 27L pistine son yakla\u015fma; sol kanad\u0131n \u00f6tesinde g\u00f6kdelenler.',
+  ],
+  'd.departure': [
+    'Runway 09R of Meridian International: full power, straight towards the bay with downtown to your right.',
+    'Meridian Uluslararas\u0131 Havaliman\u0131, 09R pisti: tam g\u00fc\u00e7le k\u00f6rfeze do\u011fru, \u015fehir merkezi sa\u011f\u0131n\u0131zda.',
   ],
   abouttext: [
     'An original flight simulator of the F-22A. Aircraft dimensions and thrust class follow published manufacturer and U.S. Air Force data; aerodynamics and control laws are this project\u2019s own engineering estimates, not the real aircraft\u2019s. The world is fictional.',

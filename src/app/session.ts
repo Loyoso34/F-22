@@ -400,7 +400,8 @@ export class Session {
       });
     for (const f of this.followers) f.update(v, this, fdt, live);
     w.update(dt, this.time);
-    e.mirror.seen = w.watery || (e.frame.wet.value as number) > 0.02;
+    e.mirror.shore = (e.frame.wet.value as number) <= 0.02;
+    e.mirror.seen = w.watery || !e.mirror.shore;
     if (draw) e.render(dt, this.time);
   }
   /** Height of the water around the camera, looked up now and then. */

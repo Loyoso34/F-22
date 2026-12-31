@@ -32,6 +32,8 @@ export interface FieldBuild {
     r0?: number;
     /** see `MeshBuf.scale`, 1 if missing */
     scale?: number;
+    /** see `WorldShape.inlandOnly` */
+    dry?: boolean;
   }[];
   /** fence: segments as for makeWires, in clusters */
   wires: { x: number; z: number; w: Float32Array }[];
@@ -61,7 +63,8 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
     parts: FieldBuild['parts'] = [],
     decals: FieldBuild['decals'] = [],
     y = a.elev;
-  const distant: FieldBuild['parts'] = [];
+  const distant: FieldBuild['parts'] = [],
+    apart: Apart[] = [];
   const D = (x: number, z: number) => {
     const i = Math.round((x - fr.x0) / SDF_CELL - 0.5),
       j = Math.round((z - fr.z0) / SDF_CELL - 0.5);
@@ -74,11 +77,7 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
     f({ b, far: fb, skip, L, S, M, ox: x, oz: z, y });
     if (b.empty) return;
     if (big) {
-      // its pieces come and go one by one as they get large enough to be seen
-      const m = b.done('far');
-      parts.push({ x, z, m, r: 14000 });
-      const far = coarse(m, 150);
-      if (far.tris) distant.push({ x, z, m: far, r0: 14000, r: 14000 });
+      apart.push({ x, z, b });
       return;
     }
     // from afar without the details that would be smaller than a pixel
@@ -106,6 +105,13 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
   } else if (a.id === 'solana') airport(a, cluster, decals);
   else if (a.id === HUB.id) hub(cluster, decals);
   else lake(a, cluster);
+  for (const { x, z, b } of bundle(apart)) {
+    // its pieces come and go one by one as they get large enough to be seen
+    const m = b.done('far'),
+      far = coarse(m, 150);
+    parts.push({ x, z, m, r: 14000 });
+    if (far.tris) distant.push({ x, z, m: far, r0: 14000, r: 14000 });
+  }
   const near = (l: LightList) => {
       const d = l.done();
       for (let i = 0; i < d.length; i += LIGHT_STRIDE) {
@@ -122,10 +128,14 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
     const reach = Math.max(...distant.map((p) => hyp(p.x - lx, p.z - lz)));
     parts.push({ x: lx, z: lz, m: all, r0: 14000 - reach, r: 45000, scale: 16 });
   }
+  for (const p of parts) {
+    const r = p.m.rad;
+    p.dry = shape.inlandOnly(p.x - r, p.z - r, p.x + r, p.z + r, p.m.top ?? 1e9);
+  }
   return {
     sdf,
     parts,
-    decals,
+    decals: laid(decals),
     wires: clusters(cl.wires, a.elev),
     lights: ld,
     signals: big ? near(P) : new Float32Array(0),
@@ -134,6 +144,41 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
     solids: S,
     glow: glowMap(fr, M),
   };
+}
+interface Apart {
+  x: number;
+  z: number;
+  b: MeshBuf;
+}
+/** Every mesh costs a call to draw it, however small it is: what stands close together shares one, as long as it stays small enough to be left out of view. */
+function bundle(all: Apart[]): Apart[] {
+  const out: (Apart & { r: number })[] = [];
+  for (const a of all.sort((p, q) => q.b.tris - p.b.tris)) {
+    const { tris: n, reach: r } = a.b;
+    let best: (typeof out)[number] | null = null,
+      least = 340;
+    for (const o of out) {
+      const d = hyp(a.x - o.x, a.z - o.z) + r;
+      if (o.r > 340 || d >= least || (n > 1000 && o.b.tris + n > 16000)) continue;
+      best = o;
+      least = d;
+    }
+    if (best) {
+      best.b.take(a.b, a.x - best.x, a.z - best.z);
+      best.r = Math.max(best.r, least);
+    } else out.push({ ...a, r });
+  }
+  return out;
+}
+/** Lines that were painted square by square, but for different purposes, in one mesh for each square. */
+function laid(all: FieldBuild['decals']): FieldBuild['decals'] {
+  const at = new Map<string, FieldBuild['decals'][number]>();
+  for (const d of all) {
+    const k = [d.x, d.z, d.scale].join(),
+      o = at.get(k);
+    at.set(k, o ? { ...o, m: join(o.m, d.m), r: Math.max(o.r ?? 9000, d.r ?? 9000) } : d);
+  }
+  return [...at.values()];
 }
 /** Is a place in one of the streets of the city? */
 function streets(S: WorldShape) {

@@ -57,6 +57,7 @@ interface Piece extends Stocked {
   /** metres to the nearest point it can have */
   d: number;
   o: THREE.Group | null;
+  dry?: boolean;
   /** not there, in the line for the graphics processor, being handed over, ready */
   state: 0 | 1 | 2 | 3;
   rung?: Uint8Array;
@@ -128,6 +129,7 @@ export class Airfields {
           z: p.z,
           r: p.r,
           r0: p.r0 ?? 0,
+          dry: p.dry,
           d: 0,
           o: null,
           state: 0,
@@ -237,8 +239,9 @@ export class Airfields {
     }
   }
   /** Before a piece is drawn into a picture: leave out what cannot be made out in it. */
-  private fits(p: Piece, { geometry: g }: THREE.Mesh, { width, angle, stretch }: Sight): boolean {
+  private fits(p: Piece, { geometry: g }: THREE.Mesh, { width, angle, stretch, shore }: Sight): boolean {
     if (p.state !== 3) return true;
+    if (shore && p.dry) return false;
     if (!p.rung) g.drawRange.count = Infinity;
     else g.drawRange.count = p.m.cuts![p.rung[degree(SPECK * (width + angle * p.d * stretch) ** 2)]];
     return g.drawRange.count > 0;

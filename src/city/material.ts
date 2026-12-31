@@ -972,10 +972,30 @@ export class StructureKit {
           rough.assign(0.95);
         })
         .ElseIf(is(MAT.POOL), () => {
+          // ripples of three sizes, across each other; each is gone before one can see that it repeats
           const t = F.time,
-            w1 = texture(noise, W.xz.mul(repeats(5.3)).add(vec2(t.mul(0.03), t.mul(0.021)))).rg.sub(0.5),
-            ca = texture(noise, W.xz.mul(repeats(2.9)).add(vec2(t.mul(-0.03), t.mul(0.04)))).b;
-          n.assign(normalize(vec3(w1.x.mul(0.1), 1, w1.y.mul(0.1))));
+            px = max(fu, fv),
+            w1 = texture(noise, W.xz.mul(repeats(5.3)).add(vec2(t.mul(0.03), t.mul(0.021))))
+              .rg.sub(0.5)
+              .mul(smoothstep(0.3, 0.1, px))
+              .toVar(),
+            w2 = texture(
+              noise,
+              vec2(W.z, W.x.negate())
+                .mul(repeats(19.7))
+                .add(vec2(t.mul(0.011), t.mul(-0.017))),
+            )
+              .gb.sub(0.5)
+              .mul(smoothstep(1.1, 0.36, px))
+              .mul(0.5),
+            w3 = texture(noise, vec2(W.x.add(W.z), W.z.sub(W.x)).mul(repeats(113)).add(t.mul(0.003))).rgb.sub(0.5),
+            ca = texture(noise, W.xz.mul(repeats(2.9)).add(vec2(t.mul(-0.03), t.mul(0.04))))
+              .b.sub(0.5)
+              .mul(smoothstep(0.17, 0.05, px))
+              .add(w3.z.mul(0.4))
+              .add(0.5),
+            slope = w1.add(w2).add(w3.xy.mul(0.25)).mul(0.07);
+          n.assign(normalize(vec3(slope.x, 1, slope.y)));
           // ext 1, pools of towers: tiles shimmer through the water near by
           const water = select(id.y.greaterThan(45.5), col, vec3(0.1, 0.4, 0.46)),
             tile = W.xz.div(0.3).add(w1.mul(1.4)).toVar(),

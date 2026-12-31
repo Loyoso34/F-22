@@ -11,7 +11,7 @@ import { room, surplus } from '../world/stock';
 import type { Stocked } from '../world/stock';
 import type { World } from '../world/world';
 import type { StructureKit } from './material';
-import { roadLamps } from './roadmesh';
+import { LONG_K, roadLamps } from './roadmesh';
 import type { Sent } from './mesh';
 import type { RoadOut } from './roadmesh';
 import type { Traffic } from './traffic';
@@ -30,6 +30,8 @@ interface Part extends Stocked {
 interface Item {
   path: Path;
   sec: number;
+  /** how many stretches it consists of; more than one from afar */
+  count: number;
   bridge: number;
   x: number;
   y: number;
@@ -39,7 +41,16 @@ interface Item {
   /** drawn within this distance; ground roads are painted on the terrain beyond it */
   far: number;
   lods: Part[];
+  /** the row it belongs to, which is drawn in its place from afar */
+  row?: Row;
 }
+/** Raised roads far away are nothing but long bands: up to ROW stretches of one share a mesh as long as the nearest point is beyond `LAMPS`. */
+interface Row extends Item {
+  parts: Item[];
+  /** is drawn at present, and all that belongs to it is not */
+  on: boolean;
+}
+const ROW = 5;
 /** Roads carry lamps of their own up to this distance. */
 const LAMPS = 4200;
 /** Room for stretches that are out of use. */
@@ -61,6 +72,7 @@ export class Highways {
   detail = 1;
   loading = 0;
   private readonly items: Item[] = [];
+  private readonly rows: Row[] = [];
   private readonly root: Placed = Object.assign(new THREE.Group(), { shown: [] });
   private readonly wire: THREE.NodeMaterial;
   private readonly shown: Part[] = [];
@@ -92,6 +104,7 @@ export class Highways {
         this.items.push({
           path: p,
           sec: s,
+          count: 1,
           bridge: -1,
           x: p.x[c],
           y: p.y[c],
@@ -102,12 +115,14 @@ export class Highways {
           lods: [part(), part(), part()],
         });
       }
+      this.gather(p);
       p.bridges.forEach((b, k) => {
         if (b.type === 'girder') return;
         const c = Math.round((b.i0 + b.i1) / 2);
         this.items.push({
           path: p,
           sec: 0,
+          count: 1,
           bridge: k,
           x: p.x[c],
           y: p.y[c],
@@ -127,12 +142,28 @@ export class Highways {
     this.root.add(this.afar);
     const settle = (o: V3) => {
       put(this.afar, -o[0], 0, -o[2]);
-      for (const i of this.items) for (const p of i.lods) this.place(i, p);
+      for (const l of [this.items, this.rows]) for (const i of l) for (const p of i.lods) this.place(i, p);
     };
     settle(w.e.origin);
     w.e.onOrigin.push(settle);
     w.onUpdate.push((c) => this.update(c));
     w.solids.push((x, y, z) => this.hit(x, y, z));
+  }
+  /** Finds the rows among the stretches of a road. */
+  private gather(p: Path) {
+    const all = this.items.filter((i) => i.path === p);
+    for (let a = 0, e; a < all.length; a = e) {
+      const { up, far } = all[a];
+      for (e = a + 1; e < all.length && e < a + ROW && up && all[e].up && all[e].far === far;) e++;
+      const parts = all.slice(a, e);
+      if (parts.length < 2) continue;
+      const c = Math.min(p.n - 1, all[a].sec * SEC + (SEC * parts.length) / 2),
+        [x, y, z] = [p.x[c], p.y[c], p.z[c]],
+        r = Math.max(...parts.map((i) => hyp3(i.x - x, i.y - y, i.z - z) + i.r)),
+        row: Row = { ...all[a], x, y, z, r, count: parts.length, lods: [part()], parts, on: false };
+      for (const i of parts) i.row = row;
+      this.rows.push(row);
+    }
   }
   private place(i: Item, p: Part) {
     const o = this.w.e.origin;
@@ -150,7 +181,7 @@ export class Highways {
     this.loading++;
     const big = i.bridge >= 0;
     this.w.pool.run<Sent<RoadOut>>(
-      { kind: big ? 'bridge' : 'road', path: i.path.id, n: big ? i.bridge : i.sec, lod } as never,
+      { kind: big ? 'bridge' : 'road', path: i.path.id, n: big ? i.bridge : i.sec, lod, count: i.count } as never,
       () => (this.w.clock - p.used > 0.7 ? -1 : 3.02e5 - d * 0.3),
       (r) => {
         this.loading--;
@@ -161,7 +192,10 @@ export class Highways {
         p.x = i.x;
         p.y = r.m?.y ?? 0;
         p.z = i.z;
-        const g = r.m ? this.kit.make(r.m, big ? 8 : 1, 'road' + lod, big || lod < 2) : new THREE.Group();
+        const g = r.m
+          ? this.kit.make(r.m, big ? 8 : i.count > 1 ? LONG_K : 1, 'road' + lod, big || lod < 2)
+          : new THREE.Group();
+        if (r.dry) for (const m of g.children) (m as Placed).fit = ({ shore }) => !shore;
         if (r.wires.length) g.add(makeWires(r.wires, this.wire, i.r + 300));
         if (g.children.length) {
           p.o = g;
@@ -182,6 +216,16 @@ export class Highways {
       },
     );
   }
+  /** Metres from the camera to the nearest point of a stretch of road. */
+  private metres(i: Item) {
+    const c = this.cam;
+    return Math.max(0, hyp3(i.x - c[0], i.y - c[1], i.z - c[2]) - i.r);
+  }
+  private lod(i: Item, d: number) {
+    const k = this.detail;
+    if (i.bridge >= 0) return d < 4500 * k ? 0 : 1;
+    return d < 700 * k ? 0 : d < LAMPS * k || !i.up ? 1 : 2;
+  }
   private update(c: V3) {
     this.tick++;
     this.cam[0] = c[0];
@@ -200,14 +244,7 @@ export class Highways {
     if (night) seen.push(this.afar);
     // every lamp nearer than this belongs to a stretch of road that is drawn with its lamps, see `lod` below
     this.sprites.reach.value = LAMPS * k - 100;
-    for (const i of this.items) {
-      const d = Math.max(0, hyp3(i.x - c[0], i.y - c[1], i.z - c[2]) - i.r),
-        big = i.bridge >= 0;
-      if (d > i.far * (i.far < 50000 ? k : 1)) continue;
-      const lod = big ? (d < 4500 * k ? 0 : 1) : d < 700 * k ? 0 : d < LAMPS * k || !i.up ? 1 : 2;
-      let p: Part | null = this.want(i, lod, d) ? i.lods[lod] : null;
-      if (!p) p = i.lods.find((q) => q.state === 2) ?? null;
-      if (!p) continue;
+    const show = (p: Part) => {
       p.used = this.w.clock;
       if (p.o) {
         p.o.visible = true;
@@ -218,6 +255,31 @@ export class Highways {
         seen.push(p.lamps);
       }
       this.shown.push(p);
+    };
+    for (const r of this.rows) {
+      const d = this.metres(r);
+      r.on = false;
+      if (d > r.far * (r.far < 50000 ? k : 1)) continue;
+      // on the way in the row stays until all its stretches are there
+      let all = d < LAMPS * k + 700;
+      if (all) for (const i of r.parts) all = this.want(i, this.lod(i, this.metres(i)), d) && all;
+      const there = d < LAMPS * k ? r.lods[0].state === 2 : this.want(r, 0, d);
+      if (there && (d > LAMPS * k || !all)) {
+        r.on = true;
+        show(r.lods[0]);
+      }
+    }
+    for (const i of this.items) {
+      if (i.row?.on) continue;
+      const d = this.metres(i),
+        big = i.bridge >= 0;
+      if (d > i.far * (i.far < 50000 ? k : 1)) continue;
+      const lod = this.lod(i, d);
+      // as long as a row is on its way, whatever is there of its stretches stands in for it
+      let p: Part | null = (i.row && lod === 2 ? i.lods[lod].state === 2 : this.want(i, lod, d)) ? i.lods[lod] : null;
+      if (!p) p = i.lods.find((q) => q.state === 2) ?? null;
+      if (!p) continue;
+      show(p);
       if (!big && d < 2400) this.traffic.show(p);
     }
     if (this.tick % 12 === 0)

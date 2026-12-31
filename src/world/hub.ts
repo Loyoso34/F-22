@@ -30,7 +30,17 @@ export const HUB = {
   gate: -2950,
   /** the control tower */
   tower: [-3590, -5950] as Pt,
+  /** where the garden between the arms of the road begins; it ends at the tower */
+  garden: -3180,
 } as const;
+/** The basins of the garden: from, to (metres west of its beginning), half their width. */
+export const BASINS = [
+  [36, 108, 6],
+  [120, 204, 8],
+  [216, 316, 10],
+] as const;
+/** Half the width of the garden, `t` metres west of its beginning. */
+export const verge = (t: number) => Math.min(91, 29.5 + t * 0.2506);
 
 /** Middle lines of the runways and of the taxiways beside them. */
 export const LANES = {
@@ -143,8 +153,9 @@ export const HUB_TREES: [number, number, number, number][] = (() => {
     },
     add = (x: number, z: number, kind: number, lo: number, hi: number) =>
       o.push([Math.round(x * 10) / 10, Math.round(z * 10) / 10, lo + (hi - lo) * rnd(x * 0.37 + z * 1.91), kind]);
-  // boulevard between the garages and the ring around the station
-  for (let x = -3976; x < -3652; x += 13.5) for (const s of [-1, 1]) add(x, HUB.z + s * 13, 3, 14, 17);
+  // boulevard between the garages, except in front of their stair towers, and the ring around the station
+  for (let x = -3976; x < -3652; x += 13.5)
+    if (Math.abs(x - HUB.x - 145) > 7) for (const s of [-1, 1]) add(x, HUB.z + s * 13, 3, 14, 17);
   for (let a = 186; a <= 354; a += 6) {
     const near = Math.min(...[180, 225, 270, 315, 360].map((v) => Math.abs(v - a)));
     if (near < 4) continue;
@@ -157,12 +168,21 @@ export const HUB_TREES: [number, number, number, number][] = (() => {
   for (const z of [LAND.north, LAND.south])
     for (let x = LAND.turn + 30; x < -2090; x += 24)
       for (const s of [-1, 1]) add(x, z + s * 11.5, x % 48 ? 3 : 2, 11, 15);
-  // wedge between the arms of the upper road, west of the point where they part
-  for (let i = 0; i < 60; i++) {
-    const x = -3120 - rnd(i) * 400,
-      open = Math.min(78, 14 + (-3100 - x) * 0.19);
-    if (Math.abs(x + 3590) < 40) continue;
-    add(x, HUB.z + (rnd(i + 99) * 2 - 1) * open * 0.8, i % 3 ? 2 : 0, 9, 14);
+  // garden: royal palms beside the basins, others between its beds and along the road
+  for (const s of [-1, 1]) {
+    for (const [a, e, w] of BASINS)
+      for (let t = a + 5; t < e; t += 12) add(HUB.garden - t, HUB.z + s * (w + 10.6), 3, 13 + w / 4, 14.5 + w / 4);
+    for (let i = 0; i < 9; i++) {
+      const t = 76.7 + i * 29.5,
+        far = verge(t) - 9;
+      for (let k = 0; k < Math.floor((far - 24) / 11); k++)
+        add(HUB.garden - t + 5 * rnd(i * 7 + k + s), HUB.z + s * (29 + k * 11), (i + k) % 4 ? 2 : 0, 8, 13);
+    }
+    for (let t = -20; t < 380; t += 14) {
+      if (t > 20) add(HUB.garden - t, HUB.z + s * (verge(t) - 5.5), 3, 11, 13);
+      // and outside of its upper arm
+      add(HUB.garden - t, HUB.z + s * Math.min(127, 63 + t * 0.2624), 3, 13, 16);
+    }
   }
   // around the ponds, hotel, offices; a grove at the edge of the city
   for (const [x, z, a, b] of LAND.ponds)
@@ -174,7 +194,10 @@ export const HUB_TREES: [number, number, number, number][] = (() => {
   for (let i = 0; i < 90; i++) add(-2235 + rnd(i + 300) * 150, -6600 + rnd(i + 400) * 300, i % 3 ? 0 : 2, 9, 15);
   for (let i = 0; i < 34; i++) add(-2968 + rnd(i + 500) * 412, -6066 + rnd(i + 600) * 60, [2, 3, 0][i % 3], 10, 16);
   for (let i = 0; i < 44; i++) add(-3236 + rnd(i + 700) * 690, -5905 + rnd(i + 800) * 44, [2, 0, 3][i % 3], 9, 15);
-  return o;
+  // none in the ways in and in the yards that open to a street
+  return o.filter(
+    ([x, z]) => !LAND.paved.some((p) => x > p[0] - 1.5 && z > p[1] - 1.5 && x < p[2] + 1.5 && z < p[3] + 1.5),
+  );
 })();
 
 export const HUB_FIELD: Airfield = {

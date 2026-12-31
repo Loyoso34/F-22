@@ -68,6 +68,8 @@ export class Mirror {
   ceiling = 2600;
   /** something in view may show this picture: water, or wet pavement */
   seen = true;
+  /** no ground is wet enough to show it, only water */
+  shore = false;
   /** height of the reflecting surface, set by `follow` */
   plane = 0;
   private fade = 1;
@@ -139,7 +141,7 @@ export class Mirror {
     toneWeight.value = 0;
     toneCap.value = 5;
     r.setClearColor(0x000000, 0);
-    e.view(0, e.frame.pixel.value as number, 1.4);
+    e.view(0, e.frame.pixel.value as number, 1.4, this.shore);
     draw(r, this.target, e.scene, cam);
     mirrored.value = 0;
     toneWeight.value = tw;

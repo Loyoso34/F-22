@@ -44,6 +44,7 @@ interface Node extends Stocked {
   d: number;
   top?: number;
   heavy?: boolean;
+  dry?: boolean;
 }
 const EMPTY = new Float32Array(0),
   cellAt = (i: number, j: number) => (i + 2048) * 4096 + j + 2048;
@@ -178,6 +179,7 @@ export class City {
           n.rung = n.cuts && rungs(n.cuts);
           n.rough = r.m.rough;
           n.heavy = r.heavy;
+          n.dry = r.dry;
           if (n.lv === BALCONIES) n.body.layers.disable(LAYER.MIRROR);
           else if (n.lv < 2 && r.m.top !== undefined)
             this.peaks.set(Math.floor(n.key / 8), r.m.top - Math.max(0, this.w.shape.base(n.x, n.z)));
@@ -394,8 +396,9 @@ export class City {
       for (const n of surplus(this.nodes.values(), this.w.clock, SPARE)) if (n.state !== 1) this.drop(n);
   }
   /** Before a cell is drawn into a picture: leave out what cannot be made out in it. False if nothing remains. */
-  private fits(n: Node, { width, angle, stretch }: Sight): boolean {
+  private fits(n: Node, { width, angle, stretch, shore }: Sight): boolean {
     if (n.state !== 2) return true;
+    if (shore && n.dry) return false;
     const g = n.body!.geometry,
       into = g.drawRange;
     into.start = 0;

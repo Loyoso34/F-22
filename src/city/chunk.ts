@@ -41,6 +41,8 @@ export interface ChunkOut {
   parked: Float32Array;
   /** a breakwater or the like, whose stones cost far more than what stands for them in the next coarser mesh */
   heavy?: boolean;
+  /** see `WorldShape.inlandOnly` */
+  dry?: boolean;
 }
 const W: number[] = [0, 0],
   A: number[] = [0, 0],
@@ -175,6 +177,7 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
     return { m, solids: none(), lights: none(), cars: none(), parked: none() };
   }
   if (m && !level) m = withRough(m, S, map, cx, cz);
+  const half = CELL[level] / 2;
   return {
     m,
     solids: new Float32Array(q.solids),
@@ -182,6 +185,7 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
     cars: q.cars.done(),
     parked: new Float32Array(q.parked),
     heavy,
+    dry: !!m && S.inlandOnly(cx - half, cz - half, cx + half, cz + half, (m.top ?? 1e9) - Math.max(0, S.base(cx, cz))),
   };
 }
 /** Pieces of fewer square metres are missing in the rough shapes. */

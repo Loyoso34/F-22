@@ -15,19 +15,23 @@ export interface RoadOut {
   wires: Float32Array;
   solids: Float32Array;
   cars: Float32Array;
+  /** see `WorldShape.inlandOnly` */
+  dry?: boolean;
 }
 /** Positions of the towers as fractions of the bridge length. */
 export const TOWERS = { suspension: [0.27, 0.73], cable: [0.3, 0.7] } as const;
 
-/** One streamed stretch of road, relative to its middle sample. */
-export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): RoadOut {
+/** Metres per unit of the positions in several stretches of road that share a mesh. */
+export const LONG_K = 8;
+/** One streamed stretch of road, or `count` of them in one mesh, relative to its middle sample. */
+export function buildRoad(S: WorldShape, id: number, sec: number, lod: number, count = 1): RoadOut {
   const p = S.roads.paths[id],
     i0 = sec * SEC,
-    i1 = Math.min(p.n - 1, i0 + SEC),
-    c = Math.min(p.n - 1, i0 + SEC / 2),
+    i1 = Math.min(p.n - 1, i0 + SEC * count),
+    c = Math.min(p.n - 1, i0 + (SEC * count) / 2),
     cx = p.x[c],
     cz = p.z[c],
-    b = new MeshBuf(1),
+    b = new MeshBuf(count > 1 ? LONG_K : 1),
     lights = new LightList(),
     st = [1, 2, 4][lod],
     h = p.w / 2,
@@ -174,12 +178,21 @@ export function buildRoad(S: WorldShape, id: number, sec: number, lod: number): 
     if (p.mode[i] === 2) for (const d of [1, -1]) if (p.mode[i - d] !== 2) portal(b, lights, p, i, d, cx, cz, lod);
   const cars = new Slots();
   if (lod < 2) laneSlots(cars, p, p.s[i0], i1 === p.n - 1 ? p.len : p.s[i1], cx, cz);
+  let [x0, x1, z0, z1, high] = [1e9, -1e9, 1e9, -1e9, 0];
+  for (let i = i0; i <= i1; i++) {
+    x0 = Math.min(x0, p.x[i]);
+    x1 = Math.max(x1, p.x[i]);
+    z0 = Math.min(z0, p.z[i]);
+    z1 = Math.max(z1, p.z[i]);
+    high = Math.max(high, p.y[i] - p.g[i]);
+  }
   return {
     m: b.empty ? null : b.done(),
     lights: lights.done(),
     wires: new Float32Array(0),
     solids: new Float32Array(0),
     cars: cars.done(),
+    dry: S.inlandOnly(x0, z0, x1, z1, high + 2),
   };
 }
 /** Traffic lanes whose slots start between two distances along a road. `far`: a thin selection for distant lights. */

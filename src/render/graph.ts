@@ -3,12 +3,14 @@ import * as THREE from 'three/webgpu';
 type Args = Parameters<THREE.StandardDrawingPipeline['project']>;
 /**
  * How large things are in a picture: its points are `width` metres wide, and `angle` metres more for every metre of distance. Where details
- * would be lost anyway, things may be treated as if they were `stretch` times as far away.
+ * would be lost anyway, things may be treated as if they were `stretch` times as far away. `shore`: it is seen in water and nowhere else, so
+ * what stands far from any can stay out of it.
  */
 export interface Sight {
   width: number;
   angle: number;
   stretch: number;
+  shore: boolean;
 }
 /** What the walk through the scene knows about an object, beyond what three.js does. */
 export interface Placed extends THREE.Object3D {
@@ -75,7 +77,7 @@ class Found {
  * from one frame to the next. Other scenes are handled by three.js as usual.
  */
 export class Views extends THREE.StandardDrawingPipeline {
-  readonly sight: Sight = { width: 0, angle: 0, stretch: 1 };
+  readonly sight: Sight = { width: 0, angle: 0, stretch: 1, shore: false };
   private scene: THREE.Object3D | null = null;
   private readonly rest = new Found();
   private readonly all: Found[] = [];

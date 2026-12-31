@@ -181,8 +181,8 @@ describe('the views of a picture', () => {
     v.sight.angle = 0.2;
     expect(seen()).toEqual(['thing2', 'thing0']);
     expect(asked).toEqual([
-      { width: 3, angle: 0.05, stretch: 1.4 },
-      { width: 3, angle: 0.2, stretch: 1.4 },
+      { width: 3, angle: 0.05, stretch: 1.4, shore: false },
+      { width: 3, angle: 0.2, stretch: 1.4, shore: false },
     ]);
     // nobody asks about a thing behind the camera
     things[1].position.z = 50;

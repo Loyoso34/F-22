@@ -105,7 +105,8 @@ export const PALETTE: [number, number, number][] = [
   [0.045, 0.12, 0.25],
   [0.39, 0.155, 0.085],
   [0.73, 0.7, 0.64],
-  [0.35, 0.36, 0.37], // 56 blue mosaic, court green, court blue, clay, warm white, zinc
+  [0.35, 0.36, 0.37],
+  [0.19, 0.05, 0.1], // 56 blue mosaic, court green, court blue, clay, warm white, zinc, flowers
 ];
 const N0 = 4096;
 /**
@@ -591,6 +592,34 @@ export class MeshBuf {
   }
   get empty() {
     return this.ni === 0;
+  }
+  get tris() {
+    return this.ni / 3;
+  }
+  /** Metres from the origin to the farthest vertex. */
+  get reach() {
+    return reach(this.p, this.nv, this.scale);
+  }
+  /** Adds all that another buffer of the same scale holds, whose origin lies `x`, `z` metres from the one of this. */
+  take(o: MeshBuf, x: number, z: number) {
+    const { nv, ni } = this,
+      dx = Math.round((x * POS_K) / this.scale),
+      dz = Math.round((z * POS_K) / this.scale);
+    this.nv += o.nv;
+    this.ni += o.ni;
+    while ((this.nv + 8) * 4 > this.p.length || this.ni + 36 > this.i.length) this.grow();
+    this.p.set(o.p.subarray(0, o.nv * 4), nv * 4);
+    for (let i = nv * 4; i < this.nv * 4; i += 4) {
+      this.p[i] += dx;
+      this.p[i + 2] += dz;
+    }
+    this.n.set(o.n.subarray(0, o.nv * 4), nv * 4);
+    this.t.set(o.t.subarray(0, o.nv * 2), nv * 2);
+    this.d.set(o.d.subarray(0, o.nv * 4), nv * 4);
+    for (let i = 0; i < o.ni; i++) this.i[ni + i] = o.i[i] + nv;
+    this.pieces.push(ni, ...o.pieces.map((p) => p + ni));
+    this.kinds.push(MAIN, ...o.kinds);
+    this.loose = false;
   }
   /**
    * Sorts the pieces so that a mesh can be drawn more or less fully by drawing more or less of its indices. What the next coarser mesh

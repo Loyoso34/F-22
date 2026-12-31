@@ -775,7 +775,8 @@ export function support(cluster: Cluster, decals: FieldBuild['decals']) {
         c.L.add(X, c.y + 2.9, z + 34, LC.red, 40);
       });
       const t = x - k * (r.len / 2 - 310),
-        s = z + (r.id === 'c' ? 1 : r.id === 'n' ? -1 : 1) * 122;
+        // beside the middle runway there is a taxiway on either side: its masts stand between them and the runway
+        s = z + (r.id === 'c' ? 95 : r.id === 'n' ? -122 : 122);
       cluster(t, s, (c) => {
         const { b } = c;
         b.frame(-c.ox, 0, -c.oz, 0);

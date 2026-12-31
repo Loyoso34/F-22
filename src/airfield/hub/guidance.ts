@@ -7,6 +7,7 @@ import type { Airfield, Runway } from '../../world/design';
 import type { FieldBuild } from '../build';
 import { lettering, remaining } from '../detail';
 import type { Clutter } from '../detail';
+import { exitLine } from '../markings';
 import { INK, Paint } from './paint';
 
 interface Way {
@@ -14,6 +15,8 @@ interface Way {
   w: number;
   rapid: boolean;
   p: number[][];
+  /** the middle line as painted */
+  line: number[][];
 }
 type Dist = (x: number, z: number) => number;
 /** Text, colour of the panel and of the letters: runways ahead in white on red, the way one is on in yellow on black, others in black on yellow. */
@@ -95,6 +98,7 @@ export function guidance(a: Airfield, c: Clutter, L: LightList, decals: FieldBui
       w: t.w,
       rapid: !!t.rapid,
       p: t.pts.map((p) => [p[0] * 1000, p[1] * 1000]),
+      line: t.rapid ? exitLine(a, t) : t.pts.map((p) => [p[0] * 1000, p[1] * 1000]),
     })),
     free = (x: number, z: number) => D(x, z) < 0.5,
     /** a row of panels beside a way, `side` -1 to the left; false if there is pavement */
@@ -237,9 +241,9 @@ export function guidance(a: Airfield, c: Clutter, L: LightList, decals: FieldBui
       let next = w.rapid ? 6 : step / 2,
         s0 = 0,
         n = 0;
-      for (let i = 1; i < w.p.length; i++) {
-        const p = w.p[i - 1],
-          q = w.p[i],
+      for (let i = 1; i < w.line.length; i++) {
+        const p = w.line[i - 1],
+          q = w.line[i],
           l = hyp(q[0] - p[0], q[1] - p[1]);
         for (; next < s0 + l; next += step, n++) {
           const t = (next - s0) / l,
