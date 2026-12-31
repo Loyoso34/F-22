@@ -322,8 +322,8 @@ function station(c: Ctx) {
   for (const a of [180, 225, 270, 315, 360]) {
     b.frame(HUB.x - c.ox, 0, HUB.z - c.oz, a * DEG);
     b.use(MAT.SLAB, 49, 55);
-    b.flat(-3, -65, 3, -29, 0.13);
-    b.flat(-3, -94, 3, -69, 0.13);
+    b.flat(-3, -65, 3, -29, 0.17);
+    b.flat(-3, -94, 3, -69, 0.17);
   }
   b.frame(HUB.x - c.ox, 0, HUB.z - c.oz, 0);
   for (const a of [202.5, 247.5, 292.5, 337.5]) {
