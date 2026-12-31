@@ -8,7 +8,7 @@ import { PARTS } from '../src/airfield/hub';
 import { NARROW, STANDS, TAXI, WIDE } from '../src/airfield/hub/plan';
 import type { Stand } from '../src/airfield/hub/plan';
 import type { Ctx } from '../src/airfield/kit';
-import { inSolid } from '../src/airfield/solid';
+import { Solids, inSolid } from '../src/airfield/solid';
 import type { Solid } from '../src/airfield/solid';
 import { HUB, HUB_FIELD, HUB_TREES } from '../src/world/hub';
 import { Poly } from '../src/world/shape';
@@ -160,5 +160,23 @@ describe('Meridian International', () => {
       for (const a of aprons) expect(a.sd(x, z), `tree ${x} ${z}`).toBeLessThan(-0.5);
       expect(inSolid(solids, x, HUB.elev + 2, z), `tree ${x} ${z}`).toBe(false);
     }
+  });
+  it('is asked for obstacles by squares of ground, with the same answer as from the whole list', () => {
+    const all = new Solids(solids);
+    let seed = 3,
+      inside = 0;
+    const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+    for (let i = 0; i < 60000; i++) {
+      // half of the points close to some obstacle, where a mistake would show
+      const s = solids[Math.floor(rnd() * solids.length)],
+        near = i % 2 ? 1.6 * (s.hw + s.hd) : 2500,
+        x = (i % 2 ? s.x : HUB.x) + (rnd() - 0.5) * 2 * near,
+        z = (i % 2 ? s.z : HUB.z) + (rnd() - 0.5) * 2 * near,
+        y = HUB.elev + rnd() ** 2 * 60,
+        is = inSolid(solids, x, y, z);
+      expect(all.hit(x, y, z)).toBe(is);
+      inside += Number(is);
+    }
+    expect(inside).toBeGreaterThan(3000);
   });
 });

@@ -823,7 +823,10 @@ export function join(a: MeshData, b: MeshData): MeshData {
     rad: Math.max(a.rad, b.rad),
   };
 }
-/** Meshes from several places in a single one around (cx, cz), to be drawn with `scale`: far away one draw call has to do for all of them. */
+/**
+ * Meshes from several places in a single one around (cx, cz), to be drawn with `scale`: far away one draw call has to do for all of them.
+ * If they are sorted, so is the result.
+ */
 export function gather(
   list: readonly { x: number; z: number; m: MeshData }[],
   cx: number,
@@ -844,7 +847,20 @@ export function gather(
     // the result shares no memory with its parts: a worker hands both over, and a buffer can only be handed over once
     all = all ? join(all, q) : { ...q, nrm: m.nrm.slice(), uv: m.uv.slice(), ids: m.ids.slice(), idx: m.idx.slice() };
   }
-  return all;
+  if (!all || !list.every((p) => p.m.cuts)) return all;
+  const idx = all.idx.slice(),
+    cuts = new Uint32Array(STEPS);
+  for (let d = 0, n = 0; d < STEPS; d++) {
+    let from = 0;
+    for (const { m } of list) {
+      const part = all.idx.subarray(from + (d ? m.cuts![d - 1] : 0), from + m.cuts![d]);
+      idx.set(part, n);
+      n += part.length;
+      from += m.idx.length;
+    }
+    cuts[d] = n;
+  }
+  return { ...all, idx, cuts, top: Math.max(...list.map((p) => p.m.top!)) };
 }
 /**
  * A direction on two bytes: the point where it meets an octahedron, whose lower half is folded out into the corners of a square. Of the four

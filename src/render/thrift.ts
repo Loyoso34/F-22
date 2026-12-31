@@ -14,6 +14,7 @@ export function beThrifty(r: THREE.WebGPURenderer) {
     lendModules(R.backend);
     inOnePiece(R.backend);
   }
+  tablesOnce(R.backend);
   takeNotes(r);
 }
 
@@ -89,6 +90,19 @@ function inOnePiece(backend: N) {
     }
     const n = data.BYTES_PER_ELEMENT;
     (backend.device as GPUDevice).queue.writeBuffer(record.buffer, from * n, data, from, to - from);
+  };
+}
+
+/** Lists of values that never change (see `table`) are sent once and never looked at again. */
+function tablesOnce(backend: N) {
+  const send = backend.updateBinding;
+  backend.updateBinding = (b: N) => {
+    if (b.nodeUniform?.updateType === 'none') {
+      const record = backend.get(b);
+      if (record.once) return;
+      record.once = true;
+    }
+    send.call(backend, b);
   };
 }
 

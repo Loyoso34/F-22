@@ -323,6 +323,33 @@ describe('meshes gathered into one', () => {
       }
     expect(Math.max(...m.idx)).toBe(m.count - 1);
   });
+  it('stay sorted: whatever fullness is asked for, all have it', () => {
+    const make = (n: number, w: number) => {
+        const b = new MeshBuf(1);
+        b.use(MAT.GLOSS, 0, 1);
+        for (let i = 0; i < n; i++) b.box(i * 20 - 200, 0, w * (1 + (i % 4)), 2, 0, 1 + (i % 3), true, true);
+        return b.done('far');
+      },
+      parts = [
+        { x: 0, z: 0, m: make(20, 1) },
+        { x: 300, z: 40, m: make(13, 3) },
+      ],
+      all = gather(parts, 100, 0, 1)!,
+      corners = (m: MeshData, x: number, n: number) =>
+        [...m.idx.subarray(0, n)].map((i) => `${m.pos[i * 4] / POS_K + x} ${m.pos[i * 4 + 2]}`).sort();
+    let steps = 0;
+    for (let d = 0; d < STEPS; d++) {
+      const n = all.cuts![d];
+      if (d && n > all.cuts![d - 1]) steps++;
+      expect(n).toBe(parts[0].m.cuts![d] + parts[1].m.cuts![d]);
+      const was = parts.flatMap(({ x, z, m }) =>
+        [...m.idx.subarray(0, m.cuts![d])].map((i) => `${m.pos[i * 4] / POS_K + x} ${m.pos[i * 4 + 2] + z * POS_K}`),
+      );
+      expect(corners(all, 100, n)).toEqual(was.sort());
+    }
+    expect(steps).toBeGreaterThan(5);
+    expect(all.top).toBe(Math.max(...parts.map((p) => p.m.top!)));
+  });
   it('know how far they reach, whatever is taken away or put together', () => {
     const b = new MeshBuf(2);
     b.use(MAT.GLOSS, 0, 1);

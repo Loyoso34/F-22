@@ -253,7 +253,7 @@ function hoist(s: Site, p: P2[], x: number, y0: number, top: number, cages: numb
 }
 
 /** Truck with a mixing drum, bonnet towards -z. */
-function mixer(s: Site, col: number, drum: number) {
+function mixer(s: Site, col: number) {
   const { b, id } = s;
   b.whole(() => {
     b.use(MAT.GLOSS, col, id);
@@ -266,7 +266,7 @@ function mixer(s: Site, col: number, drum: number) {
     b.quad([1.05, 1.95, -4.43], [-1.05, 1.95, -4.43], [-0.98, 2.75, -4.21], [0.98, 2.75, -4.21]);
     b.use(MAT.STEEL, 30, id);
     b.box(0, 0.9, 1.1, 6.8, 0.75, 1.1);
-    b.use(MAT.GLOSS, drum, id);
+    b.use(MAT.GLOSS, 0, id);
     fuselage(
       b,
       [
@@ -379,13 +379,11 @@ function yard(s: Site, W: number, D: number, foot: P2[], keep: number[][], gate:
     high = r.pick([2, 3, 2]),
     white = r.pick(CABINS);
   put(side * (W / 2 - 9), -D / 2 + 7, n * 2.5 + 4.5, 8, () => cabins(s, n, high, white));
-  const drum = r.pick([0, 24, 25, 0]),
+  const cab = r.pick([0, 24, 25, 0]),
     trucks = r.pick([1, 2, 2]);
   s.upto(1, () => {
     for (let i = 0; i < trucks; i++)
-      s.within(gate + (i ? 0.6 : -0.4), end - 6 - i * 11.5, i ? Math.PI : Math.PI + 0.04, () =>
-        mixer(s, i ? 0 : drum, i ? 0 : 0),
-      );
+      s.within(gate + (i ? 0.6 : -0.4), end - 6 - i * 11.5, i ? Math.PI : Math.PI + 0.04, () => mixer(s, i ? 0 : cab));
     for (let i = 0; i < 2; i++)
       put(f.x0 - 3 + i * 3.4, f.z0 - 6, 2.9, 2.9, () => {
         // silos for dry mortar

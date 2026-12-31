@@ -30,6 +30,8 @@ interface Node extends Stocked {
   shade?: THREE.Mesh;
   lamps: THREE.Mesh | null;
   solids: Float32Array | null;
+  /** the space all of them are in, from west to east, from north to south and up to its top; an aircraft is outside of most */
+  bounds: Float64Array;
   /** empty, being built, ready, built but still in the line for the graphics processor */
   state: 0 | 1 | 2 | 3;
   tris: number;
@@ -50,7 +52,21 @@ interface Node extends Stocked {
   heavy?: boolean;
   dry?: boolean;
 }
+/** The space a cell's boxes are in, see `Node.bounds`. */
+function around(s: Float32Array, x: number, z: number) {
+  const b = Float64Array.from(NOWHERE);
+  for (let k = 0; k < s.length; k += SOLID_N) {
+    const r = s[k + 3] + s[k + 4];
+    b[0] = Math.min(b[0], x + s[k] - r);
+    b[1] = Math.max(b[1], x + s[k] + r);
+    b[2] = Math.min(b[2], z + s[k + 1] - r);
+    b[3] = Math.max(b[3], z + s[k + 1] + r);
+    b[4] = Math.max(b[4], s[k + 6]);
+  }
+  return b;
+}
 const EMPTY = new Float32Array(0),
+  NOWHERE = Float64Array.of(Infinity, -Infinity, Infinity, -Infinity, -Infinity),
   cellAt = (i: number, j: number) => (i + 2048) * 4096 + j + 2048;
 /**
  * Metres up to which buildings show all their details, and up to which the first of them can be seen; the same for whole houses, which
@@ -145,6 +161,7 @@ export class City {
         body: null,
         lamps: null,
         solids: null,
+        bounds: NOWHERE,
         state: 0,
         used: 0,
         bytes: 0,
@@ -177,6 +194,7 @@ export class City {
       (r) => {
         n.state = r.m ? 3 : 2;
         n.solids = r.solids;
+        n.bounds = around(r.solids, n.x, n.z);
         n.y = r.m?.y ?? 0;
         n.cars = r.cars;
         n.parked = r.parked;
@@ -464,6 +482,8 @@ export class City {
           const n = this.nodes.get(cellAt(i + a, j + b) * 8 + lv),
             s = n?.solids;
           if (!n || !s) continue;
+          const o = n.bounds;
+          if (x < o[0] || x > o[1] || z < o[2] || z > o[3] || y > o[4]) break;
           for (let k = 0; k < s.length; k += SOLID_N) {
             if (y < s[k + 5] || y > s[k + 6]) continue;
             const dx = x - n.x - s[k],

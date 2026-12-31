@@ -23,7 +23,7 @@ import {
   step,
   uint,
   uniform,
-  uniformArray,
+  table,
   vec2,
   vec3,
 } from '../render/tsl';
@@ -95,7 +95,7 @@ export interface FacadeOut {
  * colour however far away it is.
  */
 export class Facades {
-  private readonly table = uniformArray(
+  private readonly table = table(
     recipeData().map((r) => new THREE.Vector4(r[0], r[1], r[2], r[3])),
     'vec4',
   );

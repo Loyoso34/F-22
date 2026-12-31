@@ -28,6 +28,7 @@ import {
   textureLoad,
   uint,
   uniform,
+  table,
   uniformArray,
   vec2,
   vec3,
@@ -87,15 +88,15 @@ export class UrbanGround {
   readonly litShare = uniform(0.5);
   /** parked cars nearer than this are vehicles, of which only the shade is painted */
   readonly parkFar = uniform(PARK_FAR);
-  private readonly paint = uniformArray(
+  private readonly paint = table(
     COLOURS.map((c) => new THREE.Vector3(...c)),
     'vec3',
   );
-  private readonly roofs = uniformArray(
+  private readonly roofs = table(
     [...ROOFS, ...ROOFS_WHITE, ...ROOFS_DESERT].map((i) => new THREE.Vector3(...PALETTE[i])),
     'vec3',
   );
-  private readonly walls = uniformArray(
+  private readonly walls = table(
     WALLS.map((i) => new THREE.Vector3(...PALETTE[i])),
     'vec3',
   );

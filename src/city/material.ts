@@ -33,7 +33,7 @@ import {
   texture,
   uint,
   uniform,
-  uniformArray,
+  table,
   unpackSnorm2x16,
   unpackSnorm4x8,
   unpackUnorm2x16,
@@ -159,7 +159,7 @@ const vert = {
 };
 
 export class StructureKit {
-  readonly palette = uniformArray(
+  readonly palette = table(
     PALETTE.map((c) => new THREE.Vector3(...c)),
     'vec3',
   );

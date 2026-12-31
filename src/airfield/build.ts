@@ -35,8 +35,10 @@ export interface FieldBuild {
     scale?: number;
     /** see `WorldShape.inlandOnly` */
     dry?: boolean;
-    /** throws the shadows of the whole field in the widest shadow map */
-    cast?: boolean;
+    /** number of the group it belongs to */
+    group?: number;
+    /** It is all of its group but for things with less surface than this, in square metres. */
+    least?: number;
   }[];
   /** fence: segments as for makeWires, in clusters */
   wires: { x: number; z: number; w: Float32Array }[];
@@ -113,15 +115,20 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
   } else if (a.id === 'solana') airport(a, cluster, decals);
   else if (a.id === HUB.id) hub(cluster, decals);
   else lake(a, cluster);
-  for (const { x, z, b } of bundle(apart)) {
+  const plain = bundle(apart).map(({ x, z, b }) => {
     // its pieces come and go one by one as they get large enough to be seen; the small ones need not even be there from farther away
-    const m = b.done('far'),
-      far = coarse(m, 150),
-      [body, trim] = halve(m, 24);
-    parts.push({ x, z, m: body, r: 14000 });
+    const [m, trim] = halve(b.done('far'), 24);
     if (trim) parts.push({ x, z, m: trim, r: TRIM });
-    if (far.tris) distant.push({ x, z, m: far, r0: 14000, r: 14000 });
-  }
+    return { x, z, m, r: 14000 } as FieldBuild['parts'][number];
+  });
+  parts.push(...plain);
+  // from the city those would still be dozens, each with next to nothing left to draw: from there on a few larger ones show the same
+  groups(plain).forEach(({ x, z, of }, group) => {
+    const all = of.map((p) => ({ ...p, m: halve(p.m, ROUGH)[0] })).filter((p) => p.m.tris);
+    if (!all.length) return;
+    for (const p of of) p.group = group;
+    parts.push({ x, z, m: gather(all, x, z, 2)!, r: 45000, scale: 2, group, least: ROUGH });
+  });
   const near = (l: LightList) => {
       const d = l.done();
       for (let i = 0; i < d.length; i += LIGHT_STRIDE) {
@@ -131,12 +138,12 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
       return d;
     },
     ld = near(L);
-  parts.push(...cl.done(big), ...(big ? [] : distant));
-  // beyond that all buildings are one mesh. It begins early enough for the nearest of them to have been drawn on its own until then.
+  parts.push(...cl.done(big), ...distant);
+  // beyond that all buildings of a smaller field are one mesh. It begins early enough for the nearest of them to have been drawn on its own until then.
   const all = gather(distant, lx, lz, 16);
   if (all) {
     const reach = Math.max(...distant.map((p) => hyp(p.x - lx, p.z - lz)));
-    parts.push({ x: lx, z: lz, m: all, r0: 14000 - reach, r: 45000, scale: 16, cast: big });
+    parts.push({ x: lx, z: lz, m: all, r0: 14000 - reach, r: 45000, scale: 16 });
   }
   for (const p of parts) {
     const r = p.m.rad;
@@ -156,7 +163,32 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
   };
 }
 /** So far away, in metres, no picture shows things with a surface of 24 square metres any more, unless it is zoomed. */
-const TRIM = 3000;
+const TRIM = 3000,
+  /** least surface of what the few large pieces have */
+  ROUGH = 150;
+/** Pieces that fit into a circle of a kilometre: the largest comes first, and each goes where the circle grows least. */
+function groups(all: FieldBuild['parts']) {
+  const out: { x: number; z: number; r: number; of: typeof all }[] = [];
+  for (const p of [...all].sort((a, b) => b.m.tris - a.m.tris)) {
+    let best = { x: p.x, z: p.z, r: p.m.rad, of: [p] },
+      at = out.length,
+      least = Infinity;
+    out.forEach((o, i) => {
+      const of = [...o.of, p],
+        mid = (k: 'x' | 'z') =>
+          Math.round((Math.min(...of.map((q) => q[k] - q.m.rad)) + Math.max(...of.map((q) => q[k] + q.m.rad))) / 2),
+        x = mid('x'),
+        z = mid('z'),
+        r = Math.max(...of.map((q) => hyp(q.x - x, q.z - z) + q.m.rad));
+      if (r > 1000 || r - o.r >= least) return;
+      least = r - o.r;
+      best = { x, z, r, of };
+      at = i;
+    });
+    out[at] = best;
+  }
+  return out;
+}
 interface Apart {
   x: number;
   z: number;

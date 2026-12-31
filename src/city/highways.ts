@@ -74,6 +74,8 @@ export class Highways {
   detail = 1;
   loading = 0;
   private readonly items: Item[] = [];
+  /** those of them that are great bridges, whose towers and cables are in the way */
+  private readonly bridges: Item[] = [];
   private readonly rows: Row[] = [];
   private readonly root: Placed = Object.assign(new THREE.Group(), { shown: [] });
   private readonly wire: THREE.NodeMaterial;
@@ -136,6 +138,7 @@ export class Highways {
         });
       });
     }
+    this.bridges.push(...this.items.filter((i) => i.bridge >= 0));
     this.wire = wireMaterial(w.deps);
     w.e.keep(makeWires(Float32Array.of(0, 0, 0, 1, 0, 0, 0.01, 1), this.wire, 1));
     this.root.name = 'roads';
@@ -298,8 +301,8 @@ export class Highways {
   }
   private hit(x: number, y: number, z: number): boolean {
     if (this.w.shape.roads.hit(x, y, z)) return true;
-    for (const i of this.items) {
-      if (i.bridge < 0 || Math.abs(x - i.x) > i.r + 60 || Math.abs(z - i.z) > i.r + 60) continue;
+    for (const i of this.bridges) {
+      if (Math.abs(x - i.x) > i.r + 60 || Math.abs(z - i.z) > i.r + 60) continue;
       const s = i.lods[0].solids ?? i.lods[1].solids;
       if (!s) continue;
       for (let k = 0; k < s.length; k += 7) {

@@ -7,6 +7,8 @@ import type { Placed, Sight } from '../src/render/graph';
 
 interface Job {
   level: number;
+  cx: number;
+  cz: number;
   done: (r: unknown) => void;
 }
 /** Every cell has one triangle for every degree of fullness, and `least` more in any case; behind them `rough` for rough pictures. */
@@ -38,9 +40,9 @@ function world() {
     w = {
       e,
       onUpdate: [] as ((c: number[]) => void)[],
-      solids: [],
+      solids: [] as ((x: number, y: number, z: number) => boolean)[],
       pool: {
-        run: (j: { level: number }, _: unknown, done: Job['done']) => void jobs.push({ level: j.level, done }),
+        run: (j: Omit<Job, 'done'>, _: unknown, done: Job['done']) => void jobs.push({ ...j, done }),
       },
       high: 0,
       uploadsPerFrame: 3,
@@ -144,6 +146,52 @@ describe('the city around the camera', () => {
       sum = (a: number[]) => a.reduce((q, v) => q + v, 0);
     for (const l of [0, 2, 3]) expect(sum(some[l])).toBeLessThan(sum(all[l]));
     expect(sum(some[3]) / some[3].length).toBeLessThan(sum(some[2]) / some[2].length);
+  });
+  it('knows whether a point is inside a building', () => {
+    const { w, e, jobs } = world(),
+      boxes = new Map<string, number[]>();
+    let seed = 5;
+    const rnd = (s: number) => ((seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5) * s;
+    e.fresh = true;
+    for (let i = 0; i < 8; i++) {
+      for (const j of jobs.splice(0)) {
+        const c = cell(),
+          at = `${j.cx} ${j.cz}`;
+        if (j.level < 2) {
+          // both distances have the same buildings, some of which stand across the edge of their cell
+          let b = boxes.get(at);
+          if (!b) {
+            b = [];
+            for (let k = 0; k < 6; k++)
+              b.push(rnd(560), rnd(560), rnd(6), 25 + rnd(40), 25 + rnd(40), rnd(20) - 9, 150 + rnd(280));
+            boxes.set(at, b);
+          }
+          c.solids = Float32Array.from(b);
+        }
+        j.done(c);
+      }
+      w.onUpdate[0]([0, 200, 0]);
+    }
+    let inside = 0;
+    for (let i = 0; i < 20000; i++) {
+      const p = [rnd(1500), 150 + rnd(340), rnd(1500)];
+      let is = false;
+      for (const [at, b] of boxes) {
+        const [cx, cz] = at.split(' ').map(Number);
+        if (Math.abs(p[0] - cx) > 900 || Math.abs(p[2] - cz) > 900) continue;
+        for (let k = 0; k < b.length; k += 7) {
+          const [bx, bz, h, hw, hd, y0, y1] = b.slice(k, k + 7).map(Math.fround),
+            dx = p[0] - cx - bx,
+            dz = p[2] - cz - bz,
+            u = dx * Math.cos(h) + dz * Math.sin(h),
+            v = dz * Math.cos(h) - dx * Math.sin(h);
+          is ||= p[1] >= y0 && p[1] <= y1 && Math.abs(u) < hw && Math.abs(v) < hd;
+        }
+      }
+      expect(w.solids[0](p[0], p[1], p[2])).toBe(is);
+      inside += Number(is);
+    }
+    expect(inside).toBeGreaterThan(300);
   });
   /** How often each square of 512 m within `R` metres of a place is covered by what is drawn. */
   const cover = (o: ReturnType<ReturnType<typeof world>['drawn']>, x: number, z: number, R: number) => {
