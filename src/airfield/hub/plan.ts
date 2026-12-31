@@ -46,7 +46,7 @@ export interface Stand {
 const row = (side: 1 | -1, from: number, n: number, wide: boolean) =>
   Array.from({ length: n }, (_, i) => [side, from + (i + 0.5) * (wide ? WIDE : NARROW).pitch, wide] as const);
 /** three narrow and three wide aircraft on either side of a pier */
-const both = ([-1, 1] as const).flatMap((s) => [...row(s, 3, 3, false), ...row(s, 124, 3, true)]),
+const both = ([-1, 1] as const).flatMap((s) => [...row(s, 3, 3, false), ...row(s, 126.5, 3, true)]),
   OUT = HUB.r + HUB.deep / 2,
   SLIM = OUT - HUB.slim / 2,
   /** without its rounded end */
@@ -174,14 +174,26 @@ const REMOTE: readonly [first: number, x: number, z: number, dx: number, dz: num
   [301, -5143, -5380, 0, -NARROW.pitch, 28, 270],
 ];
 
-/** The nearest point of a taxi lane straight behind a nose, and the ways one can turn there. */
+/** Whether a lane goes on at its end, in another one or in the taxiway along the apron. Between two piers it does not. */
+const open = (p: P2, own: readonly P2[]) =>
+  [LANES.L, LANES.B].some((z) => Math.abs(p[1] - z) < 1) ||
+  TAXI.some((t) => {
+    if (t === own) return false;
+    const [a, b] = t,
+      ex = b[0] - a[0],
+      ez = b[1] - a[1],
+      s = Math.max(0, Math.min(1, ((p[0] - a[0]) * ex + (p[1] - a[1]) * ez) / (ex * ex + ez * ez)));
+    return hyp(p[0] - a[0] - ex * s, p[1] - a[1] - ez * s) < 1;
+  });
+/** The nearest point of a taxi lane straight behind a nose, and the ways from which aircraft turn in there. */
 function behind(x: number, z: number, hdg: number): { lane: number; ways: P2[] } {
   const bx = -Math.sin(hdg),
     bz = Math.cos(hdg);
   let lane = 1e9,
     ways: P2[] = [];
-  for (const [p, q] of TAXI) {
-    const ex = q[0] - p[0],
+  for (const line of TAXI) {
+    const [p, q] = line,
+      ex = q[0] - p[0],
       ez = q[1] - p[1],
       l = hyp(ex, ez),
       d = bx * ez - bz * ex;
@@ -190,11 +202,13 @@ function behind(x: number, z: number, hdg: number): { lane: number; ways: P2[] }
       s = ((p[0] - x) * bz - (p[1] - z) * bx) / d;
     if (t < 40 || t > lane || s < -0.02 || s > 1.02) continue;
     lane = t;
-    // towards an end that is far enough away to be reached in a bend
+    // from an end where aircraft can come from, and that is far enough away for a bend
     ways = [
-      [ex / l, ez / l, (1 - s) * l],
-      [-ex / l, -ez / l, s * l],
-    ].filter((w) => w[2] > 40);
+      { end: q, k: 1, far: (1 - s) * l },
+      { end: p, k: -1, far: s * l },
+    ]
+      .filter((w) => w.far > 40 && open(w.end, line))
+      .map((w) => [(w.k * ex) / l, (w.k * ez) / l, w.far]);
   }
   return { lane, ways };
 }

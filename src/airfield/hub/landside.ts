@@ -242,9 +242,15 @@ function hotel(c: Ctx) {
   b.use(MAT.STEEL, 0, 9);
   for (const k of [-1, 1]) for (const e of [-1, 1]) rod(b, [k * 15, 0, -42], [k * 15 + e * 5, 7.3, -42], 0.36, 0.22, 7);
   for (let i = 0; i < 5; i++) {
-    at(c, X - 20 + i * 9, Z - 56 + (i % 2) * 3.4, 90 * DEG);
+    at(c, X - 20 + i * 9, Z - 48 - (i % 2) * 3.4 - Math.abs(i - 2) * 0.7, 90 * DEG);
     car(b, hash01(i, 2, 905));
   }
+  // pavement of stone between the drive and the doors
+  at(c, X, Z, 0);
+  b.use(MAT.FLAT, 49, 9, 1);
+  const step = [[-34, -40.5], [-18, -42.5], [0, -43], [18, -42.5], [34, -40.5], [34, -16], [-34, -16]]; // prettier-ignore
+  b.prism(step, 0, 0.16);
+  b.cap(step, 0.16, true);
   c.M.push(X, Z - 38, 8, 0.3, X - 60, Z + 24, 9, 0.1, X + 60, Z + 24, 9, 0.1);
   // garden behind it with a long curved pool
   at(c, X, Z, 0);

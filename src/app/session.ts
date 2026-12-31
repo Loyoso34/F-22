@@ -260,6 +260,7 @@ export class Session {
     e.camAbs[2] = z;
     env.hours = o.time ?? p.time;
     env.set(o.weather ?? p.weather, 0);
+    if (p.air) env.tune(p.air);
     sim.ac.tempOffset = env.now.dT;
     sim.ap.off(sim.ac);
     sim.ac.init({

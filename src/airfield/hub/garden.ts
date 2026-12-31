@@ -6,7 +6,7 @@
 import { LC } from '../../render/lights';
 import { MAT } from '../../city/mesh';
 import type { MeshBuf } from '../../city/mesh';
-import { curb, fill, inset, oval, rect, soften } from '../../city/towers/shell';
+import { curb, fill, inset, ledge, oval, rect, soften } from '../../city/towers/shell';
 import type { P2 } from '../../city/towers/shell';
 import { hash01 } from '../../world/noise';
 import { BASINS, HUB, LAND, verge } from '../../world/hub';
@@ -114,6 +114,56 @@ function basins(c: Ctx, g: Paint) {
   // forecourt of the tower
   g.line([X - 322, Z], [X - 381, Z], 34, 49, SOLID);
 }
+/** Lawn in front of the hotel: a round basin in a ring of flowers, and low hedges that follow the drive. */
+function forecourt(c: Ctx, g: Paint) {
+  const { b } = c,
+    [X, Z0, a, d] = LAND.drive,
+    Z = Z0 + d * 0.44,
+    ring = oval(35, 35, 32),
+    bowl = oval(20, 20, 32),
+    seat = oval(22.5, 22.5, 32);
+  b.frame(X - c.ox, 0, Z - c.oz, 0);
+  // flowers with silver leaves between them
+  const [rim, edge] = [oval(33.6, 33.6, 32), oval(28.4, 28.4, 32)];
+  b.whole(() => {
+    for (let i = 0; i < 32; i++) {
+      const j = (i + 1) % 32,
+        at = (p: P2) => [p[0], 0.3, p[1]];
+      b.use(MAT.HEDGE, i % 4 < 3 ? 62 : 52, 70 + (i % 4));
+      b.quad(at(rim[i]), at(edge[i]), at(edge[j]), at(rim[j]));
+    }
+  });
+  b.use(MAT.HEDGE, 33, 71);
+  curb(b, ring, 0, 0.55, 0.8);
+  b.use(MAT.FLAT, 49, 70, 1);
+  ledge(b, oval(28.4, 28.4, 32), seat, 0.06);
+  b.use(MAT.CONCRETE, 49, 70);
+  curb(b, seat, 0, 0.5, 1.25);
+  b.use(MAT.POOL, 54, 1, 1);
+  fill(b, bowl, 0.38);
+  b.more(() => {
+    jet(b, 0, 0.38, 0, 7);
+    for (let i = 0; i < 8; i++) jet(b, Math.cos(i * 0.7854) * 6.4, 0.38, Math.sin(i * 0.7854) * 6.4, 2.6);
+  });
+  b.use(MAT.HEDGE, 33, 72);
+  for (let i = 0; i < 12; i++) {
+    const [t0, t1] = [0.3 + i * 0.215, 0.3 + i * 0.215 + 0.178],
+      P = (t: number, k: number): P2 => [Math.cos(t) * (a - k), Z0 - Z + Math.sin(t) * (d - k)],
+      q = [P(t0, 21), P(t0, 19.6), P(t1, 19.6), P(t1, 21)];
+    b.whole(() => {
+      b.prism(q, 0, 0.8);
+      b.cap(q, 0.8, true);
+    });
+  }
+  // the walk from the street to the basin and on to the entrance
+  for (const [p, q] of [
+    [Z0 + 9, Z - 16.8],
+    [Z + 16.8, Z0 + d - 7],
+  ])
+    g.line([X, p], [X, q], 4, 49, SOLID);
+  c.L.add(X, c.y + 0.9, Z, LC.white, 120);
+  c.M.push(X, Z - 12, 7, 0.1, X, Z + 12, 7, 0.1);
+}
 /** Material, colour and height of what grows in the beds; the last one, flowers, only in the middle of others. */
 const PLANTS = [
   [MAT.HEDGE, 33, 0.5],
@@ -184,4 +234,5 @@ export function garden(cluster: Cluster, g: Paint) {
     beds(c, -1);
   });
   LAND.ponds.forEach((p, i) => cluster(p[0], p[1], (c) => pond(c, p, i + 2)));
+  cluster(LAND.drive[0], LAND.drive[1] + 42, (c) => forecourt(c, g));
 }

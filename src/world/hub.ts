@@ -81,6 +81,8 @@ export const LAND = {
     [-2290, -6118, 150, 62],
     [-2270, -5440, 128, 74],
   ],
+  /** drive of the hotel, half an ellipse from the northern street and back to it: its middle, half axes, half its width */
+  drive: [-2760, -6270, 114, 96, 6.5],
   paved: [] as [number, number, number, number][],
 };
 LAND.paved.push(
@@ -95,9 +97,8 @@ LAND.paved.push(
   [-3126, -5634, -3114, -5610],
   [-2756, -5634, -2744, -5610],
   [-3230, -6262, -3010, -6080],
-  [-2880, -6266, -2868, -6180],
-  [-2652, -6266, -2640, -6180],
-  [-2880, -6192, -2640, -6180],
+  [-2883, -6266, -2865, -6259],
+  [-2655, -6266, -2637, -6259],
   // fuel station, kitchen of the airlines with its yards
   [-2420, -5662, -2330, LAND.south],
   [-3272, -5556, -3206, -5324],
@@ -194,9 +195,49 @@ export const HUB_TREES: [number, number, number, number][] = (() => {
   for (let i = 0; i < 90; i++) add(-2235 + rnd(i + 300) * 150, -6600 + rnd(i + 400) * 300, i % 3 ? 0 : 2, 9, 15);
   for (let i = 0; i < 34; i++) add(-2968 + rnd(i + 500) * 412, -6066 + rnd(i + 600) * 60, [2, 3, 0][i % 3], 10, 16);
   for (let i = 0; i < 44; i++) add(-3236 + rnd(i + 700) * 690, -5905 + rnd(i + 800) * 44, [2, 0, 3][i % 3], 9, 15);
+  // between the garages and the lower road, and in front of the slim concourses
+  for (const s of [-1, 1]) {
+    for (let x = -3944; x < -3645; x += 14)
+      if (Math.min(Math.abs(x + 3959), Math.abs(x + 3819)) > 8) add(x, HUB.z + s * 88.5, 3, 11, 14);
+    for (let i = 0; i < 20; i++) add(-3736 + i * 19.5, HUB.z + s * (150 + 6 * rnd(i * 3 + s)), i % 3 ? 0 : 2, 8, 12);
+  }
+  // groves on the lawns: middle, half their size, how many
+  for (const [x, z, a, b, n] of [
+    [-2946, -6170, 52, 82, 26],
+    [-2560, -6160, 70, 88, 34],
+    [-2955, -5780, 84, 62, 34],
+    [-2545, -5790, 92, 76, 42],
+    [-2290, -5786, 160, 84, 64],
+    [-2160, -5650, 60, 34, 12],
+  ])
+    for (let i = 0; i < n; i++) {
+      // in groups of four with a glade between them
+      const g = Math.floor(i / 4) * 2.399 + x,
+        r = Math.sqrt((Math.floor(i / 4) + 0.6) / (n / 4));
+      add(
+        x + Math.cos(g) * a * r * 0.86 + (rnd(i + x) - 0.5) * 26,
+        z + Math.sin(g) * b * r * 0.86 + (rnd(i + z) - 0.5) * 26,
+        [0, 0, 2, 0, 1, 3, 0][i % 7],
+        9,
+        16,
+      );
+    }
+  // along the hotel's drive and in the corners beside it, and next to the large car parks
+  const [X, Z, a, d, w] = LAND.drive;
+  for (let i = 0; i < 13; i++) {
+    const t = 0.32 + (i / 12) * (Math.PI - 0.64);
+    add(X + Math.cos(t) * (a - 14), Z + Math.sin(t) * (d - 14), 3, 11, 13);
+  }
+  for (const s of [-1, 1])
+    for (let i = 0; i < 9; i++)
+      add(X + s * (88 + 34 * rnd(i + s + 900)), -6248 + 58 * rnd(i + s + 950), i % 3 ? 0 : 2, 8, 13);
+  for (let z = -6600; z < -6310; z += 18) for (const x of [-2657, -2255]) add(x, z, 0, 8, 12);
+  for (let z = -5570; z < -5310; z += 18) add(-2467, z, 0, 8, 12);
   // none in the ways in and in the yards that open to a street
   return o.filter(
-    ([x, z]) => !LAND.paved.some((p) => x > p[0] - 1.5 && z > p[1] - 1.5 && x < p[2] + 1.5 && z < p[3] + 1.5),
+    ([x, z]) =>
+      !LAND.paved.some((p) => x > p[0] - 1.5 && z > p[1] - 1.5 && x < p[2] + 1.5 && z < p[3] + 1.5) &&
+      Math.abs(Math.hypot((x - X) / a, (z - Z) / d) - 1) * d > w + 3,
   );
 })();
 
@@ -317,6 +358,18 @@ export const HUB_FIELD: Airfield = {
     },
     // streets and car parks between the terminal and the city, and the drives into the garages
     ...LAND.paved.map(([x0, z0, x1, z1]) => ({ kind: 'asphalt' as const, pts: box(x0, z0, x1, z1) })),
+    {
+      kind: 'asphalt',
+      pts: km(
+        [1, -1].flatMap((s) =>
+          Array.from({ length: 25 }, (_, i) => {
+            const [x, z, a, d, w] = LAND.drive,
+              t = ((s > 0 ? i : 24 - i) / 24) * Math.PI;
+            return [x + Math.cos(t) * (a + s * w), z + Math.sin(t) * (d + s * w)];
+          }),
+        ),
+      ),
+    },
     ...[LAND.north, LAND.south].map((z) => ({
       kind: 'asphalt' as const,
       pts: km(

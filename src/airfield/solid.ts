@@ -14,7 +14,10 @@ export function inSolid(list: readonly Solid[], x: number, y: number, z: number)
     if (y < s.y0 || y > s.y1) continue;
     const dx = x - s.x,
       dz = z - s.z,
-      c = Math.cos(s.hdg),
+      r = s.hw + s.hd;
+    // most of them are far away
+    if (dx > r || dx < -r || dz > r || dz < -r) continue;
+    const c = Math.cos(s.hdg),
       n = Math.sin(s.hdg);
     if (Math.abs(dx * c + dz * n) < s.hw && Math.abs(-dx * n + dz * c) < s.hd) return true;
   }

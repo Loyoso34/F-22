@@ -1,7 +1,7 @@
 import { DEG } from '../core/math';
 import type { CamMode } from '../camera/rig';
 import type { Waypoint } from '../hud/data';
-import type { WeatherId } from '../weather/environment';
+import type { Weather, WeatherId } from '../weather/environment';
 import { LINE } from '../world/design';
 import { HUB } from '../world/hub';
 
@@ -38,6 +38,8 @@ export interface Preset {
   fuel: number;
   time: number;
   weather: WeatherId;
+  /** where this flight differs from that weather: its wind may have to come from another side */
+  air?: Partial<Weather>;
   /** only for a flight that goes on where it was left, see `cameraOf` */
   camera?: CamMode;
   route: Waypoint[];
@@ -274,6 +276,7 @@ export const PRESETS: Preset[] = [
     fuel: 0.35,
     time: 9.6,
     weather: 'fair',
+    air: { from: 280, swell: 0.6 },
     sunlit: true,
     route: [W('Runway 27L', -2.7, -5.0)],
   },

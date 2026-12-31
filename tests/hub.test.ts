@@ -6,6 +6,7 @@ import { DEG } from '../src/core/math';
 import { LightList } from '../src/render/lights';
 import { PARTS } from '../src/airfield/hub';
 import { NARROW, STANDS, TAXI, WIDE } from '../src/airfield/hub/plan';
+import type { Stand } from '../src/airfield/hub/plan';
 import type { Ctx } from '../src/airfield/kit';
 import { inSolid } from '../src/airfield/solid';
 import type { Solid } from '../src/airfield/solid';
@@ -47,7 +48,7 @@ const free = (x: number, z: number, runway: number, taxiway: number) => {
     for (let i = 1; i < t.pts.length; i++) d = Math.min(d, off(x, z, t.pts[i - 1], t.pts[i], 1000) - t.w / 2 - taxiway);
   return d;
 };
-const outline = (s: (typeof STANDS)[number]) => {
+const outline = (s: Stand) => {
   const { long, half } = s.wide ? WIDE : NARROW,
     c = Math.cos(s.hdg),
     n = Math.sin(s.hdg),
@@ -72,9 +73,67 @@ describe('Meridian International', () => {
       }
     });
   });
+  it('lets aircraft of the right size roll onto every stand with 4.5 m to spare', () => {
+    const size = (s: Stand) => (s.wide ? WIDE : NARROW),
+      parked = solids.filter((b) => !fixed.includes(b)),
+      /** the stand an aircraft's box belongs to */
+      owner = new Map(
+        parked.map((b) => {
+          const d = (s: Stand) => {
+            const l = size(s).long / 2;
+            return Math.hypot(b.x - s.x + Math.sin(s.hdg) * l, b.z - s.z - Math.cos(s.hdg) * l);
+          };
+          return [b, STANDS.reduce((m, s) => (d(s) < d(m) ? s : m))];
+        }),
+      ),
+      gap = (b: Solid, x: number, z: number) => {
+        const [c, n, dx, dz] = [Math.cos(b.hdg), Math.sin(b.hdg), x - b.x, z - b.z],
+          u = Math.abs(dx * c + dz * n) - b.hw,
+          w = Math.abs(-dx * n + dz * c) - b.hd;
+        return Math.hypot(Math.max(u, 0), Math.max(w, 0)) + Math.min(Math.max(u, w), 0);
+      };
+    let ways = 0;
+    for (const s of STANDS) {
+      const { long, half, k } = size(s),
+        /** from the nose to the nose wheel and from there to the main wheels */
+        [nose, base, R] = [5.1 * k, s.wide ? 25 : 15.6, 34],
+        P = (a: number) => [s.x - Math.sin(s.hdg) * a, s.z + Math.cos(s.hdg) * a],
+        o = P(s.lane),
+        near = solids.filter(
+          (b) => b.y0 < HUB.elev + 6 * k && owner.get(b) !== s && Math.hypot(b.x - o[0], b.z - o[1]) < 330,
+        );
+      for (const [wx, wz, l] of s.ways) {
+        ways++;
+        const e = Math.min(R, l),
+          a = [o[0] + wx * e, o[1] + wz * e],
+          q = P(s.lane - R),
+          line: number[][] = [];
+        for (let t = Math.min(l, 160); t > e; t -= 3) line.push([o[0] + wx * t, o[1] + wz * t]);
+        for (let t = 0; t <= 1; t += 1 / 18)
+          line.push([0, 1].map((i) => (1 - t) ** 2 * a[i] + 2 * t * (1 - t) * o[i] + t * t * q[i]));
+        for (let t = s.lane - R; t > nose; t -= 3) line.push(P(t));
+        line.push(P(nose));
+        // the main wheels follow the nose wheel
+        let m = [line[0][0] + wx * base, line[0][1] + wz * base];
+        for (const p of line) {
+          const d = Math.hypot(p[0] - m[0], p[1] - m[1]),
+            [ux, uz] = [(p[0] - m[0]) / d, (p[1] - m[1]) / d],
+            at = (r: number, f: number) => [p[0] + ux * (nose + f) - uz * r, p[1] + uz * (nose + f) + ux * r],
+            edge = [0, 0.33, 0.66, 1].map((f) => at(0, -long * f));
+          m = [p[0] - ux * base, p[1] - uz * base];
+          for (let r = -4; r <= 4; r++) edge.push(at((r * half) / 4, -long * 0.5 - (Math.abs(r) * half * 0.35) / 4));
+          for (const b of near)
+            for (const v of edge)
+              if (gap(b, v[0], v[1]) < 4.5)
+                throw new Error(`${s.name}: ${gap(b, v[0], v[1])} m to ${b.x}, ${b.z} when the nose wheel is at ${p}`);
+        }
+      }
+    }
+    expect(ways).toBeGreaterThan(300);
+  }, 20000);
   it('shows no back of any surface', () => {
     for (const p of pieces)
-      expect(holes(p.m, 1, 220).share, `${p.part} ${p.x.toFixed(0)} ${p.z.toFixed(0)}`).toBeLessThan(6.5);
+      expect(holes(p.m, 1, 700).share, `${p.part} ${p.x.toFixed(0)} ${p.z.toFixed(0)}`).toBeLessThan(5);
   });
   it('keeps buildings, masts and trees away from runways, taxiways and aircraft', () => {
     for (const s of solids) {

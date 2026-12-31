@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildField } from '../src/airfield/build';
-import { SDF_CELL, fieldFrame } from '../src/airfield/surface';
+import { SDF_CELL, fieldFrame, fieldSdf } from '../src/airfield/surface';
 import { CELL, MESH_K, SOLID_N, buildChunk } from '../src/city/chunk';
 import { corridor, roadside, useRoads } from '../src/city/corridor';
 import { SITES } from '../src/city/harbour';
@@ -28,7 +28,9 @@ import { DEG } from '../src/core/math';
 import { plantCell } from '../src/nature/place';
 import { SIZE } from '../src/nature/species';
 import { LIGHT_STRIDE, LM } from '../src/render/lights';
+import { SURF } from '../src/sim/gear';
 import { AIRFIELDS, obstacleLimit } from '../src/world/design';
+import { simWorld } from '../src/world/ground';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import { SEC } from '../src/world/roads';
 import { WorldShape } from '../src/world/shape';
@@ -319,6 +321,31 @@ describe('the city', () => {
     expect(zones).toBe(16);
     expect(things).toBeGreaterThan(20000);
     expect(bad).toEqual([]);
+  });
+});
+
+describe('pavement', () => {
+  it('carries wheels exactly where it is drawn, shoulders and rounded corners included', () => {
+    const world = simWorld(S, []),
+      hit = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0 };
+    for (const a of AIRFIELDS) {
+      const fr = fieldFrame(a),
+        sdf = fieldSdf(a);
+      let on = 0;
+      for (let i = 3; i < fr.nx * fr.nz; i += 7) {
+        const d = (sdf[i * 2] - 127.5) / 127.5;
+        if (Math.abs(d) < 0.02) continue;
+        const x = fr.x0 + ((i % fr.nx) + 0.5) * SDF_CELL,
+          z = fr.z0 + (Math.floor(i / fr.nx) + 0.5) * SDF_CELL;
+        // most of a field is grass far from any pavement
+        if (d < -0.99 && i % 5) continue;
+        world.ground(x, z, hit);
+        const hard = hit.surf === SURF.CONCRETE || hit.surf === SURF.ASPHALT;
+        if (hard !== d > 0) throw new Error(`${a.id}: ${x}, ${z} is ${hit.surf}, drawn at ${d}`);
+        if (d > 0) on++;
+      }
+      expect(on).toBeGreaterThan(a.id === 'mirage' ? 1500 : 9000);
+    }
   });
 });
 

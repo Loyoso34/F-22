@@ -369,10 +369,12 @@ function section(c: Ctx, from: number, to: number) {
   }
   for (const g of ANNEX)
     if (g >= s0 && g < s1) {
-      at(g, HALF + 13.5);
-      const w = 34,
-        d = 20,
-        h = 7.2;
+      // low and close to the wall: the wings of the aircraft at the first gates pass by
+      const w = 32,
+        d = 12,
+        h = 7.2,
+        o = HALF + 3 + d / 2;
+      at(g, o);
       b.use(MAT.METAL, 31, 130);
       b.walls(0, 0, w, d, 0, h + 1);
       b.use(MAT.FLAT, 1, 130, 2);
@@ -389,13 +391,13 @@ function section(c: Ctx, from: number, to: number) {
         );
       }
       machines(site(c, 130 + Math.round(g)), 0, 0, w - 6, d - 6, h, 7);
-      const p = place(g, HALF + 13.5);
+      const p = place(g, o);
       c.S.push({ x: p[0], z: p[1], hw: w / 2, hd: d / 2, hdg: outward(g), y0: c.y, y1: c.y + h + 3 });
     }
 }
 const GATES = ['GATES F G', 'GATES E F', 'GATES D J', 'GATES C D', 'GATES A B H'],
   /** beside the hall, half-way between two piers and along the arms */
-  ANNEX = [ARM - 120, ...[0, 1, 2, 3].map((i) => ARM + (BEND * (i + 0.5)) / 4), ARM + BEND + 120];
+  ANNEX = [ARM - 235, ...[0, 1, 2, 3].map((i) => ARM + (BEND * (i + 0.5)) / 4), ARM + BEND + 235];
 
 export function hall(cluster: Cluster) {
   const n = 5;

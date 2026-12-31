@@ -1,7 +1,8 @@
 import * as THREE from 'three/webgpu';
-import { DEG, hyp } from '../core/math';
+import { DEG } from '../core/math';
 import { LINE, SPOTS, SUPPORT } from '../world/design';
 import { HUB } from '../world/hub';
+import { APRON_FILLET, merge, pavings, reach, within } from '../world/pavement';
 import type { Airfield, Runway } from '../world/design';
 import type { SurfaceDeps } from '../world/terrain';
 import { groundLight } from '../world/terrain';
@@ -78,34 +79,6 @@ export function fieldSdf(a: Airfield): Uint8Array {
     D = new Float32Array(nx * nz).fill(-99),
     C = new Float32Array(nx * nz).fill(-99),
     o = new Uint8Array(nx * nz * 2);
-  const strip = (
-    T: Float32Array,
-    ax: number,
-    az: number,
-    bx: number,
-    bz: number,
-    hw: number,
-    ext: number,
-    fillet: boolean,
-  ) => {
-    const dx = bx - ax,
-      dz = bz - az,
-      l = hyp(dx, dz),
-      ux = dx / l,
-      uz = dz / l,
-      hl = l / 2 + ext,
-      cx = (ax + bx) / 2,
-      cz = (az + bz) / 2,
-      r = hyp(hl, hw) + 40;
-    each(cx - r, cz - r, cx + r, cz + r, (k, x, z) => {
-      const px = x - cx,
-        pz = z - cz,
-        u = Math.abs(px * ux + pz * uz) - hl,
-        w = Math.abs(-px * uz + pz * ux) - hw,
-        d = -(hyp(Math.max(u, 0), Math.max(w, 0)) + Math.min(Math.max(u, w), 0));
-      T[k] = fillet ? smax(T[k], d, 22) : Math.max(T[k], d);
-    });
-  };
   const each = (x0: number, z0: number, x1: number, z1: number, fn: (k: number, x: number, z: number) => void) => {
     for (
       let j = Math.max(0, Math.floor((z0 - f.z0) / SDF_CELL));
@@ -119,32 +92,19 @@ export function fieldSdf(a: Airfield): Uint8Array {
       )
         fn(j * nx + i, f.x0 + (i + 0.5) * SDF_CELL, f.z0 + (j + 0.5) * SDF_CELL);
   };
-  for (const r of a.runways) {
-    const t = r.hdg * DEG,
-      s = (Math.sin(t) * r.len) / 2,
-      c = (-Math.cos(t) * r.len) / 2;
-    strip(D, r.x * 1000 - s, r.z * 1000 - c, r.x * 1000 + s, r.z * 1000 + c, r.wid / 2 + 8, 62, false);
+  for (const p of pavings(a)) {
+    const r = reach(p);
+    each(p.x - r, p.z - r, p.x + r, p.z + r, (k, x, z) => {
+      D[k] = merge(D[k], within(p, x, z), p.soft);
+    });
   }
-  // taxiways join with rounded fillets, like real ones built for long wheelbases
-  for (const t of a.taxiways)
-    for (let i = 1; i < t.pts.length; i++)
-      strip(
-        D,
-        t.pts[i - 1][0] * 1000,
-        t.pts[i - 1][1] * 1000,
-        t.pts[i][0] * 1000,
-        t.pts[i][1] * 1000,
-        t.w / 2 + 3,
-        t.w / 2,
-        true,
-      );
   for (const p of a.aprons) {
     const pts = p.pts.map((q) => [q[0] * 1000, q[1] * 1000]),
       xs = pts.map((q) => q[0]),
       zs = pts.map((q) => q[1]);
     each(Math.min(...xs) - 30, Math.min(...zs) - 30, Math.max(...xs) + 30, Math.max(...zs) + 30, (k, x, z) => {
       const d = polySd(pts, x, z);
-      D[k] = smax(D[k], d, 14);
+      D[k] = merge(D[k], d, APRON_FILLET);
       if (p.kind === 'concrete') C[k] = Math.max(C[k], d);
     });
   }
@@ -155,10 +115,6 @@ export function fieldSdf(a: Airfield): Uint8Array {
   }
   return o;
 }
-const smax = (a: number, b: number, k: number) => {
-  const h = Math.max(k - Math.abs(a - b), 0) / k;
-  return Math.max(a, b) + (h * h * k) / 4;
-};
 function polySd(p: number[][], x: number, z: number) {
   let d = 1e18,
     w = false;
@@ -684,6 +640,8 @@ export class AirfieldSurface {
         el = max(bandAA(e, float(2.6), float(2.76), px), bandAA(e, float(2.92), float(3.08), px))
           .mul(step(s.g, 1))
           .toVar();
+      // none where an apron begins on the other side: the pavement goes on there, and a line of the apron marks the limit
+      if (this.field.id === HUB.id) el.mulAssign(step(s.g, -13));
       if (this.field.id === 'halcyon') {
         const f = this.from;
         el.mulAssign(

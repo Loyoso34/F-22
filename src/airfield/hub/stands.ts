@@ -2,6 +2,7 @@
 import { hyp } from '../../core/math';
 import { MAT } from '../../city/mesh';
 import { airliner } from '../../city/parts';
+import { HUB_FIELD } from '../../world/hub';
 import { hash01 } from '../../world/noise';
 import type { FieldBuild } from '../build';
 import type { Cluster, Ctx } from '../kit';
@@ -193,6 +194,19 @@ function road(g: Paint, a: P2, e: P2, w = 7) {
   g.line(a, e, 0.14, INK.white, 60);
 }
 
+/**
+ * Edges of the aprons along taxiways, where the ground of the control tower begins: a line that is unbroken on the side of the stands and
+ * broken on the other. Apron, first corner of the edge, and how far inside of it the line lies.
+ */
+const LIMITS: readonly (readonly [apron: number, corner: number, inside: P2])[] = [
+  [0, 0, [0, 2.4]],
+  [0, 1, [2.4, 0]],
+  [0, 2, [0, -2.4]],
+  [1, 3, [-2.4, 0]],
+  [2, 0, [0, 2.4]],
+  [3, 0, [0, 2.4]],
+  [4, 0, [0, 2.4]],
+];
 export function stands(cluster: Cluster, decals: FieldBuild['decals']) {
   const groups = new Map<string, Stand[]>(),
     g = new Paint();
@@ -219,5 +233,11 @@ export function stands(cluster: Cluster, decals: FieldBuild['decals']) {
       road(g, P(0), P(Math.min(k.len, own[own.length - 1][1] + 30)));
     }
   for (const [a, e] of ROADS) road(g, a, e);
+  for (const [i, k, inn] of LIMITS) {
+    const p = HUB_FIELD.aprons[i].pts,
+      [a, e] = [p[k], p[(k + 1) % p.length]].map((v) => [v[0] * 1000 + inn[0], v[1] * 1000 + inn[1]]);
+    g.line(a, e, 0.15, INK.yellow);
+    g.line([a[0] - Math.sign(inn[0]) * 0.32, a[1] - Math.sign(inn[1]) * 0.32], [e[0] - Math.sign(inn[0]) * 0.32, e[1] - Math.sign(inn[1]) * 0.32], 0.15, INK.yellow, 18); // prettier-ignore
+  }
   decals.push(...g.done());
 }

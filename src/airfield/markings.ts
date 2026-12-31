@@ -56,8 +56,8 @@ export function exitLine(a: Airfield, t: Airfield['taxiways'][number]): number[]
     corner = [e[0] - u[0] * m, e[1] - u[1] * m],
     R = 100;
   out.push([corner[0] - d[0] * (R + 60), corner[1] - d[1] * (R + 60)]);
-  bend(corner, d, u, R, 14);
-  bend(e, u, v, 62, 8);
+  bend(corner, d, u, R, 16);
+  bend(e, u, v, 62, 12);
   return out;
 }
 
@@ -112,14 +112,15 @@ export function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: 
         u = [(o[0] - e[0]) / l, (o[1] - e[1]) / l],
         R = Math.min(34, l * 0.45),
         // on a runway the line ends beside the middle line and runs on along it
-        off = a.id === HUB.id && middle(e[0], e[1]) ? BESIDE : 0;
+        off = a.id === HUB.id && middle(e[0], e[1]) ? BESIDE : 0,
+        n = a.id === HUB.id ? 14 : 8;
       for (const s of [-1, 1]) {
         let last: number[] | null = null;
         if (behind(e[0] - u[1] * s * R, e[1] + u[0] * s * R)) continue;
-        for (let k = 0; k <= (off ? 9 : 8); k++) {
-          const th = (Math.min(k, 8) / 8) * Math.PI * 0.5,
+        for (let k = 0; k <= (off ? n + 1 : n); k++) {
+          const th = (Math.min(k, n) / n) * Math.PI * 0.5,
             f = off + (R - off) * (1 - Math.sin(th)),
-            r = R * (1 - Math.cos(th)) + (k > 8 ? 60 : 0),
+            r = R * (1 - Math.cos(th)) + (k > n ? 60 : 0),
             x = e[0] + u[0] * f - u[1] * s * r,
             z = e[1] + u[1] * f + u[0] * s * r;
           if (last && D(x, z) > 2) line(last, [x, z], 0.22, 28);
