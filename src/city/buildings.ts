@@ -2,9 +2,8 @@ import type { LightList } from '../render/lights';
 import { LC, LM } from '../render/lights';
 import { Dice, disc } from './houses';
 import { MAT, MeshBuf } from './mesh';
-import { NAME, board, lattice, parapet, rectPts } from './parts';
+import { NAME, board, parapet, rectPts } from './parts';
 import { hyp } from '../core/math';
-import { hash01 } from '../world/noise';
 
 type P2 = number[];
 /** Collects everything a block produces: geometry, obstacles for collision, night lights. */
@@ -427,53 +426,5 @@ export function tankFarm(q: Build, seed: number, w: number, d: number) {
   b.box(-w * 0.32, -d / 2 + 6, 15, 7, -0.4, 3.6);
   q.solid(-w * 0.32, -d / 2 + 6, 7.5, 3.5, 0, 4.5);
   q.keep?.(0, 6, w / 2 - 2, d / 2 - 8);
-}
-/** Unfinished tower with its crane. */
-export function construction(q: Build, seed: number, w: number, d: number, H: number) {
-  const { b, lod } = q,
-    r = new Dice(seed, 777),
-    s = seed & 255,
-    tw = Math.min(w * 0.7, 40),
-    td = Math.min(d * 0.6, 28),
-    fh = 3.4,
-    n = Math.floor(H / fh);
-  for (let f = 0; f <= n; f += lod > 1 ? 4 : 1) {
-    b.use(MAT.SLAB, 42, s, hash01(seed, f, 913) < 0.28 ? 6 : 1);
-    b.box(0, 0, tw, td, f * fh, f * fh + 0.3, true, lod === 0);
-  }
-  b.use(MAT.CONCRETE, 1, s);
-  b.box(0, 0, tw * 0.28, td * 0.4, 0, n * fh + 5);
-  if (lod < 2) {
-    const c = lod ? 3 : 5;
-    for (let i = 0; i < c; i++)
-      for (const k of [-1, 1])
-        b.box(-tw / 2 + 1 + (i * (tw - 2)) / (c - 1), k * (td / 2 - 1), 0.8, 0.8, 0, n * fh, false);
-    b.use(MAT.CURTAIN, 20, s);
-    b.walls(0, 0, tw + 0.3, td + 0.3, 0, n * fh * 0.35);
-  }
-  const cx = tw / 2 + 5,
-    top = n * fh + 34,
-    a = r.range(0, 6.28),
-    col = r.pick([28, 0, 24, 28]);
-  b.use(MAT.STEEL, col, s);
-  if (lod < 2) {
-    const nb = lod ? 6 : Math.round(top / 6);
-    lattice(b, [cx, 0, 0], [cx, top, 0], 2, 2, nb, 0.22);
-    const j = 58,
-      c = Math.cos(a),
-      n2 = Math.sin(a);
-    lattice(b, [cx, top, 0], [cx + c * j, top, n2 * j], 1.6, 1.0, lod ? 6 : 18, 0.18);
-    lattice(b, [cx, top, 0], [cx - c * 16, top, -n2 * 16], 1.6, 1.6, 4, 0.18);
-    b.beam([cx, top, 0], [cx, top + 9, 0], 0.7);
-    b.beam([cx, top + 9, 0], [cx + c * j * 0.7, top + 0.8, n2 * j * 0.7], 0.12);
-    b.beam([cx, top + 9, 0], [cx - c * 14, top + 0.8, -n2 * 14], 0.12);
-    b.use(MAT.CONCRETE, 2, s);
-    b.box(cx - c * 14, -n2 * 14, 3, 3, top - 3, top);
-    b.use(MAT.GLOSS, col, s);
-    b.box(cx + 1.4, 1.2, 1.8, 1.8, top - 2.6, top - 0.2);
-  } else b.box(cx, 0, 1.6, 1.6, 0, top);
-  q.light(cx, top + 9.5, 0, 'beacon', 700);
-  q.solid(0, 0, tw / 2, td / 2, 0, n * fh + 5);
-  q.solid(cx, 0, 1.4, 1.4, 0, top);
 }
 export { LC, LM };

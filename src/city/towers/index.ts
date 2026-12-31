@@ -5,6 +5,7 @@ import { HOME, WORK } from './families';
 import { Site } from './kit';
 import type { Spec } from './plan';
 import { bounds } from './shell';
+import { works } from './works';
 
 /** The tower of a plan on a lot of W x D metres: its foot, and where on the lot it stands. */
 function stand(s: Site, W: number, D: number, o: Spec) {
@@ -28,4 +29,4 @@ export function skyscraper(q: Build, seed: number, W: number, D: number, o: Spec
     y0 = base(s, { ...t, foot }, { w: W, d: D }, o.base, ox, oz);
   s.within(ox, oz, o.turn ? Math.PI / 2 : 0, () => t.build(y0, Math.max(o.H, y0 + 24)));
 }
-export { park, Site };
+export { park, Site, works };

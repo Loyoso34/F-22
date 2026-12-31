@@ -2,7 +2,7 @@ import { hyp } from '../core/math';
 import { LC, LM, LightList } from '../render/lights';
 import { hash01 } from '../world/noise';
 import type { WorldShape } from '../world/shape';
-import { construction, midrise, shops, storage, tankFarm, warehouse } from './buildings';
+import { midrise, shops, storage, tankFarm, warehouse } from './buildings';
 import type { Build } from './buildings';
 import { corridor } from './corridor';
 import { Dice, dock, dwelling, villa } from './houses';
@@ -21,7 +21,7 @@ import { buildWall, rubble, seawalls } from './seawall';
 import { cart, clubhouse, pin } from './clubhouse';
 import { courses } from './golf';
 import { CLS, CYCLE, Slots } from './slots';
-import { Site, park, skyscraper } from './towers';
+import { Site, park, skyscraper, works } from './towers';
 import { arcade, boutique } from './towers/low';
 import { towerLot } from './towers/plan';
 import { TOWN, survey } from './towers/town';
@@ -450,7 +450,7 @@ function lot(
     t = isTall(k.k) ? towerLot(k, i, w, d, x, z) : null,
     make = () => (t ? tall(q, k, s, d, z, t, frame) : flat(q, k, i, row, s, w, d, frame));
   // seen from afar the city consists of its towers, but a small town would be gone without its hotels and shops
-  if (lod < 2 || k.g.id > 1 || (t?.kind === 'tower' && t.H >= 25)) make();
+  if (lod < 2 || k.g.id > 1 || ((t?.kind === 'tower' || t?.kind === 'site') && t.H >= 25)) make();
   else if (lod === 2) extra(b, make);
 }
 function tall(q: Out, k: Block, s: number, d: number, z: number, t: ReturnType<typeof towerLot>, frame: Frame) {
@@ -458,7 +458,7 @@ function tall(q: Out, k: Block, s: number, d: number, z: number, t: ReturnType<t
     beach = k.k === K.BEACH;
   frame(t.p, t.r);
   if (t.kind === 'park') park(new Site(q, s), t.W, t.D);
-  else if (t.kind === 'site') construction(q, s, t.W, t.D, t.H * 0.8);
+  else if (t.kind === 'site') works(new Site(q, s), t.W, t.D, t.H * 0.8);
   else if (t.kind === 'shops') arcade(new Site(q, s), { w: t.W, d: t.D });
   else if (t.kind === 'mid')
     // the old hotels at the south end of the beach stay

@@ -509,6 +509,23 @@ const list: [string, Partial<Recipe>][] = [
       rough: 0.4,
     },
   ],
+  // bare storeys of a tower that is still going up, as one sees them from afar
+  [
+    'RAW',
+    {
+      bay: 7.6,
+      slab: 0.3,
+      pier: 0.85,
+      deep: 3.2,
+      pane: 7.6,
+      span: 0,
+      f1: 0.01,
+      room: 7.6,
+      tint: [0.045, 0.043, 0.04],
+      frame: [0.2, 0.2, 0.19],
+      rough: 0.85,
+    },
+  ],
 ];
 export const RECIPES: readonly Recipe[] = list.map(([, r]) => ({ ...base, ...r }));
 type Name =
@@ -547,7 +564,8 @@ type Name =
   | 'TALLPANE'
   | 'PANE'
   | 'GATE'
-  | 'ATRIUM';
+  | 'ATRIUM'
+  | 'RAW';
 /** Numbers of the recipes by name, as they stand in the vertices. */
 export const RX = Object.fromEntries(list.map(([n], i) => [n, i])) as Record<Name, number>;
 /** Vectors of four numbers each recipe takes in the shader. */

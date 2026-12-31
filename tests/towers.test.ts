@@ -4,7 +4,7 @@ import type { Build } from '../src/city/buildings';
 import { K } from '../src/city/lattice';
 import { LightList } from '../src/render/lights';
 import { HOME, WORK } from '../src/city/towers/families';
-import { skyscraper } from '../src/city/towers/index';
+import { Site, skyscraper, works } from '../src/city/towers/index';
 import { plan, roofline, shore, surf } from '../src/city/towers/plan';
 import type { Spec } from '../src/city/towers/plan';
 import { RECIPES, RX } from '../src/city/towers/recipes';
@@ -127,6 +127,79 @@ describe('towers', () => {
       }
     expect(all).toBeGreaterThan(800);
     expect(same / all).toBeGreaterThan(0.97);
+  });
+});
+describe('towers under construction', () => {
+  const site = (seed: number, W: number, D: number, H: number, lod = 0) => {
+      const b = new MeshBuf(1),
+        solids: number[][] = [];
+      b.frame(0, 0, 0, 0);
+      works(
+        new Site({ b, lod, lights: new LightList(), solid: (...a) => void solids.push(a), light() {} }, seed),
+        W,
+        D,
+        H,
+      );
+      const { p, i } = b as unknown as { p: Float32Array; i: Uint32Array };
+      return { b, p, i, solids };
+    },
+    lots = [
+      [76, 75, 157],
+      [72, 68, 116],
+      [43, 68, 85],
+      [65, 75, 55],
+    ];
+  it('stay on their lots, and their cranes clear of the neighbours', () => {
+    for (const [W, D, H] of lots)
+      for (let seed = 1; seed < 40; seed++) {
+        const { b, p } = site(seed, W, D, H),
+          roof = Math.round(H / 4) * 4;
+        let x = 0,
+          z = 0,
+          far = 0,
+          deep = 0;
+        for (let k = 0; k < b.nv; k++) {
+          const X = Math.abs(p[k * 4]) / POS_K,
+            Z = Math.abs(p[k * 4 + 2]) / POS_K;
+          if (p[k * 4 + 1] / POS_K < roof + 13) {
+            x = Math.max(x, X);
+            z = Math.max(z, Z);
+          }
+          far = Math.max(far, X);
+          deep = Math.max(deep, Z);
+        }
+        expect(x, `${seed} ${W}x${D}`).toBeLessThan(W / 2 + 0.5);
+        expect(z, `${seed} ${W}x${D}`).toBeLessThan(D / 2 + 0.5);
+        // the next lot begins about ten metres further along the street, and across it nearly twenty
+        expect(far, `${seed} ${W}x${D}`).toBeLessThan(W / 2 + 14);
+        expect(deep, `${seed} ${W}x${D}`).toBeLessThan(D / 2 + 20);
+      }
+  });
+  it('look the same from everywhere and get plainer with distance', () => {
+    for (const [W, D, H] of lots)
+      for (const seed of [3, 14, 25, 36]) {
+        const n = [0, 1, 2, 3].map((lod) => site(seed, W, D, H, lod)),
+          tris = n.map((e) => e.b.ni / 3);
+        expect(tris[1]).toBeLessThan(tris[0] * 0.55);
+        expect(tris[2]).toBeLessThan(tris[1] * 0.25);
+        expect(tris[3]).toBeLessThan(420);
+        // width of the building below its last floor, and obstacles
+        const wide = n.map(({ b, p }) => {
+          let x = 0;
+          for (let k = 0; k < b.nv; k++)
+            if (Math.abs(p[k * 4 + 1] / POS_K - Math.round(H / 4) * 4) < 0.1)
+              x = Math.max(x, Math.abs(p[k * 4]) / POS_K);
+          return x;
+        });
+        for (const w of wide) expect(Math.abs(w - wide[0])).toBeLessThan(2.6);
+        for (const e of n) {
+          expect(e.solids.length).toBe(n[0].solids.length);
+          // a round outline has fewer corners from afar
+          for (const [k, o] of e.solids.entries())
+            for (const [m, v] of o.entries()) expect(Math.abs(v - n[0].solids[k][m])).toBeLessThan(0.6);
+        }
+        expect(Math.max(...n[0].solids.map((o) => o[5]))).toBeGreaterThan(H + 20);
+      }
   });
 });
 describe('skyline', () => {
