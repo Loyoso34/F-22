@@ -10,18 +10,42 @@ const CELL = 600,
   /** longest piece of a line: with its middle in the square both ends are within reach of 16 bits */
   LONG = 360;
 export const INK = { white: 0, yellow: 28, red: 24, black: 30, blue: 25, green: 26 } as const;
-/** Instead of a dash: the lines between parking bays, on a line as wide as the bays are long; a field without wear. See `buildDecals` in city/material.ts. */
+/**
+ * Instead of a dash: the lines between parking bays, on a line as wide as the bays are long; a field without wear; a round stain; dark traces
+ * of wheels and engines along a way. See `buildPaint` in city/material.ts.
+ */
 export const BAYS = 254,
-  SOLID = 255;
+  SOLID = 255,
+  STAIN = 252,
+  TRACE = 253;
+/** streaks in a trace repeat after so many metres: longer than one sees, and a whole number of them in each piece of a line */
+const STREAK = 90;
+
+/** Pieces of a line on which `kind` says the same, worked out about every half metre. */
+export function runs(p: P2, q: P2, kind: (x: number, z: number) => number) {
+  const n = Math.max(1, Math.ceil(hyp(q[0] - p[0], q[1] - p[1]) / 0.5)),
+    at = (i: number): [number, number] => [p[0] + ((q[0] - p[0]) * i) / n, p[1] + ((q[1] - p[1]) * i) / n],
+    out: [a: [number, number], b: [number, number], what: number][] = [];
+  let from = 0,
+    was = -1;
+  for (let i = 0; i <= n; i++) {
+    const what = i < n ? kind(...at(i + 0.5)) : -2;
+    if (what === was) continue;
+    if (i) out.push([at(from), at(i), was]);
+    from = i;
+    was = what;
+  }
+  return out;
+}
 
 export class Paint {
   private readonly m = new Map<number, { x: number; z: number; b: MeshBuf }>();
   /** `r`: from how far away its squares are drawn */
   constructor(private readonly r = 5000) {}
-  /** `dash`: length of a dash and the gap behind it in tenths of a metre */
-  line(p: P2, q: P2, w: number, col: number, dash = 0) {
+  /** `dash`: length of a dash and the gap behind it in tenths of a metre. `end`: width at q, for a line no longer than one piece */
+  line(p: P2, q: P2, w: number, col: number, dash = 0, end = w) {
     const l = hyp(q[0] - p[0], q[1] - p[1]),
-      per = dash === BAYS ? 2.7 : dash === SOLID ? 1 : dash / 10 || 1,
+      per = dash === BAYS ? 2.7 : dash === SOLID || dash === STAIN ? 1 : dash === TRACE ? STREAK : dash / 10 || 1,
       s = Math.floor(LONG / per) * per;
     for (let a = 0; a < l - 1e-3; a += s) {
       const e = Math.min(l, a + s),
@@ -34,7 +58,7 @@ export class Paint {
       let c = this.m.get(k);
       if (!c) this.m.set(k, (c = { x: i * CELL, z: j * CELL, b: new MeshBuf(1) }));
       const { x, z, b } = c;
-      decalLine(b, [A[0] - x, A[1] - z], [E[0] - x, E[1] - z], w, col, dash);
+      decalLine(b, [A[0] - x, A[1] - z], [E[0] - x, E[1] - z], w, col, dash, 0, end);
     }
   }
   path(p: readonly P2[], w: number, col: number, dash = 0) {
@@ -50,6 +74,10 @@ export class Paint {
       this.line(a, e, w, col);
       a = e;
     }
+  }
+  /** What oil and fuel have left under an engine or a wheel, `r` metres around x, z. */
+  stain(x: number, z: number, r: number) {
+    this.line([x - r, z], [x + r, z], 2 * r, INK.black, STAIN);
   }
   /** Filled rectangle between two points on its long axis. */
   field(p: P2, q: P2, w: number, col: number) {

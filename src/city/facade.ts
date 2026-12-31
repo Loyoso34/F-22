@@ -524,7 +524,7 @@ export class Facades {
         out.emit.addAssign(
           vec3(1, 0.87, 0.7)
             .mul(gain)
-            .mul(solid.mul(lit.mul(70).add(60)).add(strips.mul(900)))
+            .mul(solid.mul(lit.mul(34).add(26)).add(strips.mul(800)))
             .mul(out.glass)
             .mul(coarse.oneMinus()),
         );
@@ -601,7 +601,7 @@ export class Facades {
       });
       // a hall as one sees it from afar
       If(hall.greaterThan(0.5), () => {
-        out.emit.addAssign(vec3(1, 0.85, 0.66).mul(tint.mul(7)).mul(out.glass.mul(coarse).mul(38)));
+        out.emit.addAssign(vec3(1, 0.85, 0.66).mul(tint.mul(7)).mul(out.glass.mul(coarse).mul(20)));
       });
     });
     // ---- what a recessed pane mirrors: the ceiling or deck of its own balcony before anything outside

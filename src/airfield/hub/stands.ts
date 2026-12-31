@@ -2,8 +2,9 @@
 import { hyp } from '../../core/math';
 import { MAT } from '../../city/mesh';
 import { airliner } from '../../city/parts';
-import { HUB_FIELD } from '../../world/hub';
+import { HUB, HUB_FIELD } from '../../world/hub';
 import { hash01 } from '../../world/noise';
+import { Poly } from '../../world/shape';
 import type { FieldBuild } from '../build';
 import type { Cluster, Ctx } from '../kit';
 import { bridge, feet, wheels } from './bridge';
@@ -25,9 +26,11 @@ import {
   train,
   tug,
 } from './gear';
-import { INK, Paint } from './paint';
-import { CONCOURSES, NARROW, ROADS, STANDS, WIDE } from './plan';
+import { lanes, LEAD, traces } from './lanes';
+import { INK, Paint, runs } from './paint';
+import { NARROW, STANDS, WIDE } from './plan';
 import type { Stand } from './plan';
+import { clear, rim, roads, toRoad } from './roads';
 import { rect, Room } from './room';
 import type { Rect, Size } from './room';
 import { letters } from './shapes';
@@ -42,9 +45,6 @@ const TAILS = [25, 24, 45, 27, 26, 13, 52, 19, 41],
   /** radius of the cabin and height of its doors, by size */
   CABIN = [1.98, 3.2],
   SILL = [3.35, 5];
-/** Middle and width of the road along the heads of the stands, from the wall. The bridges stand on the far side of it. */
-export const ROAD = 3.9,
-  LANES = 6.4;
 /** The bridges of a stand: its rotunda, the door of the aircraft and where the cab waits for one; metres to the right of the nose and behind it. */
 export const bridges = (s: Stand): [post: P2, door: P2, rest: P2][] =>
   !s.wall
@@ -219,7 +219,7 @@ function paint(g: Paint, s: Stand, room: Room) {
     sin = Math.sin(s.hdg),
     P = (x: number, z: number) => spot(s, x, z),
     Y = INK.yellow,
-    R = 34,
+    R = LEAD,
     half = q.pitch / 2 - 1,
     back = q.long + 3;
   // where the nose wheel stops, for three sizes, and the line that leads there
@@ -261,15 +261,6 @@ function paint(g: Paint, s: Stand, room: Room) {
     g.path([P(u - 3.2, 18), P(u - 3.2, front), P(u + 0.1, front)], 0.14, INK.white);
   }
 }
-/** White edges and a broken middle line. */
-function road(g: Paint, a: readonly number[], e: readonly number[], w = 7) {
-  const l = hyp(e[0] - a[0], e[1] - a[1]),
-    nx = (-(e[1] - a[1]) / l) * (w / 2),
-    nz = ((e[0] - a[0]) / l) * (w / 2);
-  for (const s of [-1, 1]) g.line([a[0] + nx * s, a[1] + nz * s], [e[0] + nx * s, e[1] + nz * s], 0.16, INK.white);
-  g.line(a, e, 0.14, INK.white, 60);
-}
-
 /**
  * Edges of the aprons along taxiways, where the ground of the control tower begins: a line that is unbroken on the side of the stands and
  * broken on the other. Apron, first corner of the edge, and how far inside of it the line lies.
@@ -283,10 +274,17 @@ const LIMITS: readonly (readonly [apron: number, corner: number, inside: P2])[] 
   [3, 0, [0, 2.4]],
   [4, 0, [0, 2.4]],
 ];
+const GRASS = (HUB_FIELD.lawns ?? []).map((p) => new Poly(p)),
+  /** from the middle of the terminal to the edge of its apron along the taxiways, less the width of a line */
+  EDGE = 712;
 export function stands(cluster: Cluster, decals: FieldBuild['decals'], room = new Room()) {
   const groups = new Map<string, Stand[]>(),
     g = new Paint();
+  room.keep(clear());
   for (const s of STANDS) room.take(fixed(s));
+  traces(g);
+  roads(g);
+  lanes(g);
   for (const s of STANDS) {
     const l = groups.get(s.group);
     if (l) l.push(s);
@@ -297,24 +295,24 @@ export function stands(cluster: Cluster, decals: FieldBuild['decals'], room = ne
     const mean = (k: 'x' | 'z') => Math.round((Math.min(...l.map((s) => s[k])) + Math.max(...l.map((s) => s[k]))) / 2);
     cluster(mean('x'), mean('z'), (c) => l.forEach((s) => furnish(c, s, room)));
   }
-  // the road along the heads of the stands at every concourse, and those between the rows of the others
-  for (const k of CONCOURSES)
-    for (const e of [-1, 1]) {
-      const own = k.gates.filter((v) => v[0] === e);
-      if (!own.length) continue;
-      const d = e * (k.half + ROAD),
-        P = (t: number): P2 => [
-          k.x + Math.sin(k.hdg) * t + Math.cos(k.hdg) * d,
-          k.z - Math.cos(k.hdg) * t + Math.sin(k.hdg) * d,
-        ];
-      road(g, P(0), P(Math.min(k.len, own[own.length - 1][1] + 30)), LANES);
-    }
-  for (const [a, e] of ROADS) road(g, a, e);
   for (const [i, k, inn] of LIMITS) {
     const p = HUB_FIELD.aprons[i].pts,
       [a, e] = [p[k], p[(k + 1) % p.length]].map((v) => [v[0] * 1000 + inn[0], v[1] * 1000 + inn[1]]);
-    g.line(a, e, 0.15, INK.yellow);
-    g.line([a[0] - Math.sign(inn[0]) * 0.32, a[1] - Math.sign(inn[1]) * 0.32], [e[0] - Math.sign(inn[0]) * 0.32, e[1] - Math.sign(inn[1]) * 0.32], 0.15, INK.yellow, 18); // prettier-ignore
+    // none where grass takes the place of the apron
+    for (const [p, q, what] of runs(a, e, (x, z) => +GRASS.some((l) => l.near(x, z, 3) && l.sd(x, z) > -3))) {
+      if (what) continue;
+      g.line(p, q, 0.15, INK.yellow);
+      g.line([p[0] - Math.sign(inn[0]) * 0.32, p[1] - Math.sign(inn[1]) * 0.32], [q[0] - Math.sign(inn[0]) * 0.32, q[1] - Math.sign(inn[1]) * 0.32], 0.15, INK.yellow, 18); // prettier-ignore
+    }
+  }
+  // two lines along the grass on the apron, except beside taxiways, that have their own, and beside a road
+  for (const l of HUB_FIELD.lawns ?? []) {
+    for (const d of [1.6, 1.92]) {
+      const q = rim(l, d);
+      for (let i = 1; i < q.length; i++)
+        for (const [a, e, what] of runs(q[i - 1], q[i], (x, z) => +(Math.abs(z - HUB.z) < EDGE && toRoad(x, z) > 6)))
+          if (what) g.line(a, e, 0.15, INK.yellow);
+    }
   }
   decals.push(...g.done());
 }

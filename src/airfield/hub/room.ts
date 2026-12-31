@@ -53,10 +53,14 @@ export class Room {
       return true;
     });
   }
-  /** Long ones are kept in pieces, so that looking at the cells around a place is enough. */
+  /** Something stands there from now on. */
   take(l: readonly Rect[]) {
+    this.all.push(...l);
+    this.keep(l);
+  }
+  /** Nothing may stand there. Long ones are kept in pieces, so that looking at the cells around a place is enough. */
+  keep(l: readonly Rect[]) {
     for (const q of l) {
-      this.all.push(q);
       const n = Math.ceil(hyp(q.w, q.d) / 12);
       for (let i = 0; i < n; i++) {
         const t = q.d * ((2 * i + 1) / n - 1),

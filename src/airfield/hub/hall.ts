@@ -418,11 +418,11 @@ function section(c: Ctx, from: number, to: number) {
   }
   for (const g of ANNEX)
     if (g >= s0 && g < s1) {
-      // low and close to the wall: the wings of the aircraft at the first gates pass by
+      // across the service road from the wall, and low: the wings of the aircraft at the first gates pass by
       const w = 32,
-        d = 12,
+        d = 5.6,
         h = 7.2,
-        o = HALF + 3 + d / 2;
+        o = HALF + 15 - d / 2;
       at(g, o);
       b.use(MAT.METAL, 31, 130);
       b.walls(0, 0, w, d, 0, h + 1);
@@ -439,7 +439,7 @@ function section(c: Ctx, from: number, to: number) {
           [i * 6.4 + 2.2, 4.4, -d / 2 - 0.05],
         );
       }
-      machines(site(c, 130 + Math.round(g)), 0, 0, w - 6, d - 6, h, 7);
+      machines(site(c, 130 + Math.round(g)), 0, 0, w - 6, d - 1.4, h, 7);
       const p = place(g, o);
       c.S.push({ x: p[0], z: p[1], hw: w / 2, hd: d / 2, hdg: outward(g), y0: c.y, y1: c.y + h + 3 });
     }

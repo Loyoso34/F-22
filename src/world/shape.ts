@@ -97,6 +97,8 @@ export interface AirfieldGeo {
   runways: Strip[];
   taxi: Strip[];
   aprons: { p: Poly; surf: number }[];
+  /** grass that takes away from the aprons */
+  lawns: Poly[];
   /** the same with shoulders */
   all: { s: Paving; r: number }[];
   cx: number;
@@ -217,6 +219,7 @@ export class WorldShape {
           t.pts.slice(1).map((q, i) => strip(t.pts[i], q, t.w, SURF.ASPHALT, t.w / 2 - 1)),
         ),
         aprons: a.aprons.map((p) => ({ p: new Poly(p.pts), surf: S(p.kind) })),
+        lawns: (a.lawns ?? []).map((p) => new Poly(p)),
         all: pavings(a).map((s) => ({ s, r: reach(s) })),
         cx,
         cz,
@@ -681,6 +684,7 @@ export class WorldShape {
       };
       for (const s of f.runways) if (on(s)) return s.surf;
       for (const s of f.taxi) if (on(s)) return s.surf;
+      if (f.lawns.some((p) => p.near(x, z, 0) && p.sd(x, z) > 0)) return -1;
       for (const a of f.aprons) if (a.p.near(x, z, 0) && a.p.sd(x, z) > 0) return a.surf;
     }
     return -1;
@@ -693,6 +697,7 @@ export class WorldShape {
       for (const { s, r } of f.all)
         if (Math.abs(x - s.x) < r && Math.abs(z - s.z) < r) d = merge(d, within(s, x, z), s.soft);
       for (const a of f.aprons) if (a.p.near(x, z, 30)) d = merge(d, a.p.sd(x, z), APRON_FILLET);
+      for (const p of f.lawns) if (p.near(x, z, 30)) d = Math.min(d, -p.sd(x, z));
       if (d > 0) return true;
     }
     return false;

@@ -196,6 +196,10 @@ Asked for by the player: the high-rise districts rebuilt as luxury architecture,
 - Wheels took paved shoulders and rounded corners for grass. Picture and physics now go by the same outline (`src/world/pavement.ts`).
 - The landing guidance could choose the wrong one of two parallel runways.
 - The picture mirrored in water held the whole country, even far from any water.
+- Boards and letters of the taxiway signs lay millimetres apart and flickered, and at night all of them were equally bright.
+- Two of the three shadow maps were drawn in the same frame, every fourth one. Now they take turns with the water mirror.
+
+**Checked by machine, then by eye.** Three tools went over every mesh of city and airport: one for holes and surfaces seen from behind, one for surfaces that lie in each other or closer together than the grid of the vertices can tell apart, one for vehicles, bridges and aircraft that stand in each other. The second found 29,900 m² in the first version of the new towers (upstands of terraces in the wall above, roofs laid twice), of which some 70 m² in scattered corners are left; the third found 311 cases on the aprons, of which none is left. What the pictures showed was mended as well: yards without paving, a road through the feet of the bridges, grey streaks in glass that mirrored its own tower.
 
 ## Remaining
 - Phone: device test, 20-minute session, listening test, tilt control, legibility of the displays at arm's length.

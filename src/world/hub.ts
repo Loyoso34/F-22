@@ -157,6 +157,41 @@ const km = (p: readonly (readonly number[])[]): Pt[] => p.map(([x, z]) => [x / 1
       [x1, z1],
       [x0, z1],
     ]);
+/** A polygon with a curve in place of each corner, that begins and ends `r` metres before it or a little less than half way to the next one. */
+const rounded = (p: readonly (readonly number[])[], r: number) =>
+  p.flatMap((c, i) => {
+    const to = (q: readonly number[]) => {
+        const l = Math.hypot(q[0] - c[0], q[1] - c[1]),
+          t = Math.min(r, l * 0.45) / l;
+        return [c[0] + (q[0] - c[0]) * t, c[1] + (q[1] - c[1]) * t];
+      },
+      a = to(p[(i + p.length - 1) % p.length]),
+      b = to(p[(i + 1) % p.length]);
+    return Array.from({ length: 7 }, (_, k) => {
+      const t = k / 6;
+      return [0, 1].map((n) => (1 - t) ** 2 * a[n] + 2 * t * (1 - t) * c[n] + t * t * b[n]);
+    });
+  });
+/**
+ * Grass on the main apron where no aircraft ever rolls: corners in metres. Every piece keeps 40 m from the middle of a lane and 50 m from the
+ * end of a pier, and reaches to the pavement of the taxiway. What lies north of the terminal is mirrored in the south. Between the first two
+ * a road leads from a pier to the concourse that stands by itself (`NET` in src/airfield/hub/roads.ts).
+ */
+const GRASS = [
+    [[-4727, -6274], [-4727, -6434], [-4476, -6368], [-4467, -6360], [-4604, -6223]],
+    [[-4727, -6446], [-4727, -6669], [-4391, -6669], [-4323, -6504], [-4454, -6374]],
+    [[-3945, -6669], [-3945, -6535], [-4249, -6535], [-4305, -6669]],
+    [[-5004, -6669], [-4807, -6669], [-4807, -6450], [-5004, -6450]],
+  ], // prettier-ignore
+  /** in front of the western pier, and behind the last row of stands in the south-east */
+  SINGLE = [
+    [[-4727, -5713], [-4727, -6187], [-4635, -6149], [-4635, -5751]],
+    [[-3865, -5231], [-3865, -5318], [-3370, -5318], [-3370, -5231]],
+  ]; // prettier-ignore
+const LAWNS = [...GRASS, ...GRASS.map((p) => p.map(([x, z]) => [x, 2 * HUB.z - z]).reverse()), ...SINGLE].map((p) =>
+  km(rounded(p, 30)),
+);
+
 type Way = Airfield['taxiways'][number];
 const way = (name: string, w: number, ...p: number[][]): Way => ({ name, w, pts: km(p) });
 /** A fast exit: leaves the middle of the runway at z0 in small steps until it runs at 30 degrees to it, and ends on the taxiway at z1. `d` 1 to the east. */
@@ -320,8 +355,8 @@ export const HUB_FIELD: Airfield = {
       kind: 'concrete',
       pts: km([
         [-3280, -6664],
-        [-5230, -6664],
-        [-5230, -5236],
+        [-5172, -6664],
+        [-5172, -5236],
         [-3280, -5236],
         [-3280, HUB.z + HUB.r + HUB.deep / 2 - HUB.slim / 2],
         [HUB.arm, HUB.z + HUB.r + HUB.deep / 2 - HUB.slim / 2],
@@ -411,6 +446,7 @@ export const HUB_FIELD: Airfield = {
       ),
     })),
   ],
+  lawns: LAWNS,
   taxiways: [
     way('A', 25, [-6285, A], [-2415, A]),
     way('B', 25, [-5750, B], [-2960, B]),

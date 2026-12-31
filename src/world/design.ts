@@ -36,6 +36,8 @@ export interface Airfield {
   /** where slabs, stains and puddles are counted from. Without it that is the corner of the ground, and all of them move with its outline. */
   joints?: Pt;
   aprons: { pts: Pt[]; kind: 'concrete' | 'asphalt' }[];
+  /** grass inside or along the aprons: it takes away from them, and never touches a taxiway or a runway */
+  lawns?: Pt[][];
   /** `name` as on the signs; `rapid` marks fast exits, whose middle line already leaves the runway in a curve */
   taxiways: { pts: Pt[]; w: number; name?: string; rapid?: boolean }[];
   /** areas in metres (x0, z0, x1, z1) where pavement is road or car park and has no yellow edge lines */

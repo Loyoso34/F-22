@@ -260,25 +260,50 @@ export class StructureKit {
         V = F.camPos.sub(P).toVar(),
         dist = length(V),
         W = P.xz.sub(this.paved).toVar(),
-        // 254: the lines between parking bays 2.7 m wide, drawn by one line as wide as the bays are long; 255: a field without wear
-        solid = step(254.5, float(id.w)),
-        bays = step(253.5, float(id.w)).sub(solid),
-        per = mix(float(id.w).div(10), float(2.7), bays).mul(solid.oneMinus()),
+        // 252: a round stain; 253: dark traces along a way; 254: the lines between parking bays 2.7 m wide, drawn by one line as wide as the
+        // bays are long; 255: a field without wear
+        code = float(id.w).toVar(),
+        solid = step(254.5, code),
+        bays = step(253.5, code).sub(solid),
+        per = mix(code.div(10), float(2.7), bays).mul(solid.oneMinus()),
         dash = select(
           per.greaterThan(0.05),
           stripe(vS.z.div(max(per, 0.05)), mix(float(0.5), float(0.044), bays), fwidth(vS.z).div(max(per, 0.05))),
           float(1),
         ),
-        wear = smoothstep(
-          0.26,
-          0.55,
-          texture(noise, W.mul(1 / 5.7))
-            .r.mul(0.6)
-            .add(texture(noise, W.mul(1 / 41)).g.mul(0.5)),
-        )
-          .mul(0.5)
-          .add(0.45)
-          .max(solid);
+        rubbed = texture(noise, W.mul(1 / 5.7))
+          .r.mul(0.6)
+          .add(texture(noise, W.mul(1 / 41)).g.mul(0.5))
+          .toVar(),
+        wear = smoothstep(0.26, 0.55, rubbed).mul(0.5).add(0.45).max(solid),
+        painted = bandAA(vS.x, vS.y.negate(), vS.y, fwidth(vS.x)).mul(dash).mul(wear).toVar();
+      If(abs(code.sub(252.5)).lessThan(1), () => {
+        const round = step(code, 252.5),
+          across = vS.x.div(max(vS.y, 0.01)),
+          along = vS.z.div(max(vS.y, 0.01)).sub(1).mul(round),
+          bell = saturate(float(1).sub(across.mul(across)).sub(along.mul(along))).toVar(),
+          streaks = texture(noise, vec2(vS.x.mul(1 / 7.7), vS.z.mul(1 / 90)))
+            .level(
+              log2(
+                dist
+                  .mul(F.pixel)
+                  .mul(256 / 7.7)
+                  .add(1),
+              ),
+            )
+            .toVar();
+        painted.assign(
+          bell.mul(
+            mix(
+              bell
+                .mul(smoothstep(0.4, 0.64, streaks.g).mul(0.26).add(0.12))
+                .add(smoothstep(0.48, 0.74, streaks.r).mul(0.14)),
+              smoothstep(0.3, 0.75, rubbed.add(bell.mul(0.25))).mul(0.55),
+              round,
+            ),
+          ),
+        );
+      });
       const pud = puddle(
           P.xz.add(F.originMod),
           texture(noise, W.mul(1 / 53)).r,
@@ -287,7 +312,7 @@ export class StructureKit {
           F.wet,
           float(0),
         ),
-        cov = bandAA(vS.x, vS.y.negate(), vS.y, fwidth(vS.x)).mul(dash).mul(wear).mul(pud.mul(-0.88).add(1)),
+        cov = painted.mul(pud.mul(-0.88).add(1)),
         N0 = vec3(0, 1, 0),
         alb = this.palette.element(id.y.toInt()).mul(F.wet.mul(-0.4).add(1));
       const out = alb.mul(

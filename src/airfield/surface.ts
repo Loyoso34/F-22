@@ -3,6 +3,7 @@ import { DEG } from '../core/math';
 import { LINE, SPOTS, SUPPORT } from '../world/design';
 import { HUB } from '../world/hub';
 import { APRON_FILLET, merge, pavings, reach, within } from '../world/pavement';
+import { Poly } from '../world/shape';
 import type { Airfield, Runway } from '../world/design';
 import type { SurfaceDeps } from '../world/terrain';
 import { groundLight } from '../world/terrain';
@@ -98,16 +99,27 @@ export function fieldSdf(a: Airfield): Uint8Array {
       D[k] = merge(D[k], within(p, x, z), p.soft);
     });
   }
+  const lawns = (a.lawns ?? []).map((p) => new Poly(p)),
+    /** how deep a point lies in the grass, below zero beside it */
+    lawn = (x: number, z: number) => lawns.reduce((d, p) => (p.near(x, z, 30) ? Math.max(d, p.sd(x, z)) : d), -99),
+    at = [0, 0];
   for (const p of a.aprons) {
     const pts = p.pts.map((q) => [q[0] * 1000, q[1] * 1000]),
       xs = pts.map((q) => q[0]),
       zs = pts.map((q) => q[1]);
     each(Math.min(...xs) - 30, Math.min(...zs) - 30, Math.max(...xs) + 30, Math.max(...zs) + 30, (k, x, z) => {
-      const d = polySd(pts, x, z);
+      const d = polySd(pts, x, z, at);
       D[k] = merge(D[k], d, APRON_FILLET);
-      if (p.kind === 'concrete') C[k] = Math.max(C[k], d);
+      // where grass has taken the nearest piece of the apron, the rest of it is farther away
+      if (p.kind === 'concrete') C[k] = Math.max(C[k], d < 0 && lawns.length ? Math.min(d, -lawn(at[0], at[1])) : d);
     });
   }
+  for (const p of lawns)
+    each(p.x0 - 30, p.z0 - 30, p.x1 + 30, p.z1 + 30, (k, x, z) => {
+      const d = -p.sd(x, z);
+      D[k] = Math.min(D[k], d);
+      C[k] = Math.min(C[k], d);
+    });
   const q = (d: number) => Math.max(0, Math.min(255, Math.round(127.5 + (d / SDF_RANGE) * 127.5)));
   for (let i = 0; i < nx * nz; i++) {
     o[i * 2] = q(D[i]);
@@ -115,7 +127,8 @@ export function fieldSdf(a: Airfield): Uint8Array {
   }
   return o;
 }
-function polySd(p: number[][], x: number, z: number) {
+/** Distance to the outline, positive inside. `at` receives the nearest point of it. */
+function polySd(p: number[][], x: number, z: number, at: number[]) {
   let d = 1e18,
     w = false;
   for (let i = 0, n = p.length; i < n; i++) {
@@ -128,7 +141,11 @@ function polySd(p: number[][], x: number, z: number) {
       t = Math.max(0, Math.min(1, (px * ex + pz * ez) / (ex * ex + ez * ez))),
       qx = px - ex * t,
       qz = pz - ez * t;
-    d = Math.min(d, qx * qx + qz * qz);
+    if (qx * qx + qz * qz < d) {
+      d = qx * qx + qz * qz;
+      at[0] = x - qx;
+      at[1] = z - qz;
+    }
     if (a[1] > z !== b[1] > z && x < (ex * (z - a[1])) / ez + a[0]) w = !w;
   }
   return w ? Math.sqrt(d) : -Math.sqrt(d);

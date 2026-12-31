@@ -6,7 +6,8 @@ import * as gear from '../src/airfield/hub/gear';
 import { NARROW, NOSE, STANDS, WIDE } from '../src/airfield/hub/plan';
 import { between, rect, Room } from '../src/airfield/hub/room';
 import type { Size } from '../src/airfield/hub/room';
-import { bridges, fixed, LANES, ROAD, stands } from '../src/airfield/hub/stands';
+import { ROAD, WIDE as WIDTH } from '../src/airfield/hub/roads';
+import { bridges, fixed, stands } from '../src/airfield/hub/stands';
 import { LightList } from '../src/render/lights';
 
 const { SIZE } = gear;
@@ -87,7 +88,7 @@ describe('equipment on the aprons', () => {
     for (const s of STANDS) {
       expect(bridges(s).length > 0).toBe(s.wall > 0);
       for (const [post, door, rest] of bridges(s)) {
-        expect(post[1] - 1.3, s.name).toBeGreaterThan(ROAD + LANES / 2 - NOSE);
+        expect(post[1] - 1.3, s.name).toBeGreaterThan(ROAD + WIDTH / 2 - NOSE);
         // the cab stops short of the door, and waits clear of the engine of an aircraft that rolls in
         const [a, e] = [wheels(post, rest), wheels(post, door)],
           q = s.wide ? WIDE : NARROW,

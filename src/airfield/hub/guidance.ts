@@ -4,10 +4,13 @@ import { MAT } from '../../city/mesh';
 import { LC, LM } from '../../render/lights';
 import type { LightList } from '../../render/lights';
 import type { Airfield, Runway } from '../../world/design';
+import { HUB } from '../../world/hub';
 import type { FieldBuild } from '../build';
-import { FACE, LETTERS, lettering, remaining, shine } from '../detail';
+import { FACE, fixture, LETTERS, lettering, remaining, shine } from '../detail';
 import type { Clutter } from '../detail';
 import { exitLine } from '../markings';
+import { middles } from './lanes';
+import { rim } from './roads';
 import { INK, Paint } from './paint';
 
 interface Way {
@@ -102,6 +105,8 @@ export function guidance(a: Airfield, c: Clutter, L: LightList, decals: FieldBui
       line: t.rapid ? exitLine(a, t) : t.pts.map((p) => [p[0] * 1000, p[1] * 1000]),
     })),
     free = (x: number, z: number) => D(x, z) < 0.5,
+    /** places of the lamps in the middle of the ways: none twice where two of them meet */
+    lit = new Set<number>(),
     /** a row of panels beside a way, `side` -1 to the left; false if there is pavement */
     beside = (x: number, z: number, u: number[], side: number, out: number, front: Panel[], back: Panel[] = []) => {
       const w = Math.max(width(front, 0.62), width(back, 0.62)),
@@ -117,7 +122,26 @@ export function guidance(a: Airfield, c: Clutter, L: LightList, decals: FieldBui
     remaining(r, c, D, 1);
   }
   for (const w of ways) if (w.name) junctions(w);
-  greens();
+  for (const w of ways) greens(w.line, w.rapid);
+  for (const [p, q] of middles().line) greens([p, q], false);
+  for (const l of a.lawns ?? []) {
+    // blue lamps along the grass on the apron, just inside of it; beside a taxiway it has those of the taxiway
+    const p = rim(l, -1);
+    let next = 9,
+      s0 = 0;
+    for (let i = 1; i < p.length; i++) {
+      const [q, r] = [p[i - 1], p[i]],
+        long = hyp(r[0] - q[0], r[1] - q[1]);
+      for (; next < s0 + long; next += 36) {
+        const t = (next - s0) / long,
+          [x, z] = [q[0] + (r[0] - q[0]) * t, q[1] + (r[1] - q[1]) * t];
+        if (Math.abs(z - HUB.z) > 706) continue;
+        fixture(c, x, z, 0.34, 'blue');
+        L.add(x, y + 0.35, z, LC.blue, 26);
+      }
+      s0 += long;
+    }
+  }
   decals.push(...paint.done());
 
   /** metres along a runway from its middle, and to the right of it */
@@ -234,34 +258,31 @@ export function guidance(a: Airfield, c: Clutter, L: LightList, decals: FieldBui
         for (const e of [-1, 1]) if (beside(f.x - u[0] * d, f.z - u[1] * d, u, e, T.w / 2 + 5.6, list)) break;
       }
   }
-  /** Lamps sunk into the middle line of every way: green, and in turn yellow where a fast exit leaves the strip kept free around a runway. */
-  function greens() {
-    const seen = new Set<number>();
-    for (const w of ways) {
-      const step = w.rapid ? 15 : 30;
-      let next = w.rapid ? 6 : step / 2,
-        s0 = 0,
-        n = 0;
-      for (let i = 1; i < w.line.length; i++) {
-        const p = w.line[i - 1],
-          q = w.line[i],
-          l = hyp(q[0] - p[0], q[1] - p[1]);
-        for (; next < s0 + l; next += step, n++) {
-          const t = (next - s0) / l,
-            x = p[0] + (q[0] - p[0]) * t,
-            z = p[1] + (q[1] - p[1]) * t,
-            k = Math.round(x / 9) * 100003 + Math.round(z / 9),
-            on = a.runways.some((r) => {
-              const f = from(r, [x, z]);
-              return Math.abs(f[1]) < r.wid / 2 && Math.abs(f[0]) < r.len / 2;
-            }),
-            strip = a.runways.some((r) => Math.abs(from(r, [x, z])[1]) < r.wid / 2 + HOLD);
-          if (seen.has(k) || (on && !w.rapid)) continue;
-          seen.add(k);
-          L.add(x, y + 0.08, z, w.rapid && strip && n % 2 ? LC.yellow : LC.green, 42);
-        }
-        s0 += l;
+  /** Lamps sunk into the middle line of a way: green, and in turn yellow where a fast exit leaves the strip kept free around a runway. */
+  function greens(line: readonly (readonly number[])[], rapid: boolean) {
+    const step = rapid ? 15 : 30;
+    let next = rapid ? 6 : step / 2,
+      s0 = 0,
+      n = 0;
+    for (let i = 1; i < line.length; i++) {
+      const p = line[i - 1],
+        q = line[i],
+        l = hyp(q[0] - p[0], q[1] - p[1]);
+      for (; next < s0 + l; next += step, n++) {
+        const t = (next - s0) / l,
+          x = p[0] + (q[0] - p[0]) * t,
+          z = p[1] + (q[1] - p[1]) * t,
+          k = Math.round(x / 9) * 100003 + Math.round(z / 9),
+          on = a.runways.some((r) => {
+            const f = from(r, [x, z]);
+            return Math.abs(f[1]) < r.wid / 2 && Math.abs(f[0]) < r.len / 2;
+          }),
+          strip = a.runways.some((r) => Math.abs(from(r, [x, z])[1]) < r.wid / 2 + HOLD);
+        if (lit.has(k) || (on && !rapid)) continue;
+        lit.add(k);
+        L.add(x, y + 0.08, z, rapid && strip && n % 2 ? LC.yellow : LC.green, 42);
       }
+      s0 += l;
     }
   }
 }

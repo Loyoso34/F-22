@@ -45,8 +45,8 @@ export interface Stand {
 }
 const row = (side: 1 | -1, from: number, n: number, wide: boolean) =>
   Array.from({ length: n }, (_, i) => [side, from + (i + 0.5) * (wide ? WIDE : NARROW).pitch, wide] as const);
-/** three narrow and three wide aircraft on either side of a pier */
-const both = ([-1, 1] as const).flatMap((s) => [...row(s, 3, 3, false), ...row(s, 126.5, 3, true)]),
+/** three narrow and three wide aircraft on either side of a pier; the first one leaves room for the road along the hall */
+const both = ([-1, 1] as const).flatMap((s) => [...row(s, 7.5, 3, false), ...row(s, 131, 3, true)]),
   OUT = HUB.r + HUB.deep / 2,
   SLIM = OUT - HUB.slim / 2,
   /** without its rounded end */
@@ -145,25 +145,6 @@ export const TAXI: readonly (readonly P2[])[] = [
       ],
     ];
   }),
-];
-/** Service roads out on the apron, between the noses of two rows of stands or in front of one. */
-export const ROADS: P2[][] = [
-  [
-    [-3860, -5522],
-    [-3385, -5522],
-  ],
-  [
-    [-3860, -5333],
-    [-3385, -5333],
-  ],
-  [
-    [-3860, -6641],
-    [-3385, -6641],
-  ],
-  [
-    [-5157, -6560],
-    [-5157, -5340],
-  ],
 ];
 /** Rows of stands away from the buildings: number of the first, its nose, the way to the next one, how many, and their heading. */
 const REMOTE: readonly [first: number, x: number, z: number, dx: number, dz: number, n: number, hdg: number][] = [

@@ -287,8 +287,8 @@ export function longLine(b: MeshBuf, p: number[], q: number[], w: number, col: n
     decalLine(b, at(a), at(Math.min(l, a + s)), w, col, dash);
   }
 }
-/** A painted line of constant width; the material widens it to at least a pixel. Coordinates relative to the buffer origin. */
-export function decalLine(b: MeshBuf, p: number[], q: number[], w: number, col: number, dash = 0, y = 0) {
+/** A painted line, `w` wide where it begins and `e` where it ends; the material widens it to at least a pixel. Coordinates relative to the buffer origin. */
+export function decalLine(b: MeshBuf, p: number[], q: number[], w: number, col: number, dash = 0, y = 0, e = w) {
   const l = hyp(q[0] - p[0], q[1] - p[1]) || 1,
     nx = -(q[1] - p[1]) / l,
     nz = (q[0] - p[0]) / l;
@@ -296,8 +296,8 @@ export function decalLine(b: MeshBuf, p: number[], q: number[], w: number, col: 
   b.use(0, col, 0, dash);
   const k = b.nv;
   b.v(p[0], y, p[1], nx, 0, nz, w * 10, 0);
-  b.v(q[0], y, q[1], nx, 0, nz, w * 10, l);
-  b.v(q[0], y, q[1], -nx, 0, -nz, w * 10, l);
+  b.v(q[0], y, q[1], nx, 0, nz, e * 10, l);
+  b.v(q[0], y, q[1], -nx, 0, -nz, e * 10, l);
   b.v(p[0], y, p[1], -nx, 0, -nz, w * 10, 0);
   b.tri(k, k + 1, k + 2);
   b.tri(k, k + 2, k + 3);
