@@ -108,6 +108,11 @@ export class Town {
             )
               .level(0)
               .toVar(),
+            // low down the view ends at the houses across the street, long before it would reach the bay
+            shut = smoothstep(9, 22, from)
+              .oneMinus()
+              .mul(smoothstep(50, 200, down))
+              .toVar(),
             sky = light.skyOn(vec3(0, 1, 0), float(0)),
             wet = env(vec3(R.x, R.y.negate(), R.z)).mul(
               pow(saturate(R.y.add(1)), 5)
@@ -115,12 +120,12 @@ export class Town {
                 .add(0.03),
             ),
             // the houses in between take part of the light away
-            lit = g.xyz.mul(g.xyz).mul(
+            lit = mix(g.xyz.mul(g.xyz), vec3(0.19, 0.185, 0.175), shut).mul(
               E.mul(max(light.dir.y, 0))
                 .mul(mix(float(0.72), float(1), g.w))
                 .add(sky),
             );
-          seen.assign(mix(seen, lit.add(wet.mul(g.w)), exp(down.div(-9000))));
+          seen.assign(mix(seen, lit.add(wet.mul(g.w).mul(shut.oneMinus())), exp(down.div(-9000))));
         });
         // ---- the towers in the squares that the view crosses, front to back
         const left = float(1).toVar(),
