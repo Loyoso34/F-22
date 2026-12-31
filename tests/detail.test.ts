@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CELL, MESH_K, buildChunk } from '../src/city/chunk';
 import { useRoads } from '../src/city/corridor';
 import { BlockMap } from '../src/city/lattice';
-import { MAT, MeshBuf, POS_K, STEPS, degree, rungs } from '../src/city/mesh';
+import { HOUSES, MAT, MeshBuf, POS_K, STEPS, degree, rungs } from '../src/city/mesh';
 import type { MeshData, Order } from '../src/city/mesh';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import { WorldShape } from '../src/world/shape';
@@ -46,10 +46,11 @@ describe('order of the details', () => {
     m = make('size'),
     cuts = m.cuts!,
     lots = make('chance'),
+    town = make('town'),
     far = make('far');
   it('has every triangle exactly once', () => {
     expect(plain.cuts).toBeUndefined();
-    for (const { idx, cuts, ...q } of [m, lots, far]) {
+    for (const { idx, cuts, ...q } of [m, lots, town, far]) {
       expect(triangles({ idx, ...q }).sort()).toEqual(triangles(plain).sort());
       expect(cuts!.length).toBe(STEPS);
       expect(cuts![STEPS - 1]).toBe(idx.length);
@@ -60,7 +61,7 @@ describe('order of the details', () => {
     }
   });
   it('starts with the main shapes and with what must never have gaps', () => {
-    for (const q of [m, lots]) expect([...seen(q, q.cuts![0])].sort()).toEqual([1, 6, 9]);
+    for (const q of [m, lots, town]) expect([...seen(q, q.cuts![0])].sort()).toEqual([1, 6, 9]);
   });
   it('sorts whole buildings by size where they are far away', () => {
     const from = (s: number) => far.cuts!.findIndex((n) => seen(far, n).has(s));
@@ -84,7 +85,7 @@ describe('order of the details', () => {
   it('is drawn in a few lengths only, never in one that is too short', () => {
     const steep = Uint32Array.from({ length: STEPS }, (_, i) => Math.round(3000 * 1.05 ** i) * 3),
       flat = new Uint32Array(STEPS).fill(900);
-    for (const c of [cuts, lots.cuts!, far.cuts!, steep, flat, new Uint32Array(STEPS)]) {
+    for (const c of [cuts, lots.cuts!, town.cuts!, far.cuts!, steep, flat, new Uint32Array(STEPS)]) {
       const r = rungs(c);
       expect(r[0]).toBe(0);
       expect(r[STEPS - 1]).toBe(STEPS - 1);
@@ -190,5 +191,56 @@ describe('the city', () => {
       }
     }
     expect(rough).toBeGreaterThan(2);
+  });
+  it('begins with the towers that are seen from afar, and adds the low buildings one by one', () => {
+    // downtown and the south of it, midtown with the suburbs in the west, the beach
+    for (const [i, j] of [
+      [0, -1],
+      [0, 0],
+      [-1, -1],
+      [1, -1],
+    ]) {
+      const [s, c] = [CELL[3], CELL[2]],
+        [cx, cz] = [i, j].map((v) => (v + 0.5) * s),
+        // blocks reach over the edges of their cells
+        EDGE = 32,
+        [N, M] = [s / Q, c / Q + 2 * EDGE],
+        o = buildChunk(S, map, 3, cx, cz).m!,
+        far = heights(o, o.idx.length, MESH_K[3], s),
+        first = new Float32Array(N * N).fill(-1e3),
+        all = first.slice();
+      for (let b = 0; b < 4; b++)
+        for (let a = 0; a < 4; a++) {
+          const m = buildChunk(S, map, 2, cx + (a - 1.5) * c, cz + (b - 1.5) * c).m;
+          if (!m) continue;
+          const cuts = m.cuts!;
+          for (const [to, n] of [
+            [first, cuts[0]],
+            [all, m.idx.length],
+          ] as const) {
+            const h = heights(m, n, MESH_K[2], M * Q);
+            for (let k = 0; k < h.length; k++) {
+              const x = (a * c) / Q - EDGE + (k % M),
+                z = (b * c) / Q - EDGE + Math.floor(k / M);
+              if (x >= 0 && z >= 0 && x < N && z < N) to[z * N + x] = Math.max(to[z * N + x], h[k]);
+            }
+          }
+          const more = cuts[HOUSES] - cuts[0];
+          if (more > 9000)
+            for (let d = 1; d <= HOUSES; d++)
+              expect(cuts[d] - cuts[d - 1], `${i} ${j} ${a} ${b}`).toBeLessThan(more * 0.2);
+        }
+      let n = 0,
+        off = 0,
+        low = 0;
+      for (let k = 0; k < all.length; k++) {
+        if (all[k] > first[k] + 3) low++;
+        if (Math.max(far[k], first[k]) < -900) continue;
+        n++;
+        if (Math.abs(far[k] - first[k]) > 6) off++;
+      }
+      expect(off / n, `${i} ${j}`).toBeLessThan(0.03);
+      expect(low, `${i} ${j}`).toBeGreaterThan(5000);
+    }
   });
 });

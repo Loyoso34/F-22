@@ -58,6 +58,8 @@ interface Piece extends Stocked {
   d: number;
   o: THREE.Group | null;
   dry?: boolean;
+  /** throws the shadows of the whole field where a shadow map is so wide that nothing small can be made out in it */
+  cast?: boolean;
   /** not there, in the line for the graphics processor, being handed over, ready */
   state: 0 | 1 | 2 | 3;
   rung?: Uint8Array;
@@ -66,6 +68,8 @@ interface Piece extends Stocked {
 const AHEAD = 1500,
   /** things with less surface than this many points of a picture stay out of it */
   SPECK = 4,
+  /** a shadow map with texels of more metres than this is a wide one, see `Piece.cast` */
+  WIDE = 1.5,
   SPARE = room(6);
 interface Live {
   group: THREE.Group;
@@ -73,6 +77,8 @@ interface Live {
   surface: AirfieldSurface;
   items: Item[];
   pieces: Piece[];
+  /** see `Piece.cast` */
+  cast?: Piece;
   lights: THREE.Mesh;
   /** those that burn by day, too */
   signals: THREE.Mesh | null;
@@ -130,6 +136,7 @@ export class Airfields {
           r: p.r,
           r0: p.r0 ?? 0,
           dry: p.dry,
+          cast: p.cast,
           d: 0,
           o: null,
           state: 0,
@@ -143,6 +150,7 @@ export class Airfields {
         cx: a.runways[0].x * 1000,
         cz: a.runways[0].z * 1000,
       };
+    l.cast = l.pieces.find((p) => p.cast);
     for (const p of b.decals) {
       const o = this.kit.makePaint(p.m, p.scale ?? 8, 'lines ' + a.id);
       l.items.push({ o, x: p.x, z: p.z, y: a.elev, r: p.r ?? 9000, detail: true });
@@ -180,10 +188,13 @@ export class Airfields {
   /** Find out which pieces to draw from here, and which to have ready. */
   private pick(l: Live, c: V3) {
     const now = this.w.clock;
+    let near = Infinity;
     for (const p of l.pieces) {
       const d = hyp3(p.x - c[0], p.y - c[1], p.z - c[2]);
-      p.d = Math.max(0, d - p.m.rad);
-      if (d < p.r + AHEAD && d >= p.r0 - AHEAD) {
+      // the one that stands for all is as near as the nearest of them; it is the last
+      p.d = p.cast ? near : Math.max(0, d - p.m.rad);
+      near = Math.min(near, p.d);
+      if (d < p.r + AHEAD && (d >= p.r0 - AHEAD || (p.cast && near < SHADOWS))) {
         p.used = now;
         if (!p.state) {
           p.state = 1;
@@ -201,9 +212,11 @@ export class Airfields {
       }
   }
   private show(p: Piece, on: boolean) {
-    p.o!.visible = on;
-    const shade = p.o!.children[1];
-    if (shade) shade.visible = p.d < SHADOWS;
+    const [body, shade] = p.o!.children,
+      near = !!shade && p.d < SHADOWS;
+    if (shade) shade.visible = near;
+    body.visible = on;
+    p.o!.visible = on || (near && !!p.cast);
   }
   /**
    * A mesh goes to the graphics processor when it is first drawn. So that no quick turn brings many of them at once, they are drawn in advance,
@@ -222,12 +235,13 @@ export class Airfields {
     this.line.sort((a, b) => b[1].d - a[1].d);
     for (let i = this.w.e.fresh ? Infinity : Math.ceil(this.w.uploadsPerFrame / 3); i > 0 && this.line.length; i--) {
       const [l, p] = this.line.pop()!,
-        o = (p.o = this.kit.make(p.m, p.scale, l.name, p.scale === 1)),
+        o = (p.o = this.kit.make(p.m, p.scale, l.name, p.scale === 1 || p.cast)),
         [body, shade] = o.children as (THREE.Mesh & Placed)[],
         at = this.w.e.origin;
       body.fit = (into) => this.fits(p, body, into);
       if (shade) {
-        shade.fit = body.fit;
+        if (p.cast) shade.layers.set(LAYER.SHADOW_FAR);
+        shade.fit = (into) => (p.cast || into.width < WIDE || l.cast?.state !== 3) && this.fits(p, body, into);
         shade.visible = false;
       }
       body.geometry.setDrawRange(0, 1);

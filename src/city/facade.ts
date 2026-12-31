@@ -578,9 +578,12 @@ export class Facades {
           work,
         )
         .toVar();
+    // through a glass roof one sees the dim space below it, brighter here and there where a lamp hangs
+    const lying = smoothstep(0.25, 0.6, n.y),
+      below = mix(float(0.1), h1.mul(h1).mul(0.24).add(0.02), sharp);
     out.emit.addAssign(
       mix(vec3(1, 0.84, 0.62), vec3(0.84, 0.94, 1), step(0.76, fract(seed.mul(13.7))))
-        .mul(h1.sub(0.5).mul(0.3).mul(sharp).add(1))
+        .mul(mix(h1.sub(0.5).mul(0.3).mul(sharp).add(1), below, lying))
         .mul(out.glass.mul(lantern).mul(26)),
     );
     // a hall as one sees it from afar

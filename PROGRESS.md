@@ -50,7 +50,7 @@ Living document: what works, what is left, decisions, measurements, known issues
 - The picture of the clouds is built up over several frames from rays that pass through other places each time, at twice the resolution of the rays, and follows the clouds with the wind. The cloud within the first 30 m is looked at by itself, because the few distances kept for a ray cannot tell how much of it veils the aircraft.
 - Details of buildings come and go piece by piece, in the order of their size, by drawing more or less of one sorted index list: no second mesh fades in, nothing has to be sent, and what is too small for a picture (shadow map, mirror, far city) stays out of it. The longer distances are paid for with that.
 - Drawing from notes: what three.js works out before a draw (shader, buffers, parameters) hardly ever changes, so it is written down at the first draw and the same commands are given again from the notes (`src/render/notes.ts`).
-- Graphics memory is a budget, not a cache: vertices of 20 bytes, one copy, pieces out of use go after ten seconds or earlier when room is short, and no picture is begun while two are unfinished ("Memory and the queue" in docs/ARCHITECTURE.md).
+- Graphics memory is a budget, not a cache: vertices of 16 bytes, one copy, pieces out of use go after ten seconds or earlier when room is short, and no picture is begun while two are unfinished ("Memory and the queue" in docs/ARCHITECTURE.md).
 - Exhaust and condensation are volumes worked out from the state of engine and air, not sprites: shock cells follow the pressure at the flat nozzle, cloud stands where the suction is stronger than the moist air can bear.
 - The title picture is path traced from the simulator's own aircraft, hangar and sky, so that it can dissolve into the live menu at the same viewpoint.
 
@@ -180,6 +180,23 @@ In the suburbs the ground shader also runs for 26 % fewer points, because terrai
 
 **Pictures before and after** differ by more than 2 of 255 steps in 0.02 to 1.4 % of the points in fifteen views of city, streets, suburbs, fields, port and marina, by day and by night, eight of them compared with both interfaces. Looked at one by one, these are cars and boats that have moved on and single points on edges. Resolution, view distances, density of buildings and trees, clouds, sea and shadows were not reduced.
 
+## Skyline and Meridian International
+Asked for by the player: the high-rise districts rebuilt as luxury architecture, a new international airport beside the city, and neither speed nor stability given up for it. The work lies on a branch of its own; the public game stays as it was until the owner releases it.
+
+**References.** What could be read about towers in Brickell, Sunny Isles Beach and Dubai Marina, One World Trade Center and Miami International Airport is listed in docs/SOURCES.md, together with what could not be reached from the build machine (footage, most photographs, pictures of GTA VI). The designs are original.
+
+**Skyline.** Thirty-three kinds of towers and eight single landmarks replace the old generator (`src/city/towers`, see "Skyscrapers" in docs/ARCHITECTURE.md). Counted on the finished map: 1,235 buildings on the lots for towers, 334 of them over 100 m, 36 over 200 m, the tallest 347 m. Facades have depth, rooms and glass that mirrors sky, sea, streets and the towers around it; every roof is composed from the space it has.
+
+**Airport.** Meridian International (KMDI) lies four kilometres west of midtown, where the approaches are free: runways of 3,900, 3,300 and 2,700 m, fourteen fast exits, a terminal with five piers and two remote concourses, 196 stands, and everything that belongs to an airport up to fire stations and fuel farm. Two flights in the menu begin there.
+
+**Faults found on the way and mended**, most of them older than this work:
+- The amber edge lights that announce the end of a runway stood at the wrong end, on all fields.
+- Long yellow taxiway lines sank into the curved ground between their two ends and were missing.
+- PAPI could not be seen by day.
+- Wheels took paved shoulders and rounded corners for grass. Picture and physics now go by the same outline (`src/world/pavement.ts`).
+- The landing guidance could choose the wrong one of two parallel runways.
+- The picture mirrored in water held the whole country, even far from any water.
+
 ## Remaining
 - Phone: device test, 20-minute session, listening test, tilt control, legibility of the displays at arm's length.
 
@@ -190,5 +207,6 @@ In the suburbs the ground shader also runs for 26 % fewer points, because terrai
 
 ## How to continue
 - The owner asked (2026-12-30) that every finished and checked update go into the public game: pull request into `main`, merge, and the Pages workflow publishes it.
+- Exception, by the owner's word of the same evening: the skyline and Meridian International stay on their branch, without merge or deployment, until the owner has tried them and agrees.
 - `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time; `bench.mjs`, `life.mjs`, `strict.mjs`, `wgsl.mjs`, `fallback.mjs` and `soak.mjs` in the same folder are ready-made scripts for `app.mjs`, `wrap.mjs` compares pictures before and after the floating origin moves. All of them work on a machine without a GPU.
 - `npm test` covers simulation, world data, terrain joints, visibility and audio; `node tools/dev/run.mjs tools/dev/holes.ts` looks for holes and flipped triangles in generated buildings.

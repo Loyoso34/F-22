@@ -379,6 +379,7 @@ export class RenderEngine {
       ground: this.ground,
       world: this.worldShadows,
       turn: this.frameNo,
+      mirror: this.mirror.drew,
       force: cut,
       send: this.send,
       view: this.view,

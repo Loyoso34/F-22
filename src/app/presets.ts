@@ -290,7 +290,7 @@ export const PRESETS: Preset[] = [
     speed: 0,
     gear: true,
     fuel: 0.6,
-    time: 17.2,
+    time: 16.8,
     weather: 'fair',
     sunlit: true,
     route: [

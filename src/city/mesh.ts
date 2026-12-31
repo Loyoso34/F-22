@@ -109,16 +109,17 @@ export const PALETTE: [number, number, number][] = [
   [0.19, 0.05, 0.1], // 56 blue mosaic, court green, court blue, clay, warm white, zinc, flowers
 ];
 const N0 = 4096;
+/** Degrees that hold whole houses in a mesh sorted by `chance` or for a `town`, and below how many square metres of surface a piece is a part of one. */
+export const HOUSES = 33;
+const PART = 40;
 /**
  * How the pieces of a mesh are put in order, and below how many square metres of surface one counts as an extra even if the next coarser
  * mesh shows it, too. By `size` extras follow from large to small, and with `far` everything goes by size. By `chance` the large extras,
- * which are houses, come first and in no order at all, and small parts after them by their size, see `partly`.
+ * which are houses, come first and in no order at all, and small parts after them by their size, see `partly`. A `town` is the same for
+ * the mesh of larger buildings, where small parts of the towers have to wait as well.
  */
-const SMALL = { size: 8, chance: 10, far: Infinity };
+const SMALL = { size: 8, chance: 10, town: PART, far: Infinity };
 export type Order = keyof typeof SMALL;
-/** Degrees that hold whole houses in a mesh sorted by `chance`, and below how many square metres of surface a piece is a part of one. */
-export const HOUSES = 33;
-const PART = 40;
 /** Kinds of pieces: those of the main shape, extras that the next coarser mesh lacks, and those that belong to it however small they are. */
 const MAIN = 0,
   EXTRA = 1,
@@ -659,7 +660,7 @@ export class MeshBuf {
         m2 *= k;
         if (m2 < SMALL[by] || kind === EXTRA) {
           const size = degree(m2 * 2 ** (2 * chance - 1));
-          d = by !== 'chance' ? size : m2 < PART ? partly(size) : 1 + Math.floor(chance * HOUSES);
+          d = by === 'size' || by === 'far' ? size : m2 < PART ? partly(size) : 1 + Math.floor(chance * HOUSES);
         }
       }
       from[n] = a;

@@ -4,6 +4,7 @@ import type { V3 } from '../core/math';
 import { discard, put } from '../render/gpu';
 import type { Placed } from '../render/graph';
 import type { LightSprites } from '../render/lights';
+import { LAYER } from '../render/shadows';
 import { WIRE_BYTES, makeWires, wireMaterial } from '../render/wires';
 import { SEC } from '../world/roads';
 import type { Path } from '../world/roads';
@@ -196,6 +197,8 @@ export class Highways {
         const g = r.m
           ? this.kit.make(r.m, big ? 8 : i.count > 1 ? LONG_K : 1, 'road' + lod, big || lod < 2)
           : new THREE.Group();
+        // rails and posts beside a road on the ground throw no shadow that could be made out in the widest map
+        if (!i.up) g.children[1]?.layers.disable(LAYER.SHADOW_FAR);
         if (r.dry) for (const m of g.children) (m as Placed).fit = ({ shore }) => !shore;
         if (r.wires.length) g.add(makeWires(r.wires, this.wire, i.r + 300));
         if (g.children.length) {

@@ -45,6 +45,8 @@ class ShadowMap {
   readonly radius = uniform(1);
   readonly range = uniform(1);
   valid = uniform(0);
+  /** triangles in it */
+  drew = 0;
   /** where the grid of texels lies, in metres along `right` and `up` */
   private gx = 0;
   private gy = 0;
@@ -125,8 +127,10 @@ export class Shadows {
   readonly cascades: ShadowMap[];
   private readonly radii = [55, 330, 2400];
   private readonly at = [0, 0];
-  /** the two wider maps are redrawn every n-th and 2n-th frame, and not in the same as the water mirror, so that all take about as long */
+  /** the two wider maps are redrawn every n-th and 2n-th frame, the first of them not in the same as the water mirror, so that all take about as long */
   every = 2;
+  /** the widest map goes with the mirror and not with the other one, because the mirror had less to draw in the last round */
+  private aside = false;
   readonly strength = uniform(1);
   /** silhouette of the aircraft seen from the light, with mips */
   private readonly mask = makeTarget(MASK, MASK, {
@@ -313,6 +317,8 @@ export class Shadows {
       world: boolean;
       /** number of the picture */
       turn: number;
+      /** triangles in the last water mirror, 0 as long as none is drawn */
+      mirror: number;
       force?: boolean;
       send: () => void;
       /** see `RenderEngine.view` */
@@ -335,8 +341,11 @@ export class Shadows {
       for (const c of this.cascades) c.valid.value = 0;
       return;
     }
-    this.cascades.forEach((c, i) => {
-      if (!o.force && i > 0 && o.turn % (i * this.every) !== Math.min(i, this.every - 1)) return;
+    const { every, cascades } = this;
+    if (o.turn % (2 * every) === 0) this.aside = o.mirror < cascades[1].drew;
+    cascades.forEach((c, i) => {
+      const when = i > 1 && this.aside ? i % (i * every) : Math.min(i, every - 1);
+      if (!o.force && i > 0 && o.turn % (i * every) !== when) return;
       const R = this.radii[i],
         ctr = _c.copy(o.cam).addScaledVector(_h.set(o.fwd.x, 0, o.fwd.z).normalize(), R * 0.62);
       // where the things are that cast shadows: near the ground there, however high the camera or the country is
@@ -344,7 +353,9 @@ export class Shadows {
       c.fit(ctr, R, R * 2.6 + 700, o.light, true);
       o.send();
       o.view((2 * R) / c.size, 0);
+      const n = r.info.render.triangles;
       draw(r, c.rt, scene, c.cam);
+      c.drew = r.info.render.triangles - n;
       c.valid.value = 1; // all maps are drawn with the same materials and buffers
     });
   }

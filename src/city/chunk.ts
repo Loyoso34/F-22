@@ -9,7 +9,7 @@ import { Dice, dock, dwelling, villa } from './houses';
 import { hoods } from './hoods';
 import { estateLights, lanes } from './lanes';
 import { LANDMARKS, landmark, onPlaza } from './landmarks';
-import { SITES, harbour } from './harbour';
+import { SITES, SMALL, harbour } from './harbour';
 import { GRIDS, K, isArt, toGrid, toWorld } from './lattice';
 import type { BlockMap } from './lattice';
 import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, isTall, lotHash, place } from './lots';
@@ -170,7 +170,7 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
   b.base = baseFor(S.at(cx, cz));
   if (near) b.only();
   const heavy = fill(q, S, map, level, cx, cz),
-    order = (['size', 'chance', 'far', 'far', undefined] as const)[level];
+    order = (['size', 'chance', 'town', 'far', undefined] as const)[level];
   let m = b.empty ? null : b.done(order);
   if (near) {
     const none = () => new Float32Array(0);
@@ -284,7 +284,9 @@ function fill(q: Out, S: WorldShape, map: BlockMap, level: number, cx: number, c
       const { holes, club } = c.route;
       if (club && here(club.x, club.z)) {
         b.frame(club.x - cx, S.at(club.x, club.z), club.z - cz, club.a);
-        clubhouse(q, Math.round(Math.abs(club.x)));
+        const house = () => clubhouse(q, Math.round(Math.abs(club.x)));
+        if (level > 1) extra(b, house);
+        else house();
         if (!level && !low) for (let i = 0; i < 7; i++) cart(q, 25 + i * 1.9, -14.4, i);
       }
       if (level || low) continue;
@@ -312,7 +314,8 @@ function fill(q: Out, S: WorldShape, map: BlockMap, level: number, cx: number, c
   for (const l of SITES)
     if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) {
       b.frame(l.x - cx, l.h, l.z - cz, l.a);
-      harbour(q, l);
+      if (level < 2 || !SMALL.has(l.kind)) harbour(q, l);
+      else if (level === 2) b.more(() => harbour(q, l));
     }
   return heavy;
 }
@@ -428,6 +431,9 @@ export function buildTown(S: WorldShape, map: BlockMap): Uint8Array {
       });
   return to;
 }
+type Frame = (p: number, r: number, turn?: number) => void;
+/** What the mesh of larger buildings has and the coarsest one lacks: it comes and goes as a whole. */
+const extra = (b: MeshBuf, make: () => void) => b.more(() => b.whole(make));
 function lot(
   q: Out,
   k: Block,
@@ -438,30 +444,32 @@ function lot(
   d: number,
   x: number,
   z: number,
-  frame: (p: number, r: number, turn?: number) => void,
+  frame: Frame,
 ) {
-  const { lod } = q,
-    // seen from afar the city consists of its towers, but a small town would be gone without its hotels and shops
-    sparse = lod === 3 && k.g.id < 2,
-    r = new Dice(s, 12),
+  const { b, lod } = q,
+    t = isTall(k.k) ? towerLot(k, i, w, d, x, z) : null,
+    make = () => (t ? tall(q, k, s, d, z, t, frame) : flat(q, k, i, row, s, w, d, frame));
+  // seen from afar the city consists of its towers, but a small town would be gone without its hotels and shops
+  if (lod < 2 || k.g.id > 1 || (t?.kind === 'tower' && t.H >= 25)) make();
+  else if (lod === 2) extra(b, make);
+}
+function tall(q: Out, k: Block, s: number, d: number, z: number, t: ReturnType<typeof towerLot>, frame: Frame) {
+  const r = new Dice(s, 12),
+    beach = k.k === K.BEACH;
+  frame(t.p, t.r);
+  if (t.kind === 'park') park(new Site(q, s), t.W, t.D);
+  else if (t.kind === 'site') construction(q, s, t.W, t.D, t.H * 0.8);
+  else if (t.kind === 'shops') arcade(new Site(q, s), { w: t.W, d: t.D });
+  else if (t.kind === 'mid')
+    // the old hotels at the south end of the beach stay
+    if (beach && z > 0 && r.chance(0.6)) midrise(q, s, t.W * 0.86, d * 0.62, 3 + r.int(6), { deco: true });
+    else boutique(new Site(q, s), { w: t.W, d: t.D }, t.H);
+  else skyscraper(q, s, t.W, t.D, t);
+}
+function flat(q: Out, k: Block, i: number, row: number, s: number, w: number, d: number, frame: Frame) {
+  const r = new Dice(s, 12),
     kd = k.k,
     sg = row ? -1 : 1;
-  if (isTall(kd)) {
-    const t = towerLot(k, i, w, d, x, z),
-      beach = kd === K.BEACH;
-    frame(t.p, t.r);
-    if (sparse && (t.kind !== 'tower' || t.H < 25)) return;
-    if (t.kind === 'park') park(new Site(q, s), t.W, t.D);
-    else if (t.kind === 'site') construction(q, s, t.W, t.D, t.H * 0.8);
-    else if (t.kind === 'shops') arcade(new Site(q, s), { w: t.W, d: t.D });
-    else if (t.kind === 'mid')
-      // the old hotels at the south end of the beach stay
-      if (beach && z > 0 && r.chance(0.6)) midrise(q, s, t.W * 0.86, d * 0.62, 3 + r.int(6), { deco: true });
-      else boutique(new Site(q, s), { w: t.W, d: t.D }, t.H);
-    else skyscraper(q, s, t.W, t.D, t);
-    return;
-  }
-  if (sparse) return;
   if (kd === K.DECO) {
     if (r.chance(0.06)) return;
     frame(0, -sg * (d * 0.5 - 3 - d * 0.33));

@@ -34,6 +34,8 @@ export interface FieldBuild {
     scale?: number;
     /** see `WorldShape.inlandOnly` */
     dry?: boolean;
+    /** throws the shadows of the whole field in the widest shadow map */
+    cast?: boolean;
   }[];
   /** fence: segments as for makeWires, in clusters */
   wires: { x: number; z: number; w: Float32Array }[];
@@ -128,7 +130,7 @@ export function buildField(a: Airfield, shape: WorldShape): FieldBuild {
   const all = gather(distant, lx, lz, 16);
   if (all) {
     const reach = Math.max(...distant.map((p) => hyp(p.x - lx, p.z - lz)));
-    parts.push({ x: lx, z: lz, m: all, r0: 14000 - reach, r: 45000, scale: 16 });
+    parts.push({ x: lx, z: lz, m: all, r0: 14000 - reach, r: 45000, scale: 16, cast: big });
   }
   for (const p of parts) {
     const r = p.m.rad;

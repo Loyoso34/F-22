@@ -41,6 +41,8 @@ interface Node extends Stocked {
   rung?: Uint8Array;
   /** how many of its indices are for rough pictures, see `ROUGH` */
   rough?: number;
+  /** how much there is of what the mesh for 4 x 4 km lacks, from 0 to 1; see `SKYLINE` */
+  share: number;
   d: number;
   top?: number;
   heavy?: boolean;
@@ -66,8 +68,13 @@ const HEAVY = 720;
  * there the simple shapes at their end do.
  */
 const ROUGH = 1.5;
-/** From the second distance on a single mesh stands for 4 x 4 km of town; it is fetched from the first on, and kept no nearer. */
-const SKYLINE = [6000, 7500];
+/**
+ * From the second distance on a single mesh stands for 4 x 4 km of town; it is fetched from the first on, and kept no nearer. It has nothing but
+ * the towers, and the ground is painted with the rest. Up to the first distance low buildings come one by one, those of the nearest of
+ * the sixteen cells first: STAGGER is by how much of the way the last one is late.
+ */
+const SKYLINE = [6000, 7500],
+  STAGGER = 0.4;
 /**
  * Between these distances the walls of towers draw back behind their balconies, whose slabs and balustrades are modelled then (see
  * `Facades.moved`). They come in cells of their own, fetched from FETCH metres on, whose towers may stand up to OVER metres outside.
@@ -140,6 +147,7 @@ export class City {
         tris: 0,
         cars: null,
         parked: null,
+        share: 0,
         d: 0,
       };
       if (!mayBeBuilt(n.x, n.z, s)) {
@@ -301,6 +309,7 @@ export class City {
         const n = this.nodes.get(cellAt(i * 4 + a, j * 4 + b) * 8 + 2);
         if (n?.state !== 2) continue;
         n.used = this.w.clock;
+        n.share = 0;
         this.show(n);
       }
   }
@@ -319,7 +328,7 @@ export class City {
     if (this.w.e.fresh || Math.abs(this.detail - this.k) < 0.002) this.k = this.detail;
     const k = (this.k += (this.detail - this.k) * 0.03);
     this.ground.houseFar.value = ((HOUSES[0] + HOUSES[1]) / 2) * k;
-    this.ground.bigFar.value = SKYLINE[1] * k;
+    this.ground.bigFar.value = SKYLINE[0] * k;
     this.ground.update(this.w.e.origin, c);
     this.send();
     for (const n of this.shown) {
@@ -351,6 +360,7 @@ export class City {
           else this.linger(i, j);
           continue;
         }
+        const near = (SKYLINE[1] * k - d) / ((SKYLINE[1] - SKYLINE[0]) * k);
         for (let b = 0; b < 4; b++)
           for (let a = 0; a < 4; a++) {
             const p = i * 4 + a,
@@ -361,6 +371,7 @@ export class City {
             const e = this.dist(mx, mz, 1024, up),
               mid = this.node(2, p, q),
               mr = this.want(mid);
+            mid.share = sat((near - STAGGER * sat((e - d) / 4096)) / (1 - STAGGER));
             if (e < HOUSES[1] * k) {
               let all = true;
               const n0 = this.shown.length,
@@ -412,10 +423,10 @@ export class City {
       return true;
     }
     let c = degree((n.lv > 1 ? DOT : SPECK) * (width + angle * n.d) ** 2);
-    if (n.lv === 1) c = partly(c);
-    if (n.lv < 2) {
+    if (n.lv === 1 || n.lv === 2) c = partly(c);
+    if (n.lv < 3) {
       const q = n.lv ? HOUSES : FULL,
-        f = sat((q[1] - (n.d * stretch) / this.k) / (q[1] - q[0]));
+        f = n.lv === 2 ? n.share : sat((q[1] - (n.d * stretch) / this.k) / (q[1] - q[0]));
       if (f < 1) c = Math.min(c, Math.round(f * (n.lv ? LOTS : FINE)));
     }
     return (into.count = n.cuts[n.rung![c]]) > 0;
