@@ -37,6 +37,10 @@ const day = { preset: 'free', weather: 'clear', time: 15 },
     bridge: { ...day, view: [7550, 90, -8300, 30, 0, 50] },
     marina: { ...day, view: [600, 45, -7450, 90, -10, 55] },
     cumulus: { ...day, weather: 'fair', view: [-166400, 1560, 51000, 0, -30, 50] },
+    towers: { ...day, view: [1230, 125, -300, 275, 0, 60] },
+    towersNight: { ...day, time: 21, view: [1140, 205, -505, 212, -30, 60] },
+    hub: { ...day, view: [-4900, 160, -4900, 50, -12, 60] },
+    hubNight: { ...day, time: 21, view: [-4450, 24, -5420, 20, -6, 60] },
   };
 mkdirSync(out, { recursive: true });
 const b = await pw.chromium.launch({

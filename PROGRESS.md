@@ -64,7 +64,7 @@ Flight
 - One physics step: 0.05 ms in Node on the build machine.
 
 World
-- 233 tests in 35 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, houses that keep their walls and roofs at every degree of detail, approach path lights on the correct side with the correct angles, harbours a boat can leave, golf holes that do not cross, courses and anchorages with enough water under every keel, towns, airfields and road lamps that are complete at every distance, colours that are valid in all 10,816 cells of the city.
+- 280 tests in 43 files. Among them: no tree in a street, building or parked car, no building in a main road, no road under the ground, terrain and sea joints without gaps, traffic that never collides at signals, houses that keep their walls and roofs at every degree of detail, approach path lights on the correct side with the correct angles, harbours a boat can leave, golf holes that do not cross, courses and anchorages with enough water under every keel, towns, airfields and road lamps that are complete at every distance, colours that are valid in all 10,816 cells of the city.
 - A detector looks at every generated building, vehicle, ship and road section from all sides for holes and flipped triangles (`tools/dev/holes.ts`).
 - River network: 122 courses, 3,458 km, 22,986 points. No course ends in nothing, no level rises downstream, none crosses itself, no open edge around the three lakes (about 50,000 points each). When the rivers were given their bends, all 70 junctions stayed as they were, and roads cross water in 78 places instead of 77.
 - Dry lake at Mirage Flats: level to 0.1 m at 1,500 random places, no plant on it, both runways and the compass rose on clay; from 128 kt the aircraft brakes to a stop on it without damage, with a longer roll than on concrete (`tests/drylake.test.ts`).
@@ -101,7 +101,7 @@ Drawing cost on the build machine up to the first release (desktop CPU, software
 
 The seconds in the last three rows only compare versions of the same shader with each other: a software renderer needs about a thousand times longer than a phone GPU.
 
-GPU memory at the resolution of the phone (2868 x 1320), downtown, every texture and buffer the game asks WebGPU for (`tools/dev/memory.mjs`)
+GPU memory at the resolution of the phone (2868 x 1320), downtown, every texture and buffer the game asks WebGPU for (`tools/dev/memory.mjs`); of the version before the new skyline, for today see "Skyline and Meridian International"
 | Quality level | internal picture | textures | buffers | total | multisampled picture and depth |
 |---|---|---|---|---|---|
 | 0, lowest | 0.40 | 235 MB | 116 MB | 351 MB | 29 MB |
@@ -197,9 +197,48 @@ Asked for by the player: the high-rise districts rebuilt as luxury architecture,
 - The landing guidance could choose the wrong one of two parallel runways.
 - The picture mirrored in water held the whole country, even far from any water.
 - Boards and letters of the taxiway signs lay millimetres apart and flickered, and at night all of them were equally bright.
+- The light on the ground at the edge lamps of the runways lay half a gap beside most of them, on nearly every runway, and was white at red and amber lamps.
 - Two of the three shadow maps were drawn in the same frame, every fourth one. Now they take turns with the water mirror.
 
 **Checked by machine, then by eye.** Three tools went over every mesh of city and airport: one for holes and surfaces seen from behind, one for surfaces that lie in each other or closer together than the grid of the vertices can tell apart, one for vehicles, bridges and aircraft that stand in each other. The second found 29,900 m² in the first version of the new towers (upstands of terraces in the wall above, roofs laid twice), of which some 70 m² in scattered corners are left; the third found 311 cases on the aprons, of which none is left. What the pictures showed was mended as well: yards without paving, a road through the feet of the bridges, grey streaks in glass that mirrored its own tower.
+
+**Work per picture**, counted over 600 pictures of each flight at 2868 x 1320, start quality, WebGPU. In every pair the public version of 30 December comes first; mean, and in brackets the most in one picture.
+
+| | draws | triangles, million | vertex and index buffers held | uploads, KB |
+|---|---|---|---|---|
+| Between the towers, 160 m | 507 (648), 411 (510) | 1.57 (2.28), 1.99 (2.60) | 135, 143 MB | 276, 373 |
+| Round downtown, 330 m | 444 (588), 369 (481) | 1.23 (1.65), 1.59 (2.23) | 120, 114 MB | 198, 263 |
+| Round the city, 2,200 m | 145 (176), 122 (145) | 0.61 (0.71), 0.53 (0.66) | 91, 69 MB | 104, 106 |
+| Approach across the city | 466 (604), 355 (428) | 1.42 (1.87), 1.57 (1.84) | 103, 83 MB | 173, 160 |
+| Round the site of the airport | 548 (650), 514 (672) | 1.72 (2.25), 1.52 (2.15) | 140, 111 MB | 272, 216 |
+| Past the terminal, 110 m | 551 (656), 518 (681) | 1.69 (2.18), 1.75 (2.28) | 145, 120 MB | 239, 183 |
+| Night over the city | 565 (724), 437 (526) | 1.50 (1.98), 1.58 (1.82) | 117, 86 MB | 220, 202 |
+| Suburbs, 90 m | 489 (594), 368 (461) | 1.44 (1.97), 1.27 (1.62) | 135, 102 MB | 282, 276 |
+
+So there are 6 to 25 % fewer draws on average, though the heaviest pictures at the airport have 3 to 4 % more, and up to 29 % more triangles near the towers; the heaviest picture of all has 2.60 instead of 2.28 million. Operations of the shaders per pixel, counted by running the translated shaders of seven views, went down by 10 to 16 % in four (streets, bay, suburbs, site of the airport) and up by 6 % close to a facade and from above and by 11 % downtown at night: rooms, lamps and mirrored neighbours are not free. How long the graphics processor of a phone takes for that is not known.
+
+**Graphics memory** with every texture and buffer counted, at quality levels 0, 3 and 6: downtown 351, 389, 433 MB before and 308, 346, 392 MB now, at the new airport 314, 352, 407 MB. The most held at any moment in the flights above: 411 to 426 MB before, 390 to 421 MB now. Two low laps of 12,000 pictures each, between the towers and past the terminal of the new airport: at most 453 and 455 MB, at the end of each lap 121 and 120 MB of buffers, 278 MB of textures and 42 MB of script heap, no pipeline built on the way.
+
+**Script time.** Processor time of the page's own thread per picture, 300 pictures of each flight, both versions by turns on the otherwise idle build machine, nothing drawn, in milliseconds before and now:
+
+| | mean | slowest hundredth |
+|---|---|---|
+| Between the towers, 160 m | 7.75, 7.52 | 19.1, 14.8 |
+| Round downtown, 330 m, two runs | 5.57, 5.65 and 5.85, 5.77 | 9.1, 10.2 and 13.8, 10.8 |
+| Round the city, 2,200 m | 4.05, 3.79 | 15.0, 6.4 |
+| Approach across the city | 5.56, 5.23 | 14.9, 9.0 |
+| Past the terminal, 110 m | 6.71, 6.51 | 16.4, 10.8 |
+| Night over the city | 6.73, 6.22 | 17.1, 11.2 |
+| Suburbs, 90 m | 6.77, 6.37 | 19.2, 10.4 |
+| Coast, 75 m | 5.23, 4.83 | 21.0, 8.4 |
+| Air base, 90 m | 6.02, 5.74 | 20.7, 10.0 |
+| 9,800 m | 3.86, 3.64 | 11.7, 7.1 |
+
+With the camera whirled round at 240 degrees a second every other half second there are 418 (662) draws before and 351 (557) now between the towers, 530 (698) and 443 (686) at the airport, with 586 and 595, 608 and 552 KB of uploads per picture.
+
+**Tried as a whole.** All 15 flights of the menu start one after the other, with WebGPU and with WebGL 2. Three rounds of three flights with real drawing hold 297 MB of graphics memory after the second and after the third (WebGL 2: 346 and 345), and no shader is built in flight. Adapters cut down to what phones offer report no error, Safari's own compiler takes all 155 shader modules, and the production build runs in Safari's engine (WebKitGTK, WebGL 2). When the origin moves in flight, at most 0.01 % of the points change in views of the towers and the airport by day and by night. Nothing of this was tried on a phone.
+
+**Loading.** One more airport and the map of what the glass mirrors have to be worked out at the start: on the build machine, with two workers and nothing drawn, 21 instead of 19 seconds.
 
 ## Remaining
 - Phone: device test, 20-minute session, listening test, tilt control, legibility of the displays at arm's length.
