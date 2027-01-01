@@ -1,0 +1,103 @@
+"""Register of every part of the Su-57: geometry, side, hinge."""
+import numpy as np
+import body as B
+import gear as GR
+from body import *
+from parts_gear import GEAR_MATS
+
+
+class Part:
+    """side S: symmetric, both halves rigid; R: right-hand moving part with a mirrored left copy; C: single."""
+
+    def __init__(self, name, buf, side='C', p0=None, p1=None, group='ext', parent=None, pal=None):
+        self.name, self.buf, self.side = name, buf, side
+        self.p0 = None if p0 is None else np.asarray(p0, float); self.p1 = None if p1 is None else np.asarray(p1, float)
+        self.group, self.parent, self.pal = group, parent, MAT_NAMES if pal is None else pal
+
+
+def merge(*bufs):
+    o = MeshBuf()
+    for b in bufs: o.merge(b)
+    return o
+
+
+def shift(buf, d):
+    v, f, m = buf.arrays(); o = MeshBuf(); o.v = [v + np.asarray(d, float)]; o.n = len(v); o.f = f; o.m = m; return o
+
+
+def rot_about(buf, p0, axis, ang):
+    v, f, m = buf.arrays(); k = np.asarray(axis, float); k = k / np.linalg.norm(k); q = v - p0; c, s = np.cos(ang), np.sin(ang)
+    o = MeshBuf(); o.v = [q * c + np.cross(k, q) * s + k * (q @ k)[:, None] * (1 - c) + p0]; o.n = len(v); o.f = f; o.m = m; return o
+
+
+def petals(master):
+    """All flaps of one nozzle around the jet axis."""
+    o = MeshBuf(); base = B.petal(master); v, f, m = base.arrays()
+    for k in range(B.N_PET):
+        a = 2 * np.pi * (k + (0 if master else .5)) / B.N_PET
+        o.merge(rot_about(base, B.NOZ_C, -B.NOZ_DIR, -a))
+    return o
+
+
+def exterior():
+    P = []
+    up, low = B.body_upper(), GR.cut_belly(B.body_lower())
+    nac, lip = B.nacelle_skin(); nac0, strake0 = nac, B.strake_lower()
+    P.append(Part('body', merge(up, low, GR.cut_nacelle(nac0), GR.cut_strake(strake0), B.side_bay(), B.boom(), B.deck_between(), B.tail_sting(), B.wing_fixed(), B.levcon_wall(), B.pylon()), 'S'))
+    P.append(Part('bays', merge(GR.nose_bay()), 'C')); P.append(Part('bays_m', GR.main_bay(), 'S'))
+    for k, (buf, h0, h1) in GR.doors(nac0, strake0, B.body_lower()).items(): P.append(Part(k, buf, 'R', h0, h1, 'gear'))
+    pods = MeshBuf(); B.pod(pods, 14.20, 16.02, 3.75, .135, .24); B.pod(pods, 14.50, 15.93, 5.50, .105, .17); P.append(Part('pods', pods, 'S'))
+    P.append(Part('duct', B.duct(lip, GR.squash), 'S')); P.append(Part('metal', B.nacelle_metal(), 'S'))
+    hc = B.hatch()
+    P.append(Part('hatches', merge(shift(hc, [0, float(shape._ncy(15.05)), 0]), shift(hc, [0, -float(shape._ncy(15.05)), 0])), 'C'))
+    P.append(Part('fan', shift(B.fan_face(), [B.FAN_S, B._ncy_at(B.FAN_S), .085]), 'R', [B.FAN_S, B._ncy_at(B.FAN_S), .085], [B.FAN_S - 1, B._ncy_at(B.FAN_S), .085]))
+    b, a, c = B.lef(); P.append(Part('lef', b, 'R', a, c))
+    b, a, c = B.levcon(); P.append(Part('levcon', b, 'R', a, c))
+    b, a, c = B.te_flap(B.FLAP_Y0, B.FLAP_Y1, 15); P.append(Part('flaperon', b, 'R', a, c))
+    b, a, c = B.te_flap(B.FLAP_Y1, B.AIL_Y1, 11); P.append(Part('aileron', b, 'R', a, c))
+    b, a, c = B.fin(); P.append(Part('fin', b, 'R', a, c))
+    P.append(Part('stab', B.stab(), 'R', [STAB_S, 2.5, STAB_Z], [STAB_S, 3.5, STAB_Z]))
+    P.append(Part('nozzle', merge(B.nozzle_body(), B.nozzle_inner()), 'R', B.NOZ_C, B.NOZ_C + B.NOZ_AXIS))
+    P.append(Part('petals', merge(petals(True), petals(False)), 'R', B.NOZ_C, B.NOZ_C + B.NOZ_AXIS))
+    c = B.canopy()
+    P.append(Part('screen_frame', merge(c['screen_frame'], c['tail']), 'S')); P.append(Part('screen', c['screen'], 'S', group='glass'))
+    P.append(Part('hood_frame', c['hood_frame'], 'S', group='canopy')); P.append(Part('hood', c['hood'], 'S', group='canopyglass'))
+    P.append(Part('irst', B.irst(), 'C')); P.append(Part('probes', B.probes(), 'S'))
+    P.append(Part('grille', merge(B.grille((9.46, 1.315), (9.55, .85), (9.66, 1.335), (9.88, .83), 7)), 'S')); P.append(Part('blisters', B.blisters(), 'C'))
+    return P
+
+
+def undercarriage():
+    G = GR.nose_gear(); X, Pn = GR.NG_X, GR.NG_P; d = X - Pn; F = GR.fold()
+    P = [Part('ng_leg', G['ng_leg'], 'C', Pn, Pn + [0, 1, 0], 'gear', pal=GEAR_MATS), Part('ng_oleo', G['ng_oleo'], 'C', Pn, Pn + d, 'gear', 'ng_leg', GEAR_MATS),
+         Part('ng_wheel', shift(G['ng_wheel'], X), 'C', X, X + [0, 1, 0], 'gear', 'ng_oleo', GEAR_MATS)]
+    G = GR.main_gear(); X, Pm = GR.MG_X, GR.MG_P
+    P += [Part('mg_leg', G['mg_leg'], 'R', Pm, Pm + F['axis'], 'gear', pal=GEAR_MATS), Part('mg_oleo', G['mg_oleo'], 'R', Pm, Pm + F['dir'], 'gear', 'mg_leg', GEAR_MATS),
+          Part('mg_wheel', shift(G['mg_wheel'], X), 'R', X, X + [0, 1, 0], 'gear', 'mg_oleo', GEAR_MATS)]
+    return P
+
+
+def smooth(a, b, x):
+    t = np.clip((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t)
+
+
+DOOR_OPEN = dict(ng_door=88, ng_door_r=88, mg_door_l=-140, mg_door_u=92, mg_door_c=90)
+NG_FOLD = float(np.arctan2(np.linalg.norm(np.cross(GR.NG_X - GR.NG_P, GR.NG_STOW - GR.NG_P)), (GR.NG_X - GR.NG_P) @ (GR.NG_STOW - GR.NG_P)))
+NG_SLIDE = float(np.linalg.norm(GR.NG_STOW - GR.NG_P) - np.linalg.norm(GR.NG_X - GR.NG_P))
+
+
+def posed(p, leg=1.0, door=1.0, move=None):
+    """Geometry of one (right-hand) part for a gear and door position; leg 1 = down. For previews and for the ray-cast shading."""
+    n, b = p.name, p.buf; F = GR.fold(); up = 1 - leg
+    if n in DOOR_OPEN:
+        k = door if n != 'ng_door' else door * (1 - smooth(.72, 1, leg)); return rot_about(b, p.p0, p.p1 - p.p0, np.radians(DOOR_OPEN[n]) * k)
+    if n.startswith('ng_') :
+        d = (GR.NG_X - GR.NG_P); d = d / np.linalg.norm(d)
+        if n != 'ng_leg': b = shift(b, d * NG_SLIDE * up)
+        return rot_about(b, GR.NG_P, [0, 1, 0], NG_FOLD * up)
+    if n.startswith('mg_'):
+        if n == 'mg_wheel': b = rot_about(b, p.p0, F['twist_axis'], F['twist'] * up)
+        if n != 'mg_leg': b = shift(b, F['dir'] * F['slide'] * up)
+        return rot_about(b, GR.MG_P, F['axis'], F['angle'] * up)
+    if move and n in move: return rot_about(b, p.p0, p.p1 - p.p0, np.radians(move[n]))
+    return b
