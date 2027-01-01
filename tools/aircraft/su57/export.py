@@ -153,6 +153,18 @@ def pose(down):
 
 for p in P: p.parent = getattr(p, 'parent', None)
 fl = orient.orient_parts(P, [pose(True), pose(False)]); print('orientation: flipped %d of %d patches; weak:' % fl, [(p.name, len(p.weak)) for p in P if p.weak], '%.1fs' % (time.time() - T0), flush=True)
+def face_inside(p):
+    """The voting cannot judge the walls up the jet pipe, which few paths reach: they look at the axis, the turbine exit looks aft."""
+    v, f, m = p.buf.arrays(); ax = B_.NOZ_DIR
+    for i, q in enumerate(f):
+        if m[i] not in (B_.M_PETIN, B_.M_HOT): continue
+        P3 = v[list(q)]; n = np.cross(P3[1] - P3[0], P3[2] - P3[0]) + (np.cross(P3[2] - P3[0], P3[3] - P3[0]) if len(q) > 3 else 0); c = P3.mean(0) - B_.NOZ_C; x = c @ ax; r = c - ax * x; R = np.linalg.norm(r); n = n / (np.linalg.norm(n) + 1e-12)
+        out = n @ r / (R + 1e-9); aft = n @ ax; good = aft + out > 0 if m[i] == B_.M_HOT and R < .178 else aft > 0 if m[i] == B_.M_HOT and abs(aft) > .9 and x < -1.7 else out < 0 if abs(out) > .05 else True
+        if not good: p.buf.f[i] = tuple(reversed(q))
+
+
+for p in P:
+    if p.name == 'nozzle' or p.name.startswith('petal'): face_inside(p)
 part_id('body'); EDGES = hinge_edges(); STATIC = {'body', 'bays', 'bays_m', 'pods', 'duct', 'metal', 'hatches', 'screen_frame', 'screen', 'irst', 'probes', 'grille', 'blisters'}
 merge = AS.merge
 WHOLE = {'body': whole_of(merge(B_.body_upper(), B_.body_lower(), B_.nacelle_skin()[0], B_.strake_lower(), B_.side_bay(), B_.boom(), B_.deck_between(), B_.tail_sting(), B_.wing_fixed(), B_.pylon()))}
@@ -190,7 +202,6 @@ print('cockpit %.1fs' % (time.time() - T0), flush=True)
 LIGHTS = {}; yt = float(Y_TIP); s0 = float(wing_le(yt)) + .42; zc = float(.5 * (W_up(s0, yt - .02) + W_lo(s0, yt - .02)))
 for sd, sg in (('R', 1), ('L', -1)):
     B = MeshBuf(); PG.box(B, [s0 + .02, sg * (yt + .002), zc], [.105, .013, .012], MID['navlight'], None, .005); add('air', 'nav' + sd, B, 0, 0, angle=30); LIGHTS['nav_' + sd] = at3([s0, sg * (yt + .03), zc])
-c = np.array([20.03, 0, float(sting_z(20.03)) if 'sting_z' in globals() else .12])
 for nm, c, d in (('beacon_top', [8.35, 0, float(U(8.35, 0)) - .002], [0, 0, 1]), ('beacon_bot', [8.55, 0, float(L_fore(8.55, 0)) + .003], [0, 0, -1])):
     B = MeshBuf(); PG.lathe(B, np.asarray(c, float), d, [(0, .046), (.018, .040), (.030, .021), (.034, .001)], MID['navlight'], 16, caps=False); add('air', nm, B, 0, 0); LIGHTS[nm] = at3(np.array(c) + np.array(d) * .05)
 fe = lambda h: fin_point(fin_te(h), h, 0)                       # white tail light on the trailing edge of the starboard fin, below its dielectric tip
@@ -281,7 +292,7 @@ mid = lambda s, y: [s, y, float(.5 * (W_up(s, y) + W_lo(s, y)))]; F = GR.fold();
 hinges = [[mid(float(B_.lef_hinge(y)), y) for y in (B_.LEF_A[1], B_.LEF_Y1)], [mid(float(B_.te_hinge(y)), y) for y in (B_.FLAP_Y0, B_.AIL_Y1)]]
 manifest = dict(parts=parts, materials=MATS, groups={}, lights=LIGHTS, cockpit=CK.metadata(), sref=CG_S, zref=CG_Z, scale=SCALE, gap=dict(shift=(2 * B_.G + .005) * SCALE, hinges=to3(hinges).tolist()),
     gear=dict(ng_pivot=at3(GR.NG_P), ng_axle=at3(GR.NG_X), ng_radius=GR.NG_R * SCALE, ng_fold=deg(AS.NG_FOLD), ng_slide=AS.NG_SLIDE * SCALE, mg_pivot=at3(GR.MG_P), mg_axle=at3(GR.MG_X), mg_radius=GR.MG_R * SCALE,
-              mg_fold=deg(F['angle']), mg_slide=F['slide'] * SCALE, mg_dir=dir3(F['dir']), mg_twist=deg(F['twist']), mg_twist_axis=dir3(F['twist_axis']), doors=AS.DOOR_OPEN, ground=(Z_GROUND - CG_Z) * SCALE),
+              mg_fold=deg(F['angle']), mg_slide=F['slide'] * SCALE, mg_dir=dir3(F['dir']), mg_twist=deg(F['twist']), mg_twist_axis=dir3(F['twist_axis']), mg_offset=GR.MG_F * SCALE, ng_brace=[at3(p) for p in GR.brace('ng')], mg_brace=[at3(p) for p in GR.brace('mg')], brace_pole=dir3(GR.BRACE_POLE), doors=AS.DOOR_OPEN, ground=(Z_GROUND - CG_Z) * SCALE),
     nozzle=dict(pivot=at3(B_.NOZ_C), dir=dir3(B_.NOZ_DIR), plane=dir3(B_.NOZ_PLANE), axis=dir3(B_.NOZ_AXIS), flaps=2 * B_.N_PET, hinge=[x * SCALE for x in B_.PETAL_HINGE], length=.965 * SCALE, exit_r=.340 * SCALE),
     hood=dict(slide=(np.array([0, .17, 1.02]) * SCALE).tolist()), arms={k: [at3(p) for p in v] for k, v in PI.arms().items()}, throttle=at3(CK.THR_P), stick=at3(CK.STICK_P), eye=at3(CK.EYE),
     marks=dict(rows=[[float(y), [[s, float(x)] for s, x in c]] for y, c in rows], stars={d.name: [skin.decal_layout()[0][d.name][0], skin.decal_layout()[0][d.name][2], d.reach, {.17: 1, .13: .77}.get(round(d.reach, 2), .5)] for d in skin.DECALS if d.style == 'star'}, spread=skin.SPREAD, size=skin.SIZE),

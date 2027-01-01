@@ -6,6 +6,7 @@ import type { V3 } from '../core/math';
 import { RenderEngine } from '../render/engine';
 import { makeTarget } from '../render/gpu';
 import { AircraftVisual, loadAircraft } from '../aircraft/visual';
+import { Visual57, load57 } from '../aircraft/su57/visual';
 import { CH, newSnapshot } from '../sim/snapshot';
 import type { Channel } from '../sim/snapshot';
 
@@ -35,15 +36,18 @@ async function main() {
   });
   state.errors.push('I ' + JSON.stringify(e.info));
   const displays = makeTarget(1024, 768, { name: 'displays', type: THREE.UnsignedByteType });
-  const assets = await loadAircraft(new AssetLoader());
-  const ac = new AircraftVisual(assets, {
-    frame: e.frame,
-    light: e.light,
-    shadows: e.shadows,
-    atm: e.atm,
-    noise: e.noises.sharp,
-    displays: displays.texture,
-  });
+  const ctx = {
+      frame: e.frame,
+      light: e.light,
+      shadows: e.shadows,
+      atm: e.atm,
+      noise: e.noises.sharp,
+      displays: displays.texture,
+    },
+    ac =
+      qs.get('plane') === 'su57'
+        ? new Visual57(await load57(new AssetLoader()), ctx)
+        : new AircraftVisual(await loadAircraft(new AssetLoader()), ctx);
   e.scene.add(ac.root);
   e.build();
   e.renderer.setRenderTarget(displays);
@@ -82,12 +86,15 @@ async function main() {
     legs: -1,
     doors: -1,
   };
-  async function shot(p: Partial<typeof o> & { snap?: Partial<Record<Channel, number>> }) {
+  /** `cam`: place, right and up vector of a camera in the axes of the aircraft, as solved from a photograph */
+  type View = { pos: V3; x: V3; y: V3 };
+  async function shot(p: Partial<typeof o> & { snap?: Partial<Record<Channel, number>>; cam?: View }) {
     Object.assign(o, p);
     if (p.snap) set(p.snap);
     const legs = o.legs >= 0 ? o.legs : o.gear,
       dr = o.doors >= 0 ? o.doors : o.gear;
     set({ legN: legs, legL: legs, legR: legs, doorN: dr, doorL: dr, doorR: dr, canopy: o.canopy });
+    if (!p.snap || !('doorF' in p.snap)) v[CH.doorF] = legs > 0 && legs < 1 ? 1 : 0;
     if (legs) set({ strutN: 0.1, strutL: 0.1, strutR: 0.1 });
     const a = o.az * DEG,
       el = o.el * DEG,
@@ -107,6 +114,12 @@ async function main() {
       eye.set(...ac.man.eye).applyQuaternion(q);
       cq.copy(q).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(o.pitch * DEG, -o.yaw * DEG, 0, 'YXZ')));
     }
+    if (p.cam) {
+      const x = new THREE.Vector3(...p.cam.x).applyQuaternion(q),
+        y = new THREE.Vector3(...p.cam.y).applyQuaternion(q);
+      cq.setFromRotationMatrix(m.makeBasis(x, y, x.clone().cross(y)));
+      eye.set(...p.cam.pos).applyQuaternion(q);
+    }
     cam[0] = eye.x + v[CH.x];
     cam[1] = eye.y + v[CH.y];
     cam[2] = eye.z + v[CH.z];
@@ -118,7 +131,7 @@ async function main() {
       ac.update(v, { sw: {}, head: { yaw: 0, pitch: 0, roll: 0 }, press: {} }, 0.016);
       ac.place(pos, q, e.camera.position);
       e.shadowTarget = pos;
-      const px = e.height / (2 * Math.tan((o.fov * DEG) / 2) * o.dist);
+      const px = e.height / (2 * Math.tan((o.fov * DEG) / 2) * (p.cam ? Math.hypot(...p.cam.pos) : o.dist));
       ac.showPilotHead = !o.eye;
       ac.selectLod(o.lod >= 0 ? [1000, 40, 10, 1][o.lod] : o.eye ? 1000 : px, !!o.eye);
       e.render(0.016, i * 0.016);

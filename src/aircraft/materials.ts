@@ -13,7 +13,8 @@ export const KIND = {
   FABRIC: 10,
   NAV: 11,
 } as const;
-export type Surf = { c: [number, number, number]; r: number; m: number; k: number };
+/** `x`: a further number for surfaces that need one */
+export type Surf = { c: [number, number, number]; r: number; m: number; k: number; x?: number };
 const s = (c: number | [number, number, number], r: number, m = 0, k: number = KIND.PLAIN): Surf => ({
   c: typeof c === 'number' ? [c, c, c] : c,
   r,

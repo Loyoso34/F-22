@@ -8,6 +8,10 @@ photograph taken from below (UNDER, generated from it and corrected by eye). Pla
 starboard side of the nose, the starboard tailplane from above, the outer starboard and the inner port fin face -
 continue the scheme in the same manner; they are marked `assumed`.
 
+There are more than two paints: the outer fin faces have a mid-grey field around the star, and the light parts of the
+underside are of three different ages. They are kept as the share of the way from the light to the dark paint, by
+brightness, so that the mean of several cells stays right when they are filtered.
+
 `build()` gives an RG8 picture: red is the paint of a surface seen from above, green of one seen from below
 (255 dark, 0 light); the four fin faces stand in the spare columns on the right."""
 import numpy as np
@@ -18,9 +22,10 @@ WIDTH, HEIGHT = 1024, 1152
 FIN_S0, FIN_NS, FIN_NH = 14.0, 160, 84           # a fin face: s from 14.0 m, height along the span from 0
 FIN_X = 832                                      # first column of the fin faces
 FIN_ROW = {('fo', -1): 16, ('fi', 1): 116, ('fo', 1): 216, ('fi', -1): 316}   # (face, side): first row
-D, L = 1, 0
+D, L, G = 1, 0, .636                             # G: the grey field
+FRESH, BEIGE, DRAB = 0, .368, .536               # the light paints of the underside
 
-# (dark?, s0, s1, |y|0, |y|1), painted in this order
+# (paint, s0, s1, |y|0, |y|1), painted in this order
 PORT = (
     # nose, measured
     (D, 1.85, 2.625, 0, .13), (L, 1.7, 2.375, .165, .24), (L, 1.7, 2.275, .13, .165), (D, 2.275, 2.625, .13, .165), (D, 2.375, 2.625, .165, .24), (D, 2.0, 2.625, .24, .315),
@@ -61,7 +66,7 @@ STARBOARD = (
     (D, 14.0, 17.05, .76, 3.0), (D, 16.0, 17.05, 3.0, 3.15), (D, 16.35, 17.175, 3.15, 3.275), (D, 17.3, 17.725, 3.4125, 3.55), (D, 17.05, 17.25, 2.1, 2.3),
     (D, 5.55, 17.05, 0, .76), (D, 17.05, 17.25, .45, .76), (D, 17.05, 17.7, .1875, .3), (D, 17.6, 18.05, .3, .425), (D, 17.9, 18.15, .575, .76), (D, 18.2, 18.475, .05, .15),
 )
-# fin faces: (dark?, s0, s1, h0, h1), h along the span from the root
+# fin faces: (paint, s0, s1, h0, h1), h along the span from the root
 INNER_STARBOARD = (                              # measured
     (D, 16.375, 16.55, 1.475, 1.575), (D, 16.075, 16.875, 1.375, 1.475), (D, 16.65, 16.875, 1.475, 1.5), (D, 16.175, 16.35, 1.25, 1.375), (D, 16.35, 16.525, 1.35, 1.375), (D, 16.525, 16.625, 1.25, 1.375),
     (D, 16.1, 16.825, 1.175, 1.25), (D, 16.1, 16.925, 1.0, 1.175), (D, 15.9, 16.0, 1.075, 1.2), (D, 15.775, 16.925, .975, 1.0), (D, 15.775, 17.05, .85, .975), (D, 15.525, 17.05, .8, .85), (D, 15.525, 16.775, .7, .8),
@@ -73,11 +78,13 @@ OUTER_PORT = (                                   # measured
     (D, 16.5, 16.95, 1.525, 1.6), (D, 16.05, 16.725, 1.375, 1.525), (D, 16.275, 16.675, 1.0, 1.375), (L, 16.525, 16.65, 1.325, 1.425), (D, 15.9, 16.275, 1.15, 1.25), (D, 15.7, 16.05, .95, 1.1), (D, 15.95, 16.3, .75, 1.15),
     (D, 16.2, 17.0, .8, 1.0), (D, 16.2, 16.65, .7, .8), (D, 15.55, 16.75, .575, .725), (D, 15.55, 15.8, .5, .575), (D, 16.75, 17.2, .575, .65), (D, 16.05, 16.85, .375, .6), (D, 16.85, 17.2, .35, .425), (D, 17.125, 17.2, .425, .575),
     (D, 16.0, 17.0, .075, .375), (D, 15.65, 17.0, 0, .225), (D, 15.825, 16.0, .2, .3), (D, 15.0, 15.375, 0, .075),
+    (G, 15.9, 16.275, 1.15, 1.25), (G, 15.7, 16.05, .95, 1.1), (G, 15.95, 16.3, .75, 1.15), (G, 16.275, 16.65, .7, .95), (G, 16.65, 16.775, .8, .85), (G, 15.8, 16.75, .575, .725), (G, 16.05, 16.95, .375, .6), (G, 16.0, 16.975, .1, .375),
 )
 OUTER_STARBOARD = (                              # assumed
     (D, 16.45, 16.875, 1.5, 1.6), (D, 16.125, 16.775, 1.35, 1.5), (D, 16.25, 16.7, .975, 1.35), (L, 16.3, 16.425, 1.3, 1.4), (D, 15.95, 16.25, 1.125, 1.225), (D, 15.75, 16.1, .9, 1.05), (D, 16.0, 16.3, .725, 1.125),
     (D, 16.2, 17.025, .775, .975), (D, 15.6, 16.8, .55, .75), (D, 15.475, 15.75, .45, .55), (D, 16.8, 17.15, .55, .625), (D, 16.0, 16.9, .35, .6), (D, 16.9, 17.25, .3, .4), (D, 15.95, 17.025, .05, .35), (D, 15.6, 17.0, 0, .2),
     (D, 15.775, 15.95, .2, .275), (D, 14.95, 15.25, 0, .1), (D, 15.3, 15.425, .225, .3),
+    (G, 15.95, 16.25, 1.125, 1.225), (G, 15.75, 16.1, .9, 1.05), (G, 16.0, 16.3, .725, 1.125), (G, 16.3, 16.7, .675, .925), (G, 15.85, 16.8, .55, .7), (G, 16.0, 16.9, .35, .575), (G, 15.95, 16.95, .125, .35),
 )
 INNER_PORT = (                                   # assumed
     (D, 16.3, 16.5, 1.5, 1.6), (D, 16.15, 16.9, 1.35, 1.5), (D, 16.15, 16.6, 1.2, 1.35), (L, 16.3, 16.45, 1.275, 1.35), (D, 15.975, 16.8, 1.05, 1.2), (D, 15.975, 16.95, .9, 1.05), (D, 15.75, 15.875, .975, 1.075),
@@ -128,27 +135,33 @@ def _fill(pic, rects, s0, cs, cy, fy=lambda y: y):
 
 
 def plan_top():
-    p = np.zeros((NY, NS), np.uint8)
+    p = np.zeros((NY, NS), np.float32)
     _fill(p, PORT, 0, CS, CY, lambda y: 7.1 - y); _fill(p, STARBOARD, 0, CS, CY, lambda y: 7.1 + y); return p
 
 
 def plan_bottom():
-    p = np.zeros((NY // 2, NS), np.uint8); q = np.array(UNDER).reshape(-1, 4)
-    for c, e, r, t in q: p[r:t, c:e] = 1
+    """The port wing is beige all over. The starboard one is patched: its leading-edge flap and a band across the span
+    are fresh, the root, the flaperon and the tailplane drab, and only the tip matches the other side."""
+    s, y = np.meshgrid((np.arange(NS) + .5) * CS, (np.arange(NY // 2) + .5) * 2 * CY - 7.1); p = np.full(s.shape, BEIGE, np.float32)
+    flap = s < 10.6 + 1.143 * (y - 3.15); band = y > 4.35 + .1 * np.clip(s - 12.1, 0, 1)
+    p[(s > 6.2) & (s < 8.3) & (abs(y) > .95)] = DRAB; p[(s > 8.3) & (y > 2.0)] = DRAB
+    p[(s > 9.9) & (s < 15.14) & (y > 3.12) & (flap | band)] = FRESH; p[(s > 8.3) & (s < 12.9) & (y > 2.45) & (y < 3.12)] = FRESH
+    p[(y > 5.65) & (s < 16.2)] = BEIGE; p[s < 6.2] = FRESH
+    for c, e, r, t in np.array(UNDER).reshape(-1, 4): p[r:t, c:e] = D
     return np.repeat(p, 2, 0)
 
 
 def fin_face(face, side):
-    p = np.zeros((FIN_NH, FIN_NS), np.uint8); _fill(p, {('fo', -1): OUTER_PORT, ('fi', 1): INNER_STARBOARD, ('fo', 1): OUTER_STARBOARD, ('fi', -1): INNER_PORT}[face, side], FIN_S0, CF, CF); return p
+    p = np.zeros((FIN_NH, FIN_NS), np.float32); _fill(p, {('fo', -1): OUTER_PORT, ('fi', 1): INNER_STARBOARD, ('fo', 1): OUTER_STARBOARD, ('fi', -1): INNER_PORT}[face, side], FIN_S0, CF, CF); return p
 
 
 def build():
     """(HEIGHT, WIDTH, 2) uint8; row 0 is y = -7.1 m, column 0 the nose."""
-    a = np.zeros((HEIGHT, WIDTH, 2), np.uint8); a[:NY, :NS, 0] = plan_top(); a[:NY, :NS, 1] = plan_bottom()
+    a = np.zeros((HEIGHT, WIDTH, 2), np.float32); a[:NY, :NS, 0] = plan_top(); a[:NY, :NS, 1] = plan_bottom()
     a[NY:, :NS] = a[NY - 1, :NS]; a[:, NS:FIN_X] = 0
     for k, r in FIN_ROW.items():
         f = fin_face(*k); a[r:r + FIN_NH, FIN_X:FIN_X + FIN_NS] = f[..., None]
-    return a * 255
+    return np.round(a * 255).astype(np.uint8)
 
 
 if __name__ == '__main__':

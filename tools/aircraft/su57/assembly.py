@@ -73,7 +73,7 @@ def exterior():
     P.append(Part('screen_frame', merge(c['screen_frame'], c['tail']), 'S')); P.append(Part('screen', c['screen'], 'S', group='glass'))
     P.append(Part('hood_frame', c['hood_frame'], 'S', group='canopy')); P.append(Part('hood', c['hood'], 'S', group='canopyglass'))
     P.append(Part('irst', B.irst(), 'C')); P.append(Part('probes', B.probes(), 'S'))
-    P.append(Part('grille', merge(B.grille((9.46, 1.315), (9.55, .85), (9.66, 1.335), (9.88, .83), 7)), 'S')); P.append(Part('blisters', B.blisters(), 'C'))
+    P.append(Part('grille', merge(B.grille((9.46, 1.315), (9.55, .85), (9.66, 1.335), (9.88, .83), 14, pitch=.72)), 'S')); P.append(Part('blisters', B.blisters(), 'C'))
     return P
 
 
@@ -84,6 +84,8 @@ def undercarriage():
     G = GR.main_gear(); X, Pm = GR.MG_X, GR.MG_P
     P += [Part('mg_leg', G['mg_leg'], 'R', Pm, Pm + F['axis'], 'gear', pal=GEAR_MATS), Part('mg_oleo', G['mg_oleo'], 'R', Pm, Pm + F['dir'], 'gear', 'mg_leg', GEAR_MATS),
           Part('mg_wheel', shift(G['mg_wheel'], X), 'R', X, X + [0, 1, 0], 'gear', 'mg_oleo', GEAR_MATS)]
+    for side, n in (('C', 'ng'), ('R', 'mg')):              # braces that break in the middle on the way up
+        for k, (buf, at) in zip('ul', GR.brace_links(n)): P.append(Part(f'{n}_brace_{k}', buf, side, at, at + [0, 1, 0], 'gear', pal=GEAR_MATS))
     return P
 
 
@@ -101,12 +103,16 @@ def posed(p, leg=1.0, door=1.0, move=None):
     n, b = p.name, p.buf; F = GR.fold(); up = 1 - leg
     if n in DOOR_OPEN:
         k = door if n != 'ng_door' else door * (1 - smooth(.72, 1, leg)); return rot_about(b, p.p0, p.p1 - p.p0, np.radians(DOOR_OPEN[n]) * k)
+    if 'brace' in n:
+        A_, E_, Q_ = GR.brace(n[:2]); q = MeshBuf(); q.v = [Q_[None]]; q.n = 1; q.f = []; q.m = []
+        q = (rot_about(q, GR.NG_P, [0, 1, 0], NG_FOLD * up) if n[0] == 'n' else rot_about(q, GR.MG_P, F['axis'], F['angle'] * up)).v[0][0]; Ru, Rl, e1 = GR.fold_links(A_, E_, Q_, q)
+        v, f, m = b.arrays(); o = MeshBuf(); o.n = len(v); o.f = f; o.m = m; o.v = [(v - A_) @ Ru.T + A_ if n[-1] == 'u' else (v - E_) @ Rl.T + e1]; return o
     if n.startswith('ng_') :
         d = (GR.NG_X - GR.NG_P); d = d / np.linalg.norm(d)
         if n != 'ng_leg': b = shift(b, d * NG_SLIDE * up)
         return rot_about(b, GR.NG_P, [0, 1, 0], NG_FOLD * up)
     if n.startswith('mg_'):
-        if n == 'mg_wheel': b = rot_about(b, p.p0, F['twist_axis'], F['twist'] * up)
+        if n == 'mg_wheel': b = rot_about(b, GR.MG_X - [0, GR.MG_F, 0], F['twist_axis'], F['twist'] * up)           # the axle turns on the end of the strut
         if n != 'mg_leg': b = shift(b, F['dir'] * F['slide'] * up)
         return rot_about(b, GR.MG_P, F['axis'], F['angle'] * up)
     if move and n in move: return rot_about(b, p.p0, p.p1 - p.p0, np.radians(move[n]))

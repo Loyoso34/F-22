@@ -141,7 +141,7 @@ def _fside(s):
 def strake_lower():
     """Underside of strake, wing root and tail boom outside the nacelle."""
     B = MeshBuf(); seam = _lip_rows(25)[0][:, -1]            # outer edge of the nacelle skin between lip and first regular section
-    S = np.unique(np.round(np.r_[np.arange(6.0, 7.4, .14), 7.40, 7.55, 7.68, 7.75, 7.80, np.arange(7.9, 8.2, .1), 8.24, 8.25, 8.33, 8.42, np.arange(8.55, 9.9, .15), 9.70, W0[0], np.arange(10.1, METAL_S, .16), METAL_S, np.arange(14.5, 17.05, .17), 17.05], 4))
+    S = np.unique(np.round(np.r_[np.arange(6.0, 7.4, .14), 7.40, 7.55, 7.68, 7.75, 7.80, np.arange(7.9, 8.2, .1), 8.24, 8.25, 8.33, 8.42, np.arange(8.55, 9.9, .15), 9.70, W0[0], np.arange(10.1, METAL_S, .16), METAL_S, METAL_S + .004, np.arange(14.5, 17.05, .17), 17.05], 4))
     nc = 20; P = np.zeros((len(S), nc, 3))
     for i, s in enumerate(S):
         ye = float(fixed_y(s)) if s < W0[0] else float(joint_y(s)); zi = None
@@ -149,7 +149,7 @@ def strake_lower():
         elif s < 8.42: yi, zi = float(np.interp(s, [7.75, 8.25, 8.42], [LIP[5, 1], LIP[6, 1], LIP[0, 1]])), float(np.interp(s, [7.75, 8.25, 8.42], [LIP[5, 2], LIP[6, 2], LIP[0, 2]]))
         elif s < 9.70: yi, zi = float(np.interp(s, seam[:, 0], seam[:, 1])), float(np.interp(s, seam[:, 0], seam[:, 2]))
         else: yi, zi = (float(q) for q in nacelle_low(s)[-1])
-        if s > METAL_S: yi -= .03; zi = None
+        if s > METAL_S: yi -= .12; zi = None
         t = np.linspace(0, 1, nc); y = yi + (ye - yi) * t
         P[i] = surf(L_plate, s, y)
         if zi is not None: P[i, :, 2] += (zi - P[i, 0, 2]) * np.exp(-((y - yi) / .22) ** 2)
@@ -195,8 +195,8 @@ def deck_between():
     S = np.unique(np.round(np.r_[METAL_S, np.arange(14.5, 17.3, .125), 17.30], 4))
     rows = []
     for s in S:
-        yi = float(_ncy_at(s)) - .80 * float(_nr_at(s)); w = float(smoothstep(METAL_S, 15.1, s))
-        y = spread(0, lerp(yi, min(yi, .80), w), 20, [(.72, .15, 2)])
+        yi = float(_ncy_at(s)) - .80 * float(_nr_at(s)); w = float(smoothstep(METAL_S, 15.1, s))       # ends inside the engine's tube, until the two part
+        y = spread(0, lerp(yi, min(yi, .80), float(smoothstep(16.75, 17.25, s))), 20, [(.72, .15, 2)])
         rows.append(np.stack([np.full(len(y), s), y, lerp(U(s, y), sting_up(s, y), w)], 1))
     B.grid(np.array(rows), ch(M_SKIN, 'up'))
     return B
@@ -206,14 +206,16 @@ def tail_sting():
     B = MeshBuf()
     nv = 20
     # underside from the metal joint on, with the side that rises to the widest line
-    S = np.unique(np.round(np.r_[METAL_S, np.arange(14.5, 17.3, .17), 17.30, np.arange(17.45, 18.8, .11), TAILCONE_S, np.arange(18.92, LENGTH - .06, .09), LENGTH - .05, LENGTH - .02, LENGTH - .006, LENGTH], 4))
+    S = np.unique(np.round(np.r_[METAL_S, METAL_S + .004, np.arange(14.5, 17.3, .17), 17.30, np.arange(17.45, 18.8, .11), TAILCONE_S, np.arange(18.92, LENGTH - .06, .09), LENGTH - .05, LENGTH - .02, LENGTH - .006, LENGTH], 4))
     lo = []
     for s in S:
         w = max(float(sting_w(s)), 1e-4); y = np.r_[np.linspace(0, BELLY_W * w / .752, 9), BELLY_W * w / .752 + (w - BELLY_W * w / .752) * np.linspace(0, 1, 11)[1:]]
-        z = sting_lo(s, y); k = float(smoothstep(17.3, 15.6, s))
+        z = sting_lo(s, y); k = float(smoothstep(17.3, 16.7, s))
         if k > 0:                                                   # web between belly and nacelle
-            p = nacelle_low(s); yi, zi = p[0]; q = np.clip((y - BELLY_W) / (yi + .035 - BELLY_W), 0, 1)
-            yw = np.where(y > BELLY_W, BELLY_W + (yi + .035 - BELLY_W) * np.clip((y - BELLY_W) / (.752 - BELLY_W), 0, 1), y)
+            p = nacelle_low(s); yi, zi = p[0]; ye = yi + .035
+            if s > METAL_S + .001:                                  # into the wall of the bare tube
+                zt = belly_e(s) + (zi + .02 - belly_e(s)) * 1.29 - float(shape._ncz(s)); ye = max(ye, float(_ncy_at(s)) - np.sqrt(max(float(_nr_at(s)) ** 2 - zt ** 2, .01)) + .045)
+            yw = np.where(y > BELLY_W, BELLY_W + (ye - BELLY_W) * np.clip((y - BELLY_W) / (.752 - BELLY_W), 0, 1), y)
             zw = np.where(y > BELLY_W, belly_e(s) + (zi + .02 - belly_e(s)) * np.clip((yw - BELLY_W) / (yi - BELLY_W), 0, 1.2) ** 1.4, z)
             y, z = lerp(y, yw, k), lerp(z, zw, k)
         lo.append(np.stack([np.full(len(y), s), y, z], 1))
@@ -528,6 +530,8 @@ def nacelle_metal():
     dr = lambda s: -.004
     for s0, s1, n, m in ((METAL_S - .03, RIB_S1, 13, M_RIB), (RIB_S1, TI_S1, 9, M_TI)):
         B.grid(np.array([ring_pts(s, float(shape._nr(s)) + dr(s) + (.002 if s == s0 and m == M_TI else 0)) for s in a(s0, s1, n)]), ch(m, 'eng'))
+    # the painted nacelle is no perfect circle: a wall closes the slivers between its end and the tube
+    q = nacelle_low(METAL_S - .006); q = np.c_[np.full(len(q), METAL_S - .006), q]; B.fan(np.vstack([q, [(METAL_S - .006, q[-1][1], .25), (METAL_S - .006, q[0][1], .25)]]), M_HINGE, center=np.array([METAL_S - .006, _ncy_at(METAL_S), float(shape._ncz(METAL_S))]))
     # hatch for the gearbox drains: same side on both engines, so it is added for each side separately in assembly
     r1 = float(shape._nr(TI_S1)) - .004
     for s0, s1, ra, rb in ((TI_S1, TI_S1 + .012, r1, r1 - .010), (TI_S1 + .012, TI_S1 + .03, r1 - .010, r1 - .002), (TI_S1 + .03, RG_S1 - .10, r1 - .002, .612), (RG_S1 - .10, RG_S1 - .085, .612, .603), (RG_S1 - .085, RG_S1, .603, .600)):
@@ -595,7 +599,7 @@ def nozzle_inner():
             B.grid(np.array([ring(x + dx[0] if isinstance(dx, tuple) else x + (0 if m == 0 else .055), r0 + (0 if m == 0 else -.026)), ring(x + (.055 if m == 0 else 0), r0 + (.026 if m == 0 else 0))]), M_FLAME)
     for k in range(12):
         t = 2 * np.pi * k / 12; p = lambda q, r: _polar(np.array(q), np.array(r), np.array(t)); beam_seg(B, p(x + .02, .10), p(x + .02, .47), .012, .030, M_FLAME, up=(1, 0, 0), bevel=.003)
-    B.grid(np.array([ring(x - .12, .49), ring(x - .12, .17)]), M_HOT)
+    B.grid(np.array([ring(x - .12, .17), ring(x - .12, .50)]), M_HOT)
     lathe(B, _polar(np.array(x - .13), np.array(0.), np.array(0.)), NOZ_DIR, [(0, .17), (.10, .155), (.22, .11), (.30, .05), (.33, .001)], M_HOT, 24, caps=False)
     for k in range(30):
         t = 2 * np.pi * k / 30; p = lambda q, r: _polar(np.array(q), np.array(r), np.array(t)); beam_seg(B, p(x - .10, .17), p(x - .10, .48), .004, .035, M_FLAME, up=(1, 0, 0), bevel=0)
@@ -622,6 +626,10 @@ def petal(master):
         cyl(B, rib(.305, .002, -.6 * half), rib(.305, .002, .6 * half), .010, None, M_HINGE, 8)
         # convergent inner flap, throat ahead of the exit
         xi = np.linspace(.02, .93, 8); ri = np.interp(xi, [.02, .30, .55, .75, .93], [.478, .440, .360, .322, .322]); tt = np.linspace(-w * 1.02, w * 1.02, 6)
+        B.grid(np.array([_polar(np.full(6, x), np.full(6, q), tt) for x, q in zip(xi, ri)]), M_PETIN, flip=True)
+    else:
+        # sealing flap behind the gap that opens between two convergent flaps
+        xi = np.linspace(.02, .925, 8); ri = np.interp(xi, [.02, .30, .55, .75, .93], [.478, .440, .360, .322, .322]) + np.interp(xi, [.02, .12, .93], [.002, .010, .010]); tt = np.linspace(-w * .86, w * .86, 6)
         B.grid(np.array([_polar(np.full(6, x), np.full(6, q), tt) for x, q in zip(xi, ri)]), M_PETIN, flip=True)
     return B
 
@@ -667,7 +675,7 @@ def canopy():
     # seal between glass and painted band, and the inner face of the band
     for buf, P in ((FR, A[4:]), (F2, C)):
         e = P[:, nb]; n = np.gradient(P, axis=1)[:, nb]; up = n / np.linalg.norm(n, axis=1)[:, None]; t = np.gradient(e, axis=0); o = np.cross(up, t); o /= np.linalg.norm(o, axis=1)[:, None]; o *= np.sign(o[:, 1:2])
-        buf.grid(np.stack([e - up * .011, e - up * .009 + o * .004, e + up * .009 + o * .004, e + up * .011], 1), M_LIP)
+        buf.grid(np.stack([e - up * .011, e - up * .009 + o * .004, e + up * .009 + o * .004, e + up * .011], 1), M_EDGE)
         buf.grid(np.stack([e + up * .012 - o * .004, e + up * .012 - o * .022, P[:, 0] - o * .030], 1), M_INNER, flip=True)
     # air outlets of the cockpit system behind the glass: dark slots with a bright lip, and a second pair further aft
     for s0, s1, y0, y1 in ((5.085, 5.155, .40, .165), (5.93, 6.02, .265, .135)):
@@ -693,12 +701,13 @@ def normal_up(s, y, e=.02):
 
 
 def irst():
-    """Ball of the infrared search and track sensor, right of the centre line ahead of the windscreen."""
-    B = MeshBuf(); c = np.array([2.365, .150, .700])
-    lathe(B, c + [.19, 0, -.02], [-1, 0, 0], [(0, .001), (.01, .055), (.05, .100), (.12, .118), (.19, .121), (.205, .119)], M_EDGE, 28, caps=False)
-    a = np.linspace(0, np.pi, 15); pr = [(c, t) for t in a]
-    P = np.array([[c + .112 * np.array([-np.cos(t), np.sin(t) * np.cos(p), np.sin(t) * np.sin(p)]) for p in np.linspace(0, 2 * np.pi, 29)] for t in a]); B.grid(P[:10], M_LENS); B.grid(P[9:], M_DARK)
-    lathe(B, c + [-.02, 0, 0], [1, 0, 0], [(0, .1135), (.012, .118), (.03, .1185)], M_DARK, 28, caps=False)
+    """Ball of the infrared search and track sensor, right of the centre line ahead of the windscreen: window, its frame, gasket, fairing."""
+    B = MeshBuf(); c = np.array([2.365, .150, .700]); R = .112; p = np.linspace(0, 2 * np.pi, 33)
+    ring = lambda x, r, dz=0.0: np.stack([np.full(33, c[0] + x), c[1] + r * np.cos(p), c[2] + dz + r * np.sin(p)], 1)
+    ball = lambda t: ring(-R * np.cos(t), max(R * np.sin(t), 1e-4))
+    B.grid(np.array([ball(t) for t in np.linspace(0, 1.06, 11)]), M_LENS); B.grid(np.array([ball(t) for t in np.linspace(1.06, 1.46, 4)]), M_DUCT); B.grid(np.array([ball(t) for t in (1.46, 1.66)]), M_DARK)
+    f = lambda u: ring(-.008 + .215 * u, .1185 * max(1 - u ** 2.4, 1e-5) ** .62, -.022 * u)
+    B.grid(np.array([ring(.006, .111), ring(-.004, .1165), f(0)]), M_EDGE); B.grid(np.array([f(u) for u in np.r_[np.linspace(0, .8, 9), .88, .94, .98, 1.0]]), M_EDGE)
     return B
 
 

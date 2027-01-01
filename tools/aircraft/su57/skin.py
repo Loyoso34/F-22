@@ -41,7 +41,7 @@ def _arc(kind, s):
         elif kind == 'F': y = np.linspace(0, float(edge_y(s)) if s < 6 else float(fus_y(s)), 260); c = np.stack([y, L_fore(np.full(260, s), y)], 1)
         else: c = nacelle_low(float(np.clip(s, 9.70, BD.METAL_S)))
         d = np.r_[0, np.cumsum(np.hypot(*np.diff(c, axis=0).T))]
-        if kind == 'N': i = int(np.argmin(c[:, 1])); d = d - d[i]
+        if kind == 'N': d = d - d[18]                      # the keel; taking the lowest point instead makes the origin jump along the flat belly
         _cache[k] = (c, d)
     return _cache[k]
 
@@ -195,9 +195,12 @@ def polylines():
 def recesses():
     u = lambda P: [(s, arc_up(s, y)) for s, y in dense(close(P))]; n = lambda P: [(s, nac_b(s, y)) for s, y in P]
     R = [(LO, [(11.19, .205), (11.62, .205), (11.62, .33), (11.19, .33)], 0)]
-    for i in range(8): R.append((NAC, [(9.76 + i * .094 + a, nac_b(9.9, 'i') + b) for a, b in ((0, .30), (.058, .30), (.058, .40), (0, .40))], 0)); R.append((NAC, [(9.76 + i * .094 + a, nac_b(9.9, 'i') + b) for a, b in ((0, .44), (.058, .44), (.058, .54), (0, .54))], 0))
+    # perforated squares on both flanks of the nacelle behind the lip, in rows along its seams
+    cell = lambda s0, s1, e, b0, b1: [(s, nac_b(s, e) + b) for s, b in ((s0, b0), (s1, b0), (s1, b1), (s0, b1))]
+    for i in range(7):
+        for j in range(3): R.append((NAC, cell(9.765 + i * .108, 9.847 + i * .108, 'i', .050 + j * .072, .102 + j * .072), -1))
     for i in range(4):
-        for j in range(4): R.append((NAC, [(9.63 + i * .100 + a, nac_b(9.8, 'o') - .46 + j * .088 + b) for a, b in ((0, 0), (.070, 0), (.070, .062), (0, .062))], 0))
+        for j in range(4): R.append((NAC, cell(9.632 + i * .101, 9.707 + i * .101, 'o', -.062 - j * .128 - .096, -.062 - j * .128), -1))
     R += [(UP, u([(5.05, .585), (5.12, .585), (5.12, .63), (5.05, .63)]), 0), (FL, [(s, arc_fl(s, y)) for s, y in ((6.92, .90), (7.0, .86), (7.05, .87), (6.97, .92))], 0), (UP, u([(12.34, .44), (12.62, .44), (12.62, .58), (12.34, .58)]), .9), (UP, u([(13.45, .42), (13.80, .42), (13.80, .60), (13.45, .60)]), .9),
           (LO, [(15.55, 2.28), (15.95, 2.28), (15.95, 2.42), (15.55, 2.42)], .9)]
     return R
@@ -264,7 +267,7 @@ def mask_sheet():
     B = np.clip(.5 * gaussian_filter(A, (1, 2)) * (.3 + .7 * fbm(N, 96, 3, rng)) + .28 * gaussian_filter(lines, 1.8) + .55 * np.clip(fbm(N, 24, 5, rng) - .52, 0, 1), 0, 1)
     rec = np.zeros((N, N), np.float32); yy, xx = np.mgrid[0:N, 0:N]
     for c, P, sl in recesses():
-        r = np.asarray(region(c, P).reduce(4), np.float32) / 255; rec = np.maximum(rec, r * (.5 + .5 * (np.sin(xx * 1.15) > -.1)) if sl else r)
+        r = np.asarray(region(c, P).reduce(4), np.float32) / 255; rec = np.maximum(rec, r * (.5 + .5 * (np.sin(xx * 1.15) > -.1)) if sl > 0 else r * (.42 if sl else 1))
     return (np.dstack([R, G, B, gaussian_filter(rec, .4)]).clip(0, 1) * 255 + .5).astype('uint8')
 
 
@@ -337,10 +340,13 @@ def _dot(im, k):
     b = Image.new('L', im.size, 0); w = im.width; ImageDraw.Draw(im).polygon([(w * .5, w * .02), (w * .98, w * .5), (w * .5, w * .98), (w * .02, w * .5)], fill=255); ImageDraw.Draw(b).ellipse([w * .33, w * .33, w * .67, w * .67], fill=255); return b
 
 
-def _bars(im, k):
-    """striped edge line beside the outer inlet lip"""
-    d = ImageDraw.Draw(im); n = 7; w = im.width / (2 * n - 1)
-    for i in range(n): d.rectangle([2 * i * w, im.height * .08, (2 * i + 1) * w, im.height * .92], fill=255)
+def _lip(im, k):
+    """band beside the outer inlet lip, as in the photograph: yellow with red bars that widen downwards until all is red, and a pointed tail"""
+    at = lambda P: [(im.width / 2 + x * k, im.height / 2 + y * k) for x, y in P]; b = Image.new('L', im.size, 0); d = ImageDraw.Draw(b); y0, y1 = -.066, .006; sl = .65 * (y1 - y0)
+    ImageDraw.Draw(im).polygon(at([(-.492, y0), (-.50, y0 + .01), (-.50, y1 - .01), (-.492, y1), (.30, y1), (.49, .038), (.335, y0)]), fill=255)
+    for f, w in ((.257, .026), (.368, .033), (.48, .046), (.592, .068), (.70, .086), (.816, .108)):
+        a = -.50 + .819 * f - .5 * sl; d.polygon(at([(a - w / 2, y0), (a + w / 2, y0), (a + w / 2 + sl, y1), (a - w / 2 + sl, y1)]), fill=255)
+    a = -.50 + .819 * .882 - .5 * sl; d.polygon(at([(a, y0), (.335, y0), (.49, .038), (.30, y1), (a + sl, y1)]), fill=255); return b
 
 
 def _swoosh(im, k):
@@ -349,11 +355,11 @@ def _swoosh(im, k):
     ImageDraw.Draw(b).polygon([(w * x, h * y) for x, y in ((.12, .50), (.34, .40), (.56, .44), (.90, .34), (.62, .54), (.36, .58))], fill=255); return b
 
 
-SHELVES = (('white', 'star', 'warn', 'blue'), ('black', 'red'))      # the shader tells the colours by the place in the strip
+SHELVES = (('white', 'star', 'warn', 'blue', 'heat'), ('black', 'red'))      # the shader tells the colours by the place in the strip
 DECALS = [
     Decal('number', 'white', .78, .40, 850, .010, _number('058', .212, .320, .052, .050, .0125)), Decal('numfin', 'white', .74, .31, 900, .010, _number('058', .185, .255, .042, .050, .0095)),
     Decal('star_l', 'star', 1.02, 1.02, 300, .17, _star(.478)), Decal('star_u', 'star', .80, .80, 380, .13, _star(.370)), Decal('star_f', 'star', .52, .52, 560, .09, _star(.236)),
-    Decal('trefoil', 'warn', .084, .084, 2200, .006, _trefoil), Decal('dot', 'warn', .060, .060, 2200, .006, _dot), Decal('bars', 'red', .92, .046, 700, .008, _bars), Decal('swoosh', 'blue', .30, .17, 1000, .012, _swoosh),
+    Decal('trefoil', 'warn', .084, .084, 2200, .006, _trefoil), Decal('dot', 'warn', .060, .060, 2200, .006, _dot), Decal('lip', 'heat', 1.02, .15, 700, .008, _lip), Decal('swoosh', 'blue', .30, .17, 1000, .012, _swoosh),
     Decal('box1', 'red', .25, .064, 1550, .005, _text(['ОПАСНО', 'СТВОРКИ ОТСЕКА'], .024, True)), Decal('box2', 'red', .25, .064, 1550, .005, _text(['НЕ ПРИБЛИЖАТЬСЯ', 'ПРОВЕРЬ ЗАМКИ'], .024, True)), Decal('box3', 'red', .20, .060, 1550, .005, _text(['ВНИМАНИЕ', 'КАТАПУЛЬТА'], .024, True)),
     Decal('step', 'black', .26, .034, 1550, .005, _text(['НЕ СТАНОВИТЬСЯ'], .030)), Decal('sten1', 'black', .30, .085, 1550, .005, _text(['ЗАПРАВКА ТОПЛИВОМ', 'ТС-1  РТ', 'ЗАЗЕМЛИ САМОЛЁТ'], .024, True, .0025)), Decal('sten2', 'black', .22, .056, 1550, .005, _text(['ГИДРОСИСТЕМА', 'АМГ-10'], .024)),
     Decal('sten3', 'black', .20, .056, 1550, .005, _text(['АЗОТ', '210 КГС/СМ²'], .024)), Decal('sten4', 'black', .17, .032, 1550, .005, _text(['ЗАЗЕМЛЕНИЕ'], .028)), Decal('sten5', 'black', .22, .032, 1550, .005, _text(['МЕСТО ПОДЪЁМА'], .028)),
@@ -364,7 +370,7 @@ PLACE = [
     ('number', UP, 5.985, .690, 0, 'LR'), ('numfin', FO, 16.42, .235, 0, 'LR'), ('swoosh', FO, 15.52, .20, 0, 'LR'), ('star_f', FO, 16.245, .965, 0, 'LR'), ('star_u', WU, 14.42, 5.78, 0, 'LR'), ('star_l', WL, 14.392, 5.786, 0, 'LR'),
     ('trefoil', FL, 1.70, .515, 0, 'LR'), ('trefoil', FL, 3.32, .505, 0, 'LR'), ('trefoil', LO, 19.16, .205, 0, 'LR'), ('box1', FL, 8.28, .15, 0, 'LR'), ('box2', LO, 12.16, .152, 0, 'LR'), ('box1', LO, 13.67, .152, 0, 'LR'), ('box2', LO, 17.58, .155, 0, 'LR'),
     ('box3', UP, 4.20, .655, 0, 'LR'), ('sten1', FL, 4.70, .69, 0, 'LR'), ('sten2', FL, 5.06, .66, 0, 'LR'), ('dot', FL, 4.02, .135, 0, 'L'), ('dot', LO, 12.44, .055, 0, 'R'), ('dot', LO, 13.14, 2.17, 0, 'LR'), ('dot', LO, 13.93, 2.105, 0, 'LR'), ('dot', LO, 16.02, 2.225, 0, 'LR'),
-    ('dot', LO, 10.26, 2.25, 0, 'LR'), ('dot', WL, 11.86, 3.115, 0, 'LR'), ('dot', SL, 17.40, 2.80, 0, 'LR'), ('bars', NAC, 9.03, 'o.33', -7, 'LR'),
+    ('dot', LO, 10.26, 2.25, 0, 'LR'), ('dot', WL, 11.86, 3.115, 0, 'LR'), ('dot', SL, 17.40, 2.80, 0, 'LR'), ('lip', NAC, 9.056, 'o.376', -34.5, 'LR'),
     ('step', WU, 14.95, 3.72, 83, 'LR'), ('step', WU, 15.05, 5.95, 83, 'LR'), ('step', WU, 12.55, 4.62, 41, 'LR'), ('step', SU, 18.30, 3.90, -78, 'LR'), ('sten4', LO, 9.45, 2.24, 0, 'LR'), ('sten3', LO, 14.25, 2.48, 0, 'LR'), ('sten2', NAC, 11.31, 1.26, 0, 'LR'), ('sten5', NAC, 13.75, 1.43, 0, 'LR'),
     ('sten2', UP, 11.86, 1.36, 0, 'LR'), ('sten3', UP, 10.64, 1.38, 0, 'LR'), ('sten4', WL, 12.27, 3.82, 0, 'LR'), ('sten5', UP, 12.97, 2.49, 0, 'LR'), ('sten3', WL, 13.25, 5.06, 0, 'LR'), ('sten2', PYL, 15.20, .36, 0, 'LR'), ('sten4', PYL, 16.5, .37, 0, 'LR'),
 ]
@@ -482,7 +488,7 @@ def face_uvs(buf, tag, left):
             pl = PLACE[tg - 1]; d = DECALS[DIDX[pl[0]] - 1]; x, y, w, h = L[pl[0]]; t = np.radians(pl[4]); o = place_center(pl); ux, uy = np.array([np.cos(t), np.sin(t)]), np.array([-np.sin(t), np.cos(t)]); k = UPRIGHT.get(c, 1); row = []
             for p in P:
                 lx, ly = (p - o) @ ux, (p - o) @ uy * k
-                if (flips[tg] != (k < 0)) != left: lx = -lx
+                if (flips[tg] != (k < 0)) != (left and d.name != 'lip'): lx = -lx                # writing reads the same way on both sides, the band at the inlet is mirrored
                 row.append((x + w / 2 + lx * d.dens, y + h / 2 + ly * d.dens))
             W.append(row)
         else: W.append([NOWHERE] * len(q))

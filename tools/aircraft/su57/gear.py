@@ -46,6 +46,43 @@ def fold():
     return dict(axis=ax, angle=ang, slide=lb - la, dir=da, twist_axis=t, twist=tw)
 
 
+# ------------------------------------------------------------------ folding braces
+BRACE_POLE = np.array([1.0, 0, .5])                        # the middle joint breaks aft and up
+
+
+def _leg(n):
+    P, X = (NG_P, NG_X) if n == 'ng' else (MG_P, MG_X - [0, MG_F, 0]); d = (X - P) / np.linalg.norm(X - P); e = np.array([1.0, 0, 0]) - d * d[0]; e /= np.linalg.norm(e); o = np.cross(d, e); return P, d, e, o * np.sign(o[1])
+
+
+def _elbow(A, Q, a, b):
+    w = Q - A; L = min(np.linalg.norm(w), a + b - 1e-5); u = w / np.linalg.norm(w); p = BRACE_POLE - (BRACE_POLE @ u) * u; p /= np.linalg.norm(p); x = (a * a - b * b + L * L) / (2 * L); return A + u * x + p * np.sqrt(max(a * a - x * x, 0))
+
+
+def brace(n):
+    """Joint on the airframe, joint in the middle, joint on the leg, with the leg down."""
+    P, d, e, o = _leg(n); A, Q = (P + d * .10 - e * .46, P + d * .52 - e * .06) if n == 'ng' else (P + d * .12 - e * .58 - o * .03, P + d * .66 - e * .085 - o * .03)
+    h = .5 * np.linalg.norm(Q - A) + .0006; return A, _elbow(A, Q, h, h), Q
+
+
+def fold_links(A, E, Q0, Q):
+    """Turns of the upper and the lower link, and the place of the middle joint, when the joint on the leg has gone from Q0 to Q."""
+    E1 = _elbow(A, Q, np.linalg.norm(E - A), np.linalg.norm(Q0 - E))
+
+    def basis(u): u = u / np.linalg.norm(u); h = np.cross(BRACE_POLE, u); h /= np.linalg.norm(h); return np.stack([u, h, np.cross(u, h)])
+    return basis(E1 - A).T @ basis(E - A), basis(Q - E1).T @ basis(Q0 - E), E1
+
+
+def brace_links(n):
+    A, E, Q = brace(n); u, l = MeshBuf(), MeshBuf(); _, _, _, o = _leg(n); pin = lambda b, c, h, r: cyl(b, c - o * h, c + o * h, r, None, G_METAL, 12, bev=.003)
+    if n == 'ng':
+        for sg in (-1, 1): beam_seg(u, A + o * sg * .15, E + o * sg * .095, .017, .024, G_PAINT); beam_seg(l, E + o * sg * .095, Q + o * sg * .05, .016, .022, G_PAINT)
+        pin(u, A, .17, .020); pin(l, E, .115, .018); pin(l, Q, .070, .018)
+    else:
+        beam_seg(u, A, E, .030, .042, G_PAINT); beam_seg(l, E, Q, .024, .034, G_PAINT); pin(u, A, .10, .026); pin(l, E, .052, .024); pin(l, Q, .060, .024)
+        for sg in (-1, 1): beam_seg(u, A + o * sg * .075, E + o * sg * .034, .010, .020, G_PAINT)
+    return (u, A), (l, E)
+
+
 # ------------------------------------------------------------------ cutting the skins
 OUT = lambda q: (q[:, 1] > 1.30).all()
 
@@ -65,13 +102,13 @@ def doors(nac, strake, belly_fore):
     D = {}
     nb = keep_inside_convex(belly_fore, NB, PLAN); up = [0, 0, 1]; z = lambda s, y: float(L_fore(s, y))
     half = lambda s0, s1: keep_inside_convex(nb, [[s0, -.1], [s1, -.1], [s1, .4], [s0, .4]], PLAN)
-    D['ng_door'] = (thicken(half(4.0, NB_SPLIT - .002), up, .020), np.array([4.52, .300, z(4.52, .3)]), np.array([5.94, .300, z(5.94, .3)]))
-    D['ng_door_r'] = (thicken(half(NB_SPLIT + .002, 7.0), up, .020), np.array([5.96, .300, z(5.96, .3)]), np.array([6.27, .300, z(6.27, .3)]))
+    D['ng_door'] = (thicken(half(4.0, NB_SPLIT - .002), up, .020, M_BAY), np.array([4.52, .300, z(4.52, .3)]), np.array([5.94, .300, z(5.94, .3)]))
+    D['ng_door_r'] = (thicken(half(NB_SPLIT + .002, 7.0), up, .020, M_BAY), np.array([5.96, .300, z(5.96, .3)]), np.array([6.27, .300, z(6.27, .3)]))
     pan = keep_inside_convex(nac, MB_SIDE, SIDE, keep_test=OUT); ins = lambda v: np.tile(np.array([0, -.90, .43]), (len(v), 1))
-    D['mg_door_l'] = (thicken(pan, ins, .026), np.array([10.60, outer_wall(10.60, -.632) + .004, -.652]), np.array([12.95, outer_wall(12.95, -.40) + .012, -.445]))
+    D['mg_door_l'] = (thicken(pan, ins, .026, M_BAY), np.array([10.60, outer_wall(10.60, -.632) + .004, -.652]), np.array([12.95, outer_wall(12.95, -.40) + .012, -.445]))
     z = lambda s, y: float(L_plate(s, y)); a, b = keep_inside_convex(strake, MB_A, PLAN), keep_inside_convex(strake, MB_B, PLAN)
-    D['mg_door_u'] = (thicken(a, up, .024), np.array([10.45, 2.424, z(10.45, 2.424)]), np.array([11.86, 2.452, z(11.86, 2.452)]))
-    D['mg_door_c'] = (thicken(b, up, .024), np.array([11.97, 2.198, z(11.97, 2.198)]), np.array([12.94, 2.247, z(12.94, 2.247)]))
+    D['mg_door_u'] = (thicken(a, up, .024, M_BAY), np.array([10.45, 2.424, z(10.45, 2.424)]), np.array([11.86, 2.452, z(11.86, 2.452)]))
+    D['mg_door_c'] = (thicken(b, up, .024, M_BAY), np.array([11.97, 2.198, z(11.97, 2.198)]), np.array([12.94, 2.247, z(12.94, 2.247)]))
     return D
 
 
@@ -126,10 +163,8 @@ def nose_gear():
     lathe(L, P - d * .05, d, [(0, .050), (.03, .072), (.14, .074), (.22, .064), (.62, .060), (.66, .070), (.80, .070), (.81, .050)], G_PAINT, 24)
     for sg in (-1, 1):
         beam_seg(L, P + [0, sg * .20, 0], P + d * .46 + [0, sg * .045, 0], .022, .028, G_PAINT)
-        beam_seg(L, P + d * .52 - e * .06 + [0, sg * .05, 0], P + d * .10 - e * .46 + [0, sg * .15, 0], .017, .024, G_PAINT)       # drag brace, ahead of the leg
         cyl(L, P + d * .66 + e * .085 + [0, sg * .078, 0], P + d * .66 - e * .100 + [0, sg * .078, 0], .024, None, G_DARK, 14, bev=.003)     # steering actuators
-    cyl(L, P + d * .10 - e * .46 - [0, .17, 0], P + d * .10 - e * .46 + [0, .17, 0], .020, None, G_METAL, 12, bev=.003)
-    cyl(L, P + d * .16 - e * .10, P + d * .44 - e * .33, .030, None, G_DARK, 16, bev=.004); cyl(L, P + d * .44 - e * .33, P + d * .58 - e * .43 * .2, .016, None, G_METAL, 12)
+    cyl(L, P + d * .13 - e * .112, P + d * .38 - e * .100, .026, None, G_DARK, 16, bev=.004); cyl(L, P + d * .38 - e * .100, P + d * .57 - e * .080, .014, None, G_METAL, 12)
     lathe(L, P + d * .60, d, [(0, .070), (.01, .086), (.10, .086), (.11, .070)], G_DARK, 24)
     for k, (q, r, y) in enumerate(((.34, .058, -.085), (.34, .058, .085), (.50, .046, 0))):      # landing and taxi lamps
         c = P + d * q + np.array([-.115, y, 0]); f = np.array([-1.0, 0, -.05 - .03 * k]); f /= np.linalg.norm(f)
@@ -159,8 +194,6 @@ def main_gear():
     cyl(L, P - o * .20, P + o * .17, .066, None, G_PAINT, 24, bev=.010)
     lathe(L, P - d * .07, d, [(0, .070), (.04, .100), (.18, .104), (.30, .090), (.78, .084), (.82, .096), (.94, .096), (.955, .064)], G_PAINT, 28)
     for sg in (-1, 1): beam_seg(L, P + o * sg * .15, P + d * .52 + o * sg * .055, .028, .034, G_PAINT)
-    beam_seg(L, P + d * .66 - e * .085, P + d * .12 - e * .58 - o * .03, .026, .036, G_PAINT); beam_seg(L, P + d * .30 - e * .36 - o * .03, P + d * .12 - e * .58 - o * .03, .034, .042, G_PAINT)
-    cyl(L, P + d * .12 - e * .58 - o * .13, P + d * .12 - e * .58 + o * .07, .026, None, G_METAL, 14, bev=.004)
     cyl(L, P + e * .06 - o * .12, P + d * .40 + e * .12 - o * .10, .040, None, G_DARK, 18, bev=.005); cyl(L, P + d * .40 + e * .12 - o * .10, P + d * .64 + e * .085 - o * .05, .021, None, G_METAL, 14)
     for k, r in ((-.05, .009), (.0, .008), (.05, .009)): tube(L, [P + e * .09 + o * k, P + d * .35 + e * .105 + o * k, P + d * .78 + e * .105 + o * k, P + d * .93 + e * .09 + o * k], r, G_HOSE, 6)
     O = MeshBuf()

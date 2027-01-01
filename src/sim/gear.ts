@@ -168,6 +168,8 @@ export class GearSequencer {
   down = true;
   leg = [1, 1, 1];
   door = [1, 1, 1]; // nose, left, right
+  /** a second pair of nose doors that is open only while the leg passes; the F-22 has none */
+  front = 0;
   private static LEG_T = [2.9, 3.5, 3.6];
   private static DOOR_T = [0.95, 1.1, 1.1];
   moving = false;

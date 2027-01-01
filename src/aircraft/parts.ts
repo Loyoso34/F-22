@@ -60,8 +60,8 @@ export class PartRig {
   /** rows of the 3x4 matrices, 12 floats per part */
   readonly m: Float32Array;
   readonly n: number;
-  private readonly defs: { name: string; d: PartDef; parent: number }[];
-  private fan = [0, 0];
+  protected readonly defs: { name: string; d: PartDef; parent: number }[];
+  protected fan = [0, 0];
   /** largest deflection of a hinged surface */
   bent = 0;
   private readonly gap: Manifest['gap'];
@@ -80,7 +80,7 @@ export class PartRig {
   }
 
   /** Compose rotation about an axis through a pivot, then a translation, under an optional parent. */
-  private set(
+  protected set(
     i: number,
     p: readonly number[] | null,
     a: readonly number[] | null,
@@ -149,12 +149,12 @@ export class PartRig {
       m[o + k * 4 + 3] = a0 * dx + a1 * dy + a2 * dz + a3;
     }
   }
-  private about(name: string, ang: number) {
+  protected about(name: string, ang: number) {
     const e = this.idx(name);
     this.set(e.d.id, e.d.pivot, e.d.axis, ang);
   }
   private readonly byName = new Map<string, { name: string; d: PartDef; parent: number }>();
-  private idx(name: string) {
+  protected idx(name: string) {
     let e = this.byName.get(name);
     if (!e) {
       e = this.defs.find((x) => x.name === name);
@@ -246,7 +246,7 @@ export class PartRig {
     this.cockpit(g, ck);
   }
   /** Main wheel: rolls about its axle, and the axle twists about the fore-aft axis while stowing. */
-  private wheel(i: number, p: readonly number[], twist: number, spin: number, parent: number) {
+  protected wheel(i: number, p: readonly number[], twist: number, spin: number, parent: number) {
     const ct = Math.cos(twist),
       st = Math.sin(twist),
       cs = Math.cos(spin),
@@ -265,7 +265,7 @@ export class PartRig {
       m[o + k * 4 + 3] = a * d[0] + b * d[1] + c * d[2] + e;
     }
   }
-  private cockpit(g: (c: keyof typeof CH) => number, ck: CockpitPose) {
+  protected cockpit(g: (c: keyof typeof CH) => number, ck: CockpitPose) {
     for (const e of this.defs) {
       if (!e.name.startsWith('sw_')) continue;
       const id = e.name.slice(3),

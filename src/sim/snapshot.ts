@@ -115,6 +115,10 @@ const NAMES = [
   'crashed',
   'windx',
   'windz',
+  // Su-57 only: moving forward parts of the root extensions, and the nose doors that open for the passage of the leg alone
+  'lvcL',
+  'lvcR',
+  'doorF',
 ] as const;
 export type Channel = (typeof NAMES)[number];
 export const CH = Object.fromEntries(NAMES.map((n, i) => [n, i])) as Record<Channel, number>;
@@ -245,6 +249,9 @@ export function capture(
     a.crashed ? (a.destroyed ? 2 : 1) : 0,
     a.windBody[0],
     a.windBody[2],
+    a.lvc[0],
+    a.lvc[1],
+    g.front,
   ];
   for (let i = 0; i < SNAP_N; i++) o[i] = v[i];
   return o;

@@ -104,6 +104,8 @@ export class Aircraft {
   readonly wheels = [new Wheel(GEAR.nose, 0, 1.6), new Wheel(GEAR.main, -1, 11), new Wheel(GEAR.main, 1, 11)];
   readonly surf: Surfaces = newSurfaces();
   readonly tv = [0, 0];
+  /** movable leading parts of the root extensions, droop in rad; the F-22 has none */
+  readonly lvc = [0, 0];
   readonly thr = [0, 0]; // lever positions after pilot smoothing
   // ---- derived
   mass = 0;

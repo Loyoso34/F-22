@@ -63,6 +63,7 @@ import { NIT } from '../render/units';
 import { groundLight } from '../world/terrain';
 import type { SurfaceDeps } from '../world/terrain';
 import { KIND, SURFACES } from './materials';
+import type { Surf } from './materials';
 import { PartRig } from './parts';
 import type { CockpitPose, Manifest } from './parts';
 
@@ -99,7 +100,7 @@ export async function loadAircraft(a: AssetLoader): Promise<AircraftAssets> {
 }
 
 /** How a copy of the model stands in the world: turns a vector, gives the place of a point relative to the camera and its altitude. */
-interface Stand {
+export interface Stand {
   turn(v: N): N;
   rel(local: N, turned: N): N;
   alt(rel: N): N;
@@ -122,11 +123,11 @@ export class AircraftVisual {
   readonly root = new THREE.Group();
   readonly rig: PartRig;
   readonly man: Manifest;
-  private readonly rows: N;
-  private readonly rowData: THREE.Vector4[];
+  protected readonly rows: N;
+  protected readonly rowData: THREE.Vector4[];
   /** per-part glow used for lamps, position lights and heated metal */
-  private readonly glow: N;
-  private readonly glowData: THREE.Vector4[];
+  protected readonly glow: N;
+  protected readonly glowData: THREE.Vector4[];
   readonly rel = uniform(new THREE.Vector3()); // aircraft CG relative to the camera
   readonly rot = uniform(new THREE.Matrix3());
   readonly altitude = uniform(0);
@@ -137,8 +138,8 @@ export class AircraftVisual {
   readonly flood = uniform(0);
   readonly displayGain = uniform(1);
   readonly wetness = uniform(0);
-  private readonly lods = new Map<string, THREE.Mesh[]>();
-  private lod = 0;
+  protected readonly lods = new Map<string, THREE.Mesh[]>();
+  protected lod = 0;
   showPilotHead = true;
   showCockpit = true;
   readonly glassMaterial: THREE.NodeMaterial;
@@ -150,7 +151,7 @@ export class AircraftVisual {
     readonly ctx: AircraftContext,
   ) {
     this.man = assets.man;
-    this.rig = new PartRig(this.man);
+    this.rig = this.makeRig();
     const n = this.rig.n;
     this.rowData = Array.from({ length: n * 3 }, () => new THREE.Vector4(0, 0, 0, 0));
     this.rows = uniformArray(this.rowData, 'vec4');
@@ -223,9 +224,28 @@ export class AircraftVisual {
     this.root.matrixAutoUpdate = false;
   }
 
+  // ---------------------------------------------------------------- what differs between aircraft
+  protected makeRig() {
+    return new PartRig(this.man);
+  }
+  protected get surfaces(): Record<string, Surf> {
+    return SURFACES;
+  }
+  /** pixels per metre of the line map */
+  protected get density() {
+    return SKIN_DENS;
+  }
+  /** What the canopy lets through, and the colour of its coating in reflection, for the cosine of the angle of view. */
+  protected get tint(): { outer: N; inner: N } {
+    return TINT;
+  }
+  protected film(nv: N): N {
+    return mix(vec3(1.0, 0.8, 0.47), vec3(1.0, 0.95, 0.86), pow(nv.oneMinus(), 3));
+  }
+
   // ---------------------------------------------------------------- vertex stage
   /** The flown aircraft: its own uniforms, exact to the last bit close to the eye. */
-  private readonly flown: Stand = {
+  protected readonly flown: Stand = {
     turn: (v) => this.rot.mul(v),
     rel: (_, turned) => turned.add(this.rel),
     alt: (rel) => this.altitude.add(rel.y).sub(this.rel.y),
@@ -256,7 +276,7 @@ export class AircraftVisual {
       shadow,
     };
   }
-  private vertex(rows: N = this.rows, gear: N = this.gearOpen, shift?: N) {
+  protected vertex(rows: N = this.rows, gear: N = this.gearOpen, shift?: N) {
     const ids = attribute('ids', 'uvec4'),
       pid = int(ids.x),
       at = pid.mul(3);
@@ -287,21 +307,21 @@ export class AircraftVisual {
       uv1: varying(attribute('uv1', 'vec2'), 'vUv1'),
     };
   }
-  private readonly matA = uniformArray([] as THREE.Vector4[], 'vec4');
-  private readonly matB = uniformArray([] as THREE.Vector4[], 'vec4');
-  private table() {
+  protected readonly matA = uniformArray([] as THREE.Vector4[], 'vec4');
+  protected readonly matB = uniformArray([] as THREE.Vector4[], 'vec4');
+  protected table() {
     const a = (this.matA as N).array as THREE.Vector4[],
       b = (this.matB as N).array as THREE.Vector4[];
     if (a.length) return;
     for (const name of this.man.materials) {
-      const s = SURFACES[name];
+      const s = this.surfaces[name];
       if (!s) throw new Error('no surface for ' + name);
       a.push(new THREE.Vector4(...s.c, s.r));
-      b.push(new THREE.Vector4(s.m, s.k, 0, 0));
+      b.push(new THREE.Vector4(s.m, s.k, s.x ?? 0, 0));
     }
   }
   /** Shared fragment inputs in world orientation. */
-  private surface(v: ReturnType<AircraftVisual['vertex']>, st: Stand = this.flown) {
+  protected surface(v: ReturnType<AircraftVisual['vertex']>, st: Stand = this.flown) {
     this.table();
     const mi = int(v.mat.add(0.5)),
       A = this.matA.element(mi),
@@ -314,7 +334,7 @@ export class AircraftVisual {
       Nn = select(dot(n0, V).lessThan(-0.12), n0.negate(), n0).toVar();
     return { A, B, pw, rel, dist, V, N: Nn, alt: st.alt(rel) };
   }
-  private finish(c: N, dist: N) {
+  protected finish(c: N, dist: N) {
     return toned(this.ctx.atm.aerial(c, dist, screenUV));
   }
 
@@ -324,12 +344,12 @@ export class AircraftVisual {
    * lines would break into dashes. The line is rebuilt from the four texels around instead: of all ways to give them signs,
    * the one that comes closest to the distance from a straight line counts.
    */
-  private trace(d: N, at: N, w: N) {
+  protected trace(d: N, at: N, w: N) {
     If(w.lessThan(24).and(d.lessThan(w.mul(0.6).add(10))), () => {
       const P = at.mul(SKIN_PX).sub(0.5).toVar(),
         I = ivec2(floor(P)).toVar(),
         f = fract(P).toVar(),
-        mm = 1000 / SKIN_DENS;
+        mm = 1000 / this.density;
       const t = [
           [0, 0],
           [1, 0],
@@ -367,7 +387,7 @@ export class AircraftVisual {
       }
     });
   }
-  private exterior(v: ReturnType<AircraftVisual['vertex']>, st: Stand = this.flown) {
+  protected exterior(v: ReturnType<AircraftVisual['vertex']>, st: Stand = this.flown) {
     const { light, shadows, noise } = this.ctx;
     return Fn(() => {
       const s = this.surface(v, st),
@@ -542,7 +562,7 @@ export class AircraftVisual {
   }
   /** position light radiance: left, right, tail, beacon */
   readonly navData = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  private readonly nav: N = uniformArray(this.navData, 'vec3');
+  protected readonly nav: N = uniformArray(this.navData, 'vec3');
   /** cloud and terrain shading of the direct light at the aircraft, 0..1 */
   readonly sunVis = uniform(1);
   /** moonlight on the aircraft compared with the rest of the scene: a little more than its share, so that its shape still reads at night */
@@ -552,7 +572,7 @@ export class AircraftVisual {
   /** Ground or water near the aircraft compared with the average surface the ambient light assumes: colour factor minus one; w = 1 when it stands so low that it shades that ground itself. */
   readonly under = uniform(new THREE.Vector4(0, 0, 0, 0));
   /** Light coming up from there: diffuse part and what a glossy surface mirrors. */
-  private fromBelow(n: N, V: N, rough: N, under: N, lit: N) {
+  protected fromBelow(n: N, V: N, rough: N, under: N, lit: N) {
     const L = this.ctx.light.ground.mul(under.xyz).mul(lit),
       R = reflect(V.negate(), n),
       own = (y: N) => saturate(y.negate()).mul(under.w).mul(0.6).oneMinus();
@@ -568,7 +588,7 @@ export class AircraftVisual {
    * Light of the afterburners on the airframe. Both flames together count as an evenly glowing line of four metres behind the
    * nozzles; summed up along it, the light makes a vector: bright at the foot of the fins, fading towards their tips.
    */
-  private plumeSpill(v: ReturnType<AircraftVisual['vertex']>, n: N, alb: N) {
+  protected plumeSpill(v: ReturnType<AircraftVisual['vertex']>, n: N, alb: N) {
     const a = vec2(sign(v.local.x).mul(0.4), 0.05).sub(v.local.xy).toVar(),
       q = dot(a, a).add(0.3).toVar(),
       z0 = float(8.3).sub(v.local.z).toVar(),
@@ -585,7 +605,7 @@ export class AircraftVisual {
   }
 
   // ---------------------------------------------------------------- cockpit interior, displays and pilot
-  private interior(v: ReturnType<AircraftVisual['vertex']>) {
+  protected interior(v: ReturnType<AircraftVisual['vertex']>) {
     const { light, shadows, noise, displays, frame } = this.ctx;
     return Fn(() => {
       const s = this.surface(v),
@@ -648,7 +668,7 @@ export class AircraftVisual {
     })();
   }
   /** Displays share one atlas: a 1024 px square plus five smaller areas. */
-  private displayUv(v: ReturnType<AircraftVisual['vertex']>) {
+  protected displayUv(v: ReturnType<AircraftVisual['vertex']>) {
     const base = this.man.materials.indexOf('scr_pmfd'),
       k = v.mat.sub(base),
       q = v.uv;
@@ -713,16 +733,16 @@ export class AircraftVisual {
    * Blending has only one value per pixel for how much passes, so the colour is multiplied in just before the glass itself. The
    * pilot's eyes are used to it: from inside only the loss of light remains. Cloud in front of the canopy keeps its own colour.
    */
-  private canopyTint(v: ReturnType<AircraftVisual['vertex']>) {
+  protected canopyTint(v: ReturnType<AircraftVisual['vertex']>) {
     return Fn(() => {
       const at = this.rot.mul(v.local).add(this.rel).toVar(),
-        tint = mix(TINT.outer, TINT.inner, step(0, dot(this.rot.mul(v.normal), at)));
+        tint = mix(this.tint.outer, this.tint.inner, step(0, dot(this.rot.mul(v.normal), at)));
       return vec4(mix(vec3(1), tint, this.ctx.atm.veil(length(at), screenUV).T.g), 1);
     })();
   }
   /** 1 while `canopyTint` is being drawn. */
-  private readonly tinted = uniform(0);
-  private canopyGlass(v: ReturnType<AircraftVisual['vertex']>) {
+  protected readonly tinted = uniform(0);
+  protected canopyGlass(v: ReturnType<AircraftVisual['vertex']>) {
     const { light, shadows, noise } = this.ctx,
       hud = this.man.materials.indexOf('hud_glass');
     return Fn(() => {
@@ -749,12 +769,12 @@ export class AircraftVisual {
           .mul(0.25)
           .mul(saturate(dot(n, light.dir)));
       // indium-tin film: warm gold in reflection; what it does to the light passing through is up to `canopyTint` in the views from outside
-      const film = mix(vec3(1.0, 0.8, 0.47), vec3(1.0, 0.95, 0.86), pow(nv.oneMinus(), 3));
+      const film = this.film(nv);
       const outer = light.env(R, float(0.03)).mul(F.add(0.085)).mul(film).add(E.mul(spec).mul(F));
       const smudge = texture(noise, v.raw.xz.mul(0.9).add(v.raw.y)).b.mul(0.0045);
       const inner = light.env(R, float(0.12)).mul(F.mul(0.2)).add(E.mul(smudge).mul(0.1));
       const cCan = mix(inner, outer, front),
-        tCan = mix(mix(TINT.inner, TINT.outer, front), vec3(1), this.tinted).mul(F.oneMinus());
+        tCan = mix(mix(this.tint.inner, this.tint.outer, front), vec3(1), this.tinted).mul(F.oneMinus());
       const cHud = light
           .env(R, float(0.03))
           .mul(F.mul(0.2))
@@ -905,7 +925,7 @@ export class AircraftVisual {
       flat = k === 1 && this.rig.bent < 0.15;
     g.setDrawRange(flat ? I.near : 0, g.index!.count - (flat ? I.near : I.far));
   }
-  private readonly sealed = uniform(0);
+  protected readonly sealed = uniform(0);
   /** Choose levels of detail from the projected size, with hysteresis. `px` is pixels per metre at the aircraft. */
   selectLod(px: number, interior: boolean) {
     const T = [62, 17, 5];
