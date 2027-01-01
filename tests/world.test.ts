@@ -126,6 +126,30 @@ describe('terrain', () => {
     expect(apart).toBe(0);
   });
 });
+describe('squares far from water', () => {
+  it('have none within reach of a mirror', () => {
+    let dry = 0,
+      wet = 0;
+    for (let z = -12; z < 6; z++)
+      for (let x = -9; x < 9; x++) {
+        const [x0, z0] = [x * 1024, z * 1024];
+        if (!S.inlandOnly(x0, z0, x0 + 1024, z0 + 1024, 20)) {
+          wet++;
+          continue;
+        }
+        dry++;
+        let sea = 0;
+        for (let i = -4; i <= 21; i++) for (let k = -4; k <= 21; k++) if (S.at(x0 + i * 60, z0 + k * 60, 16) < 0) sea++;
+        // a ditch between two samples may pass unseen
+        expect(sea, `${x} ${z}`).toBeLessThan(3);
+      }
+    expect(dry).toBeGreaterThan(60);
+    expect(wet).toBeGreaterThan(60);
+    // something tall can be seen in water far away
+    expect(S.inlandOnly(-6144, -6144, -5120, -5120, 200)).toBe(false);
+  });
+});
+
 describe('roads', () => {
   it('keeps gradients drivable and decks clear of water', () => {
     for (const p of S.roads.paths) {

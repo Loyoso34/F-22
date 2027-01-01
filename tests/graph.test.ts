@@ -68,7 +68,9 @@ function eye() {
   c.rotation.set(spread(1), spread(6), 0);
   c.updateMatrixWorld();
   c.updateProjectionMatrix();
-  if (rnd() < 0.3) c.layers.enable(1);
+  const k = rnd();
+  if (k < 0.3) c.layers.enable(1);
+  else if (k < 0.5) c.layers.set(1);
   return c;
 }
 
@@ -84,6 +86,22 @@ describe('the views of a picture', () => {
       kept = 0;
     scene.add(top, root.add(...cells));
     expect(all.length).toBeGreaterThan(80);
+    // small groups of things that a view sees all of or nothing of
+    const heaps = Array.from({ length: 12 }, () => {
+      const g: Placed = new THREE.Group(),
+        [x, y, z] = spot();
+      for (let i = 0; i < 4; i++) {
+        const m = thing();
+        m.layers.set(i ? 0 : 1);
+        g.add(m);
+        put(m, x + spread(12), y + spread(12), z + spread(12));
+      }
+      g.shown = [...g.children];
+      return g;
+    });
+    let none = 0,
+      whole = 0;
+    scene.add(...heaps);
     for (let i = 0; i < 80; i++) {
       for (const o of all) {
         if (rnd() < 0.05) shake(o);
@@ -98,6 +116,9 @@ describe('the views of a picture', () => {
         cells = [...cells.slice(1), c];
         root.add(c);
       }
+      if (rnd() < 0.2) put(heaps[3].children[1], ...spot());
+      if (rnd() < 0.1) shake(heaps[5]);
+      if (rnd() < 0.3) heaps[5].shown = heaps[5].children.filter(() => rnd() < 0.6);
       if (rnd() < 0.1) for (const c of cells) put(c, c.position.x + 9, c.position.y, c.position.z - 9);
       if (rnd() < 0.1) root.visible = !root.visible;
       if (rnd() < 0.1) {
@@ -107,19 +128,28 @@ describe('the views of a picture', () => {
       const f = root.found?.of.length;
       ours.gather(scene);
       kept += Number(!!f && root.visible && !root.stale);
+      const kept5 = heaps[5].children;
       for (const c of cells) c.visible = root.shown!.includes(c);
+      for (const c of kept5) c.visible = heaps[5].shown!.includes(c);
       const same = scene.clone();
       same.updateMatrixWorld();
-      for (const c of cells) c.visible = true;
+      for (const c of [...cells, ...kept5]) c.visible = true;
       for (const c of [eye(), eye()]) {
         const s = names(look(ours, scene, c));
         expect(s).toEqual(names(look(theirs, same, c)));
         some += s.length;
+        for (const h of heaps) {
+          const n = h.children.filter((o) => s.includes(o.name)).length;
+          none += Number(!n);
+          whole += Number(n > 2);
+        }
       }
       ours.release();
     }
     expect(some).toBeGreaterThan(1500);
     expect(kept).toBeGreaterThan(20);
+    expect(none).toBeGreaterThan(200);
+    expect(whole).toBeGreaterThan(200);
   });
   it('do not look again at what stays as it is', () => {
     const scene = new THREE.Scene(),
@@ -146,9 +176,18 @@ describe('the views of a picture', () => {
     expect(count()).toBe(0);
     root.shown.pop();
     expect(count()).toBe(3);
+    // whoever draws them has to look at a matrix again only where the number has changed
+    const at = () => root.shown!.flatMap((o) => o.children as Placed[]).map((m) => m.at);
+    let was = at();
+    expect(was.every((n) => n! > 0)).toBe(true);
     put(cells[2], 1, 2, 3);
     expect(count()).toBe(3);
+    expect(at().map((n, i) => n !== was[i])).toEqual([false, false, true, true, false, false]);
+    was = at();
     expect(count()).toBe(0);
+    root.position.x = 5;
+    expect(count()).toBe(3);
+    expect(at().every((n, i) => n !== was[i])).toBe(true);
   });
   it('leave out what is too small for the picture', () => {
     const scene = new THREE.Scene(),
@@ -181,8 +220,8 @@ describe('the views of a picture', () => {
     v.sight.angle = 0.2;
     expect(seen()).toEqual(['thing2', 'thing0']);
     expect(asked).toEqual([
-      { width: 3, angle: 0.05, stretch: 1.4 },
-      { width: 3, angle: 0.2, stretch: 1.4 },
+      { width: 3, angle: 0.05, stretch: 1.4, shore: false },
+      { width: 3, angle: 0.2, stretch: 1.4, shore: false },
     ]);
     // nobody asks about a thing behind the camera
     things[1].position.z = 50;

@@ -3,12 +3,14 @@ import * as THREE from 'three/webgpu';
 type Args = Parameters<THREE.StandardDrawingPipeline['project']>;
 /**
  * How large things are in a picture: its points are `width` metres wide, and `angle` metres more for every metre of distance. Where details
- * would be lost anyway, things may be treated as if they were `stretch` times as far away.
+ * would be lost anyway, things may be treated as if they were `stretch` times as far away. `shore`: it is seen in water and nowhere else, so
+ * what stands far from any can stay out of it.
  */
 export interface Sight {
   width: number;
   angle: number;
   stretch: number;
+  shore: boolean;
 }
 /** What the walk through the scene knows about an object, beyond what three.js does. */
 export interface Placed extends THREE.Object3D {
@@ -22,6 +24,8 @@ export interface Placed extends THREE.Object3D {
   stale?: boolean;
   /** what came of it the last time */
   found?: Found;
+  /** For what is on such a list: another number whenever its matrix has changed. Nobody but the walk through the scene changes it. */
+  at?: number;
   /** Adapts it to the picture it is about to be drawn into, and says whether there is anything to draw. */
   fit?: (into: Sight) => boolean;
 }
@@ -34,6 +38,9 @@ class Found {
   masks = new Int32Array(64);
   /** what they are parts of */
   of: Placed[] = [];
+  /** the same for all of them together, as `close` finds it: a view may have nothing to do with a whole list */
+  readonly ball = Float64Array.of(0, 0, 0, Infinity);
+  mask = -1;
   add(m: THREE.Mesh) {
     const g = m.geometry,
       e = m.matrixWorld.elements,
@@ -66,6 +73,30 @@ class Found {
         )
       : Infinity;
   }
+  /** The list is complete and will be used for more than one picture. */
+  close() {
+    const { balls: s, ball: b, n } = this,
+      lo = [Infinity, Infinity, Infinity],
+      hi = [-Infinity, -Infinity, -Infinity];
+    this.list.length = n;
+    this.mask = 0;
+    let everywhere = false;
+    for (let i = 0; i < n; i++) {
+      this.mask |= this.masks[i];
+      const r = s[i * 4 + 3];
+      everywhere ||= r === Infinity;
+      for (let a = 0; a < 3; a++) {
+        lo[a] = Math.min(lo[a], s[i * 4 + a] - r);
+        hi[a] = Math.max(hi[a], s[i * 4 + a] + r);
+      }
+    }
+    b.fill(0);
+    if (everywhere) b[3] = Infinity;
+    if (everywhere || !n) return;
+    for (let a = 0; a < 3; a++) b[a] = (lo[a] + hi[a]) / 2;
+    for (let k = 0; k < n * 4; k += 4)
+      b[3] = Math.max(b[3], Math.hypot(s[k] - b[0], s[k + 1] - b[1], s[k + 2] - b[2]) + s[k + 3]);
+  }
 }
 
 /**
@@ -75,9 +106,12 @@ class Found {
  * from one frame to the next. Other scenes are handled by three.js as usual.
  */
 export class Views extends THREE.StandardDrawingPipeline {
-  readonly sight: Sight = { width: 0, angle: 0, stretch: 1 };
+  readonly sight: Sight = { width: 0, angle: 0, stretch: 1, shore: false };
   private scene: THREE.Object3D | null = null;
   private readonly rest = new Found();
+  private moves = 0;
+  /** the six sides of what a view sees: direction and distance of each */
+  private readonly sides = new Float64Array(24);
   private readonly all: Found[] = [];
   /** Bring a scene up to date for the frame about to be drawn. */
   gather(scene: THREE.Object3D) {
@@ -133,6 +167,7 @@ export class Views extends THREE.StandardDrawingPipeline {
       else o.matrixWorld.copy(o.matrix);
       o.matrixWorldNeedsUpdate = false;
       moved = true;
+      if (into !== this.rest) o.at = ++this.moves;
     }
     if ((o as THREE.Mesh).isMesh) into.add(o as THREE.Mesh);
     if (o.shown) {
@@ -149,13 +184,15 @@ export class Views extends THREE.StandardDrawingPipeline {
     let same = !moved && !o.stale && of.length === c.length;
     for (let i = 0; same && i < c.length; i++) same = c[i] === of[i];
     if (same) return;
+    // those not to be seen now have to be told as well that they stand elsewhere
+    if (moved) for (const x of o.children) x.matrixWorldNeedsUpdate = true;
     o.stale = false;
     of.length = f.n = 0;
     for (const x of c) {
       of.push(x);
       this.walk(x, moved, f);
     }
-    f.list.length = f.n;
+    f.close();
   }
 
   override project(o: Args[0], camera: Args[1], groupOrder: Args[2], out: Args[3], clip: Args[4]) {
@@ -166,8 +203,21 @@ export class Views extends THREE.StandardDrawingPipeline {
     const { sight } = this,
       mask = camera.layers.mask,
       v = camera.matrixWorldInverse.elements,
-      f = this._frustum.planes;
-    for (const { list, balls: s, masks, n } of this.all)
+      f = this.sides;
+    this._frustum.planes.forEach(({ normal: a, constant }, j) => {
+      f[j * 4] = a.x;
+      f[j * 4 + 1] = a.y;
+      f[j * 4 + 2] = a.z;
+      f[j * 4 + 3] = constant;
+    });
+    lists: for (const { list, balls: s, masks, n, ball: b, mask: any } of this.all) {
+      if (!(any & mask)) continue;
+      let within = true;
+      for (let j = 0; j < 24; j += 4) {
+        const d = f[j] * b[0] + f[j + 1] * b[1] + f[j + 2] * b[2] + f[j + 3];
+        if (d < -b[3]) continue lists;
+        within &&= d >= b[3];
+      }
       next: for (let i = 0; i < n; i++) {
         if (!(masks[i] & mask)) continue;
         const k = i * 4,
@@ -175,11 +225,8 @@ export class Views extends THREE.StandardDrawingPipeline {
           y = s[k + 1],
           z = s[k + 2],
           r = s[k + 3];
-        for (let j = 0; j < 6; j++) {
-          const p = f[j],
-            a = p.normal;
-          if (a.x * x + a.y * y + a.z * z + p.constant < -r) continue next;
-        }
+        if (!within)
+          for (let j = 0; j < 24; j += 4) if (f[j] * x + f[j + 1] * y + f[j + 2] * z + f[j + 3] < -r) continue next;
         const m = list[i];
         if (m.fit && !m.fit(sight)) continue;
         // sorted by distance along the view: solid things from the front, transparent ones from the back
@@ -194,5 +241,6 @@ export class Views extends THREE.StandardDrawingPipeline {
           clip,
         );
       }
+    }
   }
 }

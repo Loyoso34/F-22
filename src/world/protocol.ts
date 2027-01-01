@@ -37,7 +37,7 @@ export interface ChartJob {
 export type Job = TileJob | ShadeJob | DetailJob | FieldJob | ChartJob | ExtraJob;
 /** Jobs contributed by other modules (city chunks, vegetation, clouds). */
 export interface ExtraJob {
-  kind: 'chunk' | 'cloud' | 'trees' | 'leaves' | 'road' | 'bridge' | 'skyline';
+  kind: 'chunk' | 'cloud' | 'trees' | 'leaves' | 'road' | 'bridge' | 'skyline' | 'town' | 'open';
   id: number;
   [k: string]: unknown;
 }

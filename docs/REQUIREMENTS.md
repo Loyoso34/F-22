@@ -101,7 +101,27 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 - [x] Cape Halcyon air base: two runways, taxiways, holding positions, PAPI, approach and taxi lights, hangars, shelters, aprons with transports, tower with turning beacon, windsocks, vehicles, main gate, fence, patrol road
 - [x] Solana International: two runways, terminals, jet bridges, stands, remote stands, tower, garages, maintenance hangars
 - [x] Mirage Flats: concrete runway on the dry lake, a second one drawn on the clay in oil, compass rose
-- [x] All five runways usable in both directions for take-off and landing
+- [x] Meridian International beside the city: see "Skyline and international airport" below
+- [x] All eight runways usable in both directions for take-off and landing
+
+## Skyline and international airport
+The brief of December 2026 for the high-rise districts and the airport beside the city.
+- [x] Terrain, coast, sea, clouds, sky, flight model, aircraft, controls, cameras, HUD and the airfields that were there before are left as they are; only the ground that the new airport stands on was levelled and its streets joined to the city
+- [x] Thirty-three kinds of towers and eight single landmarks with outlines, structures, facades, feet and crowns of their own; one hardly ever beside another of its kind; no box with windows on it among them (`tests/towers.test.ts`)
+- [x] A composed skyline: clusters along bay and ocean front, landmarks, gaps with parks, squares and low houses
+- [x] Glass with Fresnel reflections of sky, sun, sea, streets and the towers around, small differences from pane to pane, rooms with depth, curtains and lamps behind it
+- [x] Slab edges, mullions, exoskeletons, balconies with glass railings, lobbies, canopies, podiums, car parks; stone, travertine, concrete, brushed and dark metal
+- [x] Every roof composed on its own: pools, terraces, gardens, restaurants, penthouses, helipads, plant behind screens, walkways, drains, masts, obstruction lights
+- [x] Site of the airport chosen on the map of the game: 4 km west of midtown, where the approaches are free, with the skyline in view from runways and taxiways
+- [x] Three parallel runways of 3,900, 3,300 and 2,700 m, 60 and 46 m wide, with numbers by the headings of the game, thresholds (one displaced), aiming points, touchdown zones, shoulders, blast pads and rubber
+- [x] Taxiways with fourteen fast exits, holding positions, signs, and lights for edges, middle lines, guard bars, thresholds, touchdown zones and approaches; PAPI that show the true angle (`tests/placement.test.ts`)
+- [x] Terminal under a row of white shells with five piers and two remote concourses, 196 stands with bridges or stairs, gate numbers, guidance lines and equipment
+- [x] Departures above, arrivals below, garages, station, hotel, offices, rental cars, gardens, palms, a freeway to the city
+- [x] Control tower, hangars, freight, fire stations, fuel farm, radar, fence, service roads, floodlights
+- [x] Landing on all six runway ends, ways from every exit to every stand and back to every runway, flown and rolled by the real flight model (`tests/hubflight.test.ts`)
+- [x] Details arrive one by one from farther away than before, are fetched where the camera is heading, and no wall or roof changes its outline on the way (`tests/detail.test.ts`)
+- [x] No traffic in the air and no other aircraft to fly were added; stands, lanes and exits are kept as data for them
+- [~] Speed on the phone: counted and compared on the build machine only, see PROGRESS.md
 
 ## 17 Weather
 - [x] Ray-marched clouds with inner light, shadows on the ground, flight through them
@@ -135,14 +155,14 @@ One line per requirement of the project brief, in its order. `[x]` built and che
 ## 23 Presentation
 - [x] Live menu at the coastal hangar in golden light, settings for graphics, controls and sound, stored preferences
 - [x] English and Turkish throughout
-- [x] 13 flights with time, weather and fuel; pause, resume, restart, return
-- [x] Preview pictures of the 13 flights: taken in the simulator, one size for the cards, one for the screen shown while a flight loads
+- [x] 15 flights with time, weather and fuel; pause, resume, restart, return
+- [x] Preview pictures of the 15 flights: taken in the simulator, one size for the cards, one for the screen shown while a flight loads
 
 ## 24 Performance
 - [x] Quality governor that never reduces the aircraft, cockpit, physics or nearby ground
 - [x] Optional overlay with frame rate, frame time, 1 % low, draws, triangles, physics time
 - [x] Endurance on the build machine: memory held after every flight, with WebGPU and WebGL 2 (`tools/dev/soak.mjs`)
-- [x] GPU memory counted at the resolution of the phone: 351 to 433 MB downtown, depending on the quality level, 446 MB at most in ten minutes between city and suburbs at the start level, and up to 108 MB more in a browser that stores multisampled pictures (`tools/dev/memory.mjs`)
+- [x] GPU memory counted at the resolution of the phone: 308 to 392 MB downtown and 314 to 407 MB at the new airport, depending on the quality level, 455 MB at most in two low laps of 12,000 pictures each between the towers and past the terminal at the start level, and up to 108 MB more in a browser that stores multisampled pictures (`tools/dev/memory.mjs`)
 - [~] 20-minute session on the phone
 
 ## 25 Quality

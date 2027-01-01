@@ -7,6 +7,8 @@ import { G, fbm2, gully, noise2 } from './noise';
 import { BiomeRaster, HeightRaster } from './raster';
 import type { RasterMeta } from './raster';
 import { BlockMap, GRIDS, gridAt, toGrid, toWorld } from '../city/lattice';
+import { APRON_FILLET, merge, pavings, reach, within } from './pavement';
+import type { Paving } from './pavement';
 import { RoadNet } from './roads';
 
 export interface WorldData {
@@ -95,6 +97,10 @@ export interface AirfieldGeo {
   runways: Strip[];
   taxi: Strip[];
   aprons: { p: Poly; surf: number }[];
+  /** grass that takes away from the aprons */
+  lawns: Poly[];
+  /** the same with shoulders */
+  all: { s: Paving; r: number }[];
   cx: number;
   cz: number;
   r: number;
@@ -213,6 +219,8 @@ export class WorldShape {
           t.pts.slice(1).map((q, i) => strip(t.pts[i], q, t.w, SURF.ASPHALT, t.w / 2 - 1)),
         ),
         aprons: a.aprons.map((p) => ({ p: new Poly(p.pts), surf: S(p.kind) })),
+        lawns: (a.lawns ?? []).map((p) => new Poly(p)),
+        all: pavings(a).map((s) => ({ s, r: reach(s) })),
         cx,
         cz,
         r: hyp(ground.x1 - cx, ground.z1 - cz) + 400,
@@ -368,6 +376,19 @@ export class WorldShape {
     }
     this.nearRiver(x, z, c.r, spacing);
     return this.finish(x, z, h, sx, sz, spacing, this.rb, this.rh, this.rl, c.f, c.a, c.road);
+  }
+  /**
+   * Can things in a rectangle that rise to `h` metres be left out of what water mirrors? The view down to the edge of the water goes up as
+   * steeply behind it, and passes over what is lower and stands far back; the little that remains hides behind the first houses, and waves
+   * blur it away.
+   */
+  inlandOnly(x0: number, z0: number, x1: number, z1: number, h: number): boolean {
+    if (h > 120) return false;
+    const m = 300 + 15 * h,
+      s = Math.max(64, (x1 - x0) / 32);
+    for (let z = z0 - m; z <= z1 + m; z += s)
+      for (let x = x0 - m; x <= x1 + m; x += s) if (this.at(x, z, s) < (this.inland ? this.water : 0)) return false;
+    return true;
   }
   /** Level of the nearest river or lake within `reach` metres of a point, or 0 where there is only the sea. */
   freshWater(x: number, z: number, reach: number): number {
@@ -663,9 +684,23 @@ export class WorldShape {
       };
       for (const s of f.runways) if (on(s)) return s.surf;
       for (const s of f.taxi) if (on(s)) return s.surf;
+      if (f.lawns.some((p) => p.near(x, z, 0) && p.sd(x, z) > 0)) return -1;
       for (const a of f.aprons) if (a.p.near(x, z, 0) && a.p.sd(x, z) > 0) return a.surf;
     }
     return -1;
+  }
+  /** Whether a point beside all that lies on a shoulder or in a rounded corner, as they are drawn: asphalt like them. */
+  shoulder(x: number, z: number): boolean {
+    for (const f of this.fields) {
+      if (Math.abs(x - f.cx) > f.r || Math.abs(z - f.cz) > f.r) continue;
+      let d = -99;
+      for (const { s, r } of f.all)
+        if (Math.abs(x - s.x) < r && Math.abs(z - s.z) < r) d = merge(d, within(s, x, z), s.soft);
+      for (const a of f.aprons) if (a.p.near(x, z, 30)) d = merge(d, a.p.sd(x, z), APRON_FILLET);
+      for (const p of f.lawns) if (p.near(x, z, 30)) d = Math.min(d, -p.sd(x, z));
+      if (d > 0) return true;
+    }
+    return false;
   }
 }
 const NONE: number[] = [];

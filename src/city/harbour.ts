@@ -156,6 +156,8 @@ const H = 2.9,
     }
 }
 export const SITES: readonly Site[] = sites;
+/** Too small for the mesh that shows the city from afar. */
+export const SMALL: ReadonlySet<Kind> = new Set<Kind>(['trailers', 'pier', 'yacht']);
 
 /** Builds one site at the origin of the current frame (ground or water level). */
 export function harbour(q: Build, s: Site) {
@@ -235,7 +237,6 @@ export function harbour(q: Build, s: Site) {
     stack(b, 0, 0.1, 0, s.n!, s.w!, t, s.seed, lod, 0.12);
     q.solid(0, 0, s.w! * 1.25, s.n! * 6.3, 0, t * 2.6);
   } else if (s.kind === 'trailers') {
-    if (lod > 2) return;
     for (let i = 0; i < s.n!; i++) {
       if (r.chance(0.24)) continue;
       const x = (i - (s.n! - 1) / 2) * 3.5,
@@ -266,7 +267,6 @@ export function harbour(q: Build, s: Site) {
     q.light(0, 40, -82, 'flood', 1500);
   } else if (s.kind === 'pier') {
     // floating walkway along local -z, boats on both sides, a large yacht across its end, a sloping bridge down from the quay
-    if (lod > 2) return;
     const L = s.n!,
       SLOT = 6.5,
       hd = b.heading,
@@ -326,6 +326,6 @@ export function harbour(q: Build, s: Site) {
     moor(d.range(-2, 2), -L - 4 - len * 0.12, d.chance(0.5) ? Math.PI / 2 : -Math.PI / 2, len, d);
     for (let z = 10; z < L; z += lod ? 48 : 24) q.light(0, 3.4, -z, 'lamp', lod ? 440 : 220);
   } else if (s.kind === 'yacht') {
-    if (lod < 3) boat(b, 0, 0, 0, s.n!, s.seed & 255, Math.min(lod, 1));
+    boat(b, 0, 0, 0, s.n!, s.seed & 255, Math.min(lod, 1));
   }
 }

@@ -28,6 +28,7 @@ import {
   textureLoad,
   uint,
   uniform,
+  table,
   uniformArray,
   vec2,
   vec3,
@@ -87,15 +88,15 @@ export class UrbanGround {
   readonly litShare = uniform(0.5);
   /** parked cars nearer than this are vehicles, of which only the shade is painted */
   readonly parkFar = uniform(PARK_FAR);
-  private readonly paint = uniformArray(
+  private readonly paint = table(
     COLOURS.map((c) => new THREE.Vector3(...c)),
     'vec3',
   );
-  private readonly roofs = uniformArray(
+  private readonly roofs = table(
     [...ROOFS, ...ROOFS_WHITE, ...ROOFS_DESERT].map((i) => new THREE.Vector3(...PALETTE[i])),
     'vec3',
   );
-  private readonly walls = uniformArray(
+  private readonly walls = table(
     WALLS.map((i) => new THREE.Vector3(...PALETTE[i])),
     'vec3',
   );
@@ -579,6 +580,18 @@ export class UrbanGround {
               ),
             ),
           );
+          // lots without a tower are small parks, with walks from corner to corner that meet in a round square
+          const lawnE = lotE.toVar(),
+            walks = min(abs(x.div(LW).sub(y.div(D))), abs(x.div(LW).add(y.div(D)).sub(1))).mul(min(LW, D).mul(0.72)),
+            round = length(vec2(x.sub(LW.mul(0.5)), y.sub(D.mul(0.5)))),
+            paths = max(
+              smoothstep(float(1.6).add(fp), float(1.6), walks),
+              smoothstep(float(9).add(fp), float(9), round),
+            )
+              .mul(smoothstep(8, 3, fp))
+              .mul(smoothstep(3, 3.4, lawnE)),
+            grass = mix(green, slab.mul(1.1), paths);
+          c.assign(mix(c, mix(slab, grass, smoothstep(2.2, 2.6, lawnE)), plaza.select(built.oneMinus(), float(0))));
           If(plaza.not().and(is(K.CAMPUS).not()), () => {
             const asp = vec3(0.105, 0.106, 0.108).mul(lawnV.mul(0.5).add(1)).toVar(),
               rowId = floor(l.y.sub(MARGIN).div(ROWS)).toVar(),

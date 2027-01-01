@@ -7,6 +7,7 @@ import { BlockMap, FLAG, GRIDS, K, MAP_H, MAP_W, gridAt, isArt, toWorld } from '
 import { corridor, useRoads } from '../../src/city/corridor';
 import type { Grid } from '../../src/city/lattice';
 import { AIRFIELDS, DISTRICTS, TOWNS, obstacleLimit } from '../../src/world/design';
+import { HUB } from '../../src/world/hub';
 import { fbm2, hash01 } from '../../src/world/noise';
 import { WORLD_FILES, decodeWorld } from '../../src/world/protocol';
 import { Poly, WorldShape } from '../../src/world/shape';
@@ -18,7 +19,7 @@ for (const n of WORLD_FILES)
 const S = new WorldShape(await decodeWorld(f));
 useRoads(S.roads);
 const districts = DISTRICTS.map((d) => ({ d, p: new Poly(d.pts) })),
-  fields = AIRFIELDS.map((a) => new Poly(a.ground)),
+  fields = AIRFIELDS.map((a) => ({ p: new Poly(a.ground), hub: a.id === HUB.id })),
   map = new Uint8Array(MAP_W * MAP_H * 4),
   o = [0, 0];
 const port = districts.find((q) => q.d.kind === 'port')!.p;
@@ -76,6 +77,15 @@ function site(g: Grid, i: number, j: number): number {
   if (g.id !== 0 || i < -23 || i > -20 || j < -45 || j > -41) return -1;
   return (i === -22 || i === -21) && j >= -44 && j <= -42 ? K.PARK : K.LOT;
 }
+/** Does any part of a block lie inside an area? */
+function touches(g: Grid, i: number, j: number, p: Poly) {
+  for (const a of [0.05, 0.35, 0.65, 0.95])
+    for (const b of [0.05, 0.5, 0.95]) {
+      toWorld(g, (i + a) * g.cu, (j + b) * g.cv, o);
+      if (p.near(o[0], o[1], 0) && p.sd(o[0], o[1]) > 0) return true;
+    }
+  return false;
+}
 function classify(g: Grid, i: number, j: number): number {
   const s = site(g, i, j);
   if (s >= 0) return s;
@@ -84,7 +94,8 @@ function classify(g: Grid, i: number, j: number): number {
   if (gridAt(x, z) !== g) return K.NONE;
   const h1 = hash01(i, j, 900 + g.id),
     h2 = hash01(i, j, 950 + g.id);
-  if (fields.some((p) => p.near(x, z, 200) && p.sd(x, z) > -130)) return K.NONE;
+  // the city keeps away from airfields, except from the one in its midst: there it begins across the street
+  if (fields.some(({ p, hub }) => p.near(x, z, 200) && (hub ? touches(g, i, j, p) : p.sd(x, z) > -130))) return K.NONE;
   if (g.id >= 2) {
     const t = TOWNS[g.id - 2],
       r = Math.hypot(x - g.ox, z - g.oz) / (t.r * 1000),
@@ -179,7 +190,10 @@ function approach(g: Grid, i: number, j: number, k: number): number {
   }
   if (lim === Infinity) return k;
   if (lim < top + 12) return K.NONE;
-  return top + (TALL[k] ?? 12) > lim ? (k === K.INDUSTRIAL ? K.LOT : K.SUBURB) : k;
+  if (top + (TALL[k] ?? 12) <= lim) return k;
+  // where towers would be too high there may still be room for the lower houses of the inner city
+  if (TALL[k] > 100 && top + TALL[K.MIXED] <= lim) return K.MIXED;
+  return k === K.INDUSTRIAL ? K.LOT : K.SUBURB;
 }
 const t0 = performance.now();
 const count: Record<number, number> = {};

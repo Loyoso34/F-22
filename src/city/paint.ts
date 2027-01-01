@@ -11,7 +11,8 @@ import { courses, foot, golfWood, openGround } from './golf';
 import type { Course } from './golf';
 import { FLAG, K, gridAt, toGrid } from './lattice';
 import type { BlockMap, Grid } from './lattice';
-import { LOTS, blockAt, grove, isHouses, place } from './lots';
+import { LANDMARKS } from './landmarks';
+import { LOTS, blockAt, grove, isHouses, isTall, place } from './lots';
 import type { Block } from './lots';
 import { vacant } from './vacant';
 import { PALETTE } from './mesh';
@@ -73,6 +74,11 @@ const LAWN: C3 = [0.062, 0.098, 0.033],
  * Land of that kind outside every street grid is an estate seen from afar: lit by its gardens, without streets.
  */
 export const VACANT = 0.93;
+/** Does a landmark stand on this block? */
+const site = (k: Block, o: number[]) => {
+  place(k, k.P / 2, k.Q / 2, o);
+  return LANDMARKS.some((l) => hyp(l.x - o[0], l.z - o[1]) < l.r + 110);
+};
 export class CityPainter implements Painter {
   /** vacant lots of the block painted last */
   private readonly free = { g: null as Grid | null, i: 0, j: 0, k: null as Block | null, bits: 0 };
@@ -89,7 +95,7 @@ export class CityPainter implements Painter {
           place(c.k!, c.k!.P * t, c.k!.Q / 2, o);
           return corridor(o[0], o[1]) < 1e8;
         };
-      if (c.k && (c.k.flags & FLAG.WATER || road(0.5) || road(0.15) || road(0.85))) {
+      if (c.k && (c.k.flags & FLAG.WATER || road(0.5) || road(0.15) || road(0.85) || (isTall(c.k.k) && site(c.k, o)))) {
         const [n, rows] = LOTS[c.k.k];
         for (let r = 0; r < rows; r++)
           for (let q = 0; q < n; q++) if (vacant(this.S, c.k, q, r)) c.bits |= 1 << (r * 8 + q);
@@ -183,7 +189,9 @@ export class CityPainter implements Painter {
             t,
             [c[0] * y, c[1] * y, c[2] * y],
             smooth(1.0, 1.5, h[t]),
-            cell < 9 && isHouses(k) && this.isFree(g, a, b, w[0] - a * g.cu, w[1] - b * g.cv) ? VACANT : 1,
+            (isHouses(k) ? cell < 9 : isTall(k) && cell < 40) && this.isFree(g, a, b, w[0] - a * g.cu, w[1] - b * g.cv)
+              ? VACANT
+              : 1,
           );
         }
       }

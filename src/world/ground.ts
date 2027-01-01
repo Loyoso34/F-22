@@ -18,7 +18,8 @@ export function simWorld(S: WorldShape, solids: readonly ((x: number, y: number,
         return o;
       }
       const inWater = h < wet,
-        pv = inWater ? -1 : S.paved(x, z);
+        hard = inWater ? -1 : S.paved(x, z),
+        pv = hard < 0 && !inWater && S.shoulder(x, z) ? SURF.ASPHALT : hard;
       if (inWater) {
         o.h = wet;
         o.nx = 0;

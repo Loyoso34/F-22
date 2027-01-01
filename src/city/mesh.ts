@@ -36,6 +36,11 @@ export const MAT = {
   TRUNK: 30,
   LEAF: 31,
   SHOP: 32,
+  /** facade of a tower, its recipe in `ext` (towers/recipes.ts), and the same for balustrades, which stay where they are when it moves back */
+  FACADE: 33,
+  RAIL: 34,
+  /** decks, ceilings and partitions of balconies: normal and uv of the wall in front of them, and instead of `ao` how far in they are, 0..1 */
+  NOOK: 35,
 } as const;
 /** Linear colours addressed by index from vertex data. */
 export const PALETTE: [number, number, number][] = [
@@ -87,13 +92,33 @@ export const PALETTE: [number, number, number][] = [
   [0.16, 0.36, 0.4],
   [0.3, 0.42, 0.3],
   [0.085, 0.1, 0.075], // 40 asphalt new, old, concrete, light concrete, coral stone, aqua, sage, olive drab
+  [0.47, 0.39, 0.28],
+  [0.55, 0.455, 0.345],
+  [0.61, 0.565, 0.48],
+  [0.5, 0.51, 0.52],
+  [0.085, 0.062, 0.043],
+  [0.31, 0.195, 0.11],
+  [0.045, 0.047, 0.05],
+  [0.013, 0.02, 0.038], // 48 champagne metal, travertine, limestone, brushed steel, dark bronze, teak, graphite, solar cells
+  [0.05, 0.21, 0.36],
+  [0.055, 0.15, 0.085],
+  [0.045, 0.12, 0.25],
+  [0.39, 0.155, 0.085],
+  [0.73, 0.7, 0.64],
+  [0.35, 0.36, 0.37],
+  [0.19, 0.05, 0.1], // 56 blue mosaic, court green, court blue, clay, warm white, zinc, flowers
 ];
 const N0 = 4096;
+/** Degrees that hold whole houses in a mesh sorted by `chance` or for a `town`, and below how many square metres of surface a piece is a part of one. */
+export const HOUSES = 33;
+const PART = 40;
 /**
  * How the pieces of a mesh are put in order, and below how many square metres of surface one counts as an extra even if the next coarser
- * mesh shows it, too. By `size` extras follow from large to small, by `chance` in no order at all, and with `far` everything goes by size.
+ * mesh shows it, too. By `size` extras follow from large to small, and with `far` everything goes by size. By `chance` the large extras,
+ * which are houses, come first and in no order at all, and small parts after them by their size, see `partly`. A `town` is the same for
+ * the mesh of larger buildings, where small parts of the towers have to wait as well.
  */
-const SMALL = { size: 8, chance: 64, far: Infinity };
+const SMALL = { size: 8, chance: 10, town: PART, far: Infinity };
 export type Order = keyof typeof SMALL;
 /** Kinds of pieces: those of the main shape, extras that the next coarser mesh lacks, and those that belong to it however small they are. */
 const MAIN = 0,
@@ -107,8 +132,12 @@ interface Shape {
   y: number;
   /** no vertex lies further from the origin of the mesh, in metres */
   rad: number;
+  /** height of the topmost one */
+  top?: number;
   /** how many of the indices to draw at each of STEPS degrees of fullness, 0 the least and the last one everything; see `MeshBuf.done` */
   cuts?: Uint32Array;
+  /** The last so many indices show the same in rough shapes, for pictures in which the rest would be lost. They are not among the others. */
+  rough?: number;
 }
 /** A mesh while it is being built. */
 export interface MeshData extends Shape {
@@ -117,14 +146,20 @@ export interface MeshData extends Shape {
   uv: Uint16Array;
   ids: Uint8Array;
 }
-/** A mesh as it is drawn: every vertex is WORDS numbers of 32 bits, two for its place and one each for normal, uv and ids. */
-export interface Packed extends Shape {
+/** A mesh as it is drawn: every vertex is WORDS numbers of 32 bits, see `pack`. */
+export interface Packed extends Omit<Shape, 'idx'> {
   v: Uint32Array;
+  /** none if it is laid out in quads, see `quads` */
+  idx: Shape['idx'] | null;
+  /** how many indices it is drawn with in either case */
+  total: number;
 }
-export const WORDS = 5;
+export const WORDS = 4;
 export const STEPS = 67;
 /** Degree at which pieces with a surface of `m2` square metres and more are drawn: from 1 for 1024 m² on four for every halving. */
 export const degree = (m2: number) => clamp(Math.ceil(41 - 4 * Math.log2(m2 + 1e-9)), 1, STEPS - 1);
+/** The same in a mesh whose first degrees belong to whole houses. */
+export const partly = (size: number) => clamp(size + 19, HOUSES + 1, STEPS - 1);
 /**
  * Which degree of fullness to draw a mesh with instead of each: the next one up out of a few, so that every mesh is only ever asked for in a
  * handful of lengths. Safari checks the indices of each draw it has not met before on the graphics processor, in the middle of the picture;
@@ -146,6 +181,11 @@ const reach = (pos: Int16Array, n: number, scale: number) => {
   for (let i = 0; i < n * 4; i += 4)
     r = Math.max(r, pos[i] * pos[i] + pos[i + 1] * pos[i + 1] + pos[i + 2] * pos[i + 2]);
   return (Math.sqrt(r) * scale) / POS_K;
+};
+const peak = (pos: Int16Array, n: number) => {
+  let y = -32768;
+  for (let i = 1; i < n * 4; i += 4) if (pos[i] > y) y = pos[i];
+  return y;
 };
 export const POS_K = 64,
   UV_K = 32;
@@ -182,6 +222,14 @@ export class MeshBuf {
   ao = 1;
   /** heading of the current frame */
   heading = 0;
+  /** While this is set nothing is kept: for runs that only ask where things stand. */
+  mute = false;
+  /** Keep the parts of balconies and nothing else; without it they are left out. */
+  only(): this {
+    this.mute = this.near = true;
+    return this;
+  }
+  private near = false;
   frame(x: number, y: number, z: number, heading = 0) {
     this.heading = heading;
     this.ox = x;
@@ -205,6 +253,7 @@ export class MeshBuf {
     this.loose = false;
   }
   private mark() {
+    if (this.mute) return;
     this.pieces.push(this.ni);
     this.kinds.push(this.kind);
   }
@@ -218,6 +267,17 @@ export class MeshBuf {
     }
     this.loose = false;
   }
+  /** Hands over every triangle from index `ni` on: corners in metres from the origin of the buffer, kind of surface, colour and extra parameter. */
+  each(ni: number, take: (c: Float32Array, mat: number, col: number, ext: number) => void) {
+    const c = new Float32Array(9),
+      q = this.scale / POS_K;
+    for (let t = ni; t < this.ni; t += 3) {
+      for (let k = 0; k < 9; k++)
+        c[k] = this.p[this.i[t + ((k / 3) | 0)] * 4 + (k % 3)] * q + (k % 3 === 1 ? this.base : 0);
+      const d = this.i[t] * 4;
+      take(c, this.d[d], this.d[d + 1], this.d[d + 3]);
+    }
+  }
   /** What `make` adds is missing in the next coarser mesh: from far away it can be left out. */
   more(make: () => void) {
     this.as(EXTRA, make);
@@ -225,6 +285,16 @@ export class MeshBuf {
   /** What `make` adds is a large thing made of many small pieces: none of them may be missing, unless all of it is an extra. */
   always(make: () => void) {
     this.as(this.kind === EXTRA ? EXTRA : FIXED, make);
+  }
+  /**
+   * `make` adds slabs, balustrades and partitions of balconies: they lie in the wall until it draws back, see `Facades.moved`, and form a mesh
+   * of their own that only cells close by have.
+   */
+  close(make: () => void) {
+    if (!this.near) return;
+    this.mute = false;
+    make();
+    this.mute = true;
   }
   private as(kind: number, make: () => void) {
     const was = this.kind;
@@ -260,6 +330,7 @@ export class MeshBuf {
   }
   /** Add a vertex in local coordinates; normal in local coordinates. */
   v(x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, w: number, ao = this.ao): number {
+    if (this.mute) return this.nv;
     if ((this.nv + 8) * 4 > this.p.length) this.grow();
     const { c, s } = this,
       k = this.nv++,
@@ -268,10 +339,10 @@ export class MeshBuf {
     this.p[a] = Math.round((this.ox + x * c - z * s) * q);
     this.p[a + 1] = Math.round((this.oy + y - this.base) * q);
     this.p[a + 2] = Math.round((this.oz + x * s + z * c) * q);
-    this.n[a] = (nx * c - nz * s) * 127;
-    this.n[a + 1] = ny * 127;
-    this.n[a + 2] = (nx * s + nz * c) * 127;
-    this.n[a + 3] = ao * 127;
+    this.n[a] = Math.round((nx * c - nz * s) * 127);
+    this.n[a + 1] = Math.round(ny * 127);
+    this.n[a + 2] = Math.round((nx * s + nz * c) * 127);
+    this.n[a + 3] = Math.round(ao * 127);
     this.t[k * 2] = Math.max(0, Math.min(65535, Math.round(u * UV_K)));
     this.t[k * 2 + 1] = Math.max(0, Math.min(65535, Math.round(w * UV_K)));
     this.d[a] = this.mat;
@@ -282,9 +353,10 @@ export class MeshBuf {
   }
   /** Set the share of open sky at a vertex already added. */
   shade(k: number, ao: number) {
-    this.n[k * 4 + 3] = ao * 127;
+    this.n[k * 4 + 3] = Math.round(ao * 127);
   }
   tri(a: number, b: number, c: number) {
+    if (this.mute) return;
     if (!this.depth && !this.loose) {
       this.mark();
       this.loose = true;
@@ -526,6 +598,34 @@ export class MeshBuf {
   get empty() {
     return this.ni === 0;
   }
+  get tris() {
+    return this.ni / 3;
+  }
+  /** Metres from the origin to the farthest vertex. */
+  get reach() {
+    return reach(this.p, this.nv, this.scale);
+  }
+  /** Adds all that another buffer of the same scale holds, whose origin lies `x`, `z` metres from the one of this. */
+  take(o: MeshBuf, x: number, z: number) {
+    const { nv, ni } = this,
+      dx = Math.round((x * POS_K) / this.scale),
+      dz = Math.round((z * POS_K) / this.scale);
+    this.nv += o.nv;
+    this.ni += o.ni;
+    while ((this.nv + 8) * 4 > this.p.length || this.ni + 36 > this.i.length) this.grow();
+    this.p.set(o.p.subarray(0, o.nv * 4), nv * 4);
+    for (let i = nv * 4; i < this.nv * 4; i += 4) {
+      this.p[i] += dx;
+      this.p[i + 2] += dz;
+    }
+    this.n.set(o.n.subarray(0, o.nv * 4), nv * 4);
+    this.t.set(o.t.subarray(0, o.nv * 2), nv * 2);
+    this.d.set(o.d.subarray(0, o.nv * 4), nv * 4);
+    for (let i = 0; i < o.ni; i++) this.i[ni + i] = o.i[i] + nv;
+    this.pieces.push(ni, ...o.pieces.map((p) => p + ni));
+    this.kinds.push(MAIN, ...o.kinds);
+    this.loose = false;
+  }
   /**
    * Sorts the pieces so that a mesh can be drawn more or less fully by drawing more or less of its indices. What the next coarser mesh
    * shows as well comes first, then the extras. Those that go by size come up to four degrees sooner or later than their size says, so that
@@ -562,8 +662,10 @@ export class MeshBuf {
           m2 += Math.sqrt(x * x + y * y + z * z);
         }
         m2 *= k;
-        if (m2 < SMALL[by] || kind === EXTRA)
-          d = by === 'chance' ? 1 + Math.floor(chance * (STEPS - 1)) : degree(m2 * 2 ** (2 * chance - 1));
+        if (m2 < SMALL[by] || kind === EXTRA) {
+          const size = degree(m2 * 2 ** (2 * chance - 1));
+          d = by === 'size' || by === 'far' ? size : m2 < PART ? partly(size) : 1 + Math.floor(chance * HOUSES);
+        }
       }
       from[n] = a;
       at[n++] = d;
@@ -597,6 +699,7 @@ export class MeshBuf {
       tris: this.ni / 3,
       y: this.base,
       rad: reach(this.p, this.nv, this.scale),
+      top: this.base + (peak(this.p, this.nv) * this.scale) / POS_K,
     };
   }
 }
@@ -645,20 +748,24 @@ export function coarse(m: MeshData, area: number, scale = 1, skip: [number, numb
   }
   for (let i = 0; i < idx.length; i += 3) sum[root(idx[i])] += size[i / 3];
   for (const [a, b] of skip) for (let i = a; i < b; i += 3) sum[root(idx[i])] = -1;
-  const map = new Int32Array(m.count).fill(-1),
-    keep: number[] = [],
-    order: number[] = [],
+  const keep: number[] = [],
     min = area * (POS_K / scale) ** 2;
-  for (let i = 0; i < idx.length; i += 3)
-    if (sum[root(idx[i])] >= min)
-      for (let k = 0; k < 3; k++) {
-        const v = idx[i + k];
-        if (map[v] < 0) {
-          map[v] = order.length;
-          order.push(v);
-        }
-        keep.push(map[v]);
-      }
+  for (let i = 0; i < idx.length; i += 3) if (sum[root(idx[i])] >= min) keep.push(idx[i], idx[i + 1], idx[i + 2]);
+  return some(m, keep);
+}
+/** Only the triangles of a mesh that are listed by the indices of their corners, with the vertices they need. */
+function some(m: MeshData, list: ArrayLike<number>): MeshData {
+  const map = new Int32Array(m.count).fill(-1),
+    order: number[] = [],
+    keep = new Uint32Array(list.length);
+  for (let i = 0; i < list.length; i++) {
+    const v = list[i];
+    if (map[v] < 0) {
+      map[v] = order.length;
+      order.push(v);
+    }
+    keep[i] = map[v];
+  }
   const n = order.length,
     pick = <T extends Int16Array | Int8Array | Uint16Array | Uint8Array>(s: T, w: number): T => {
       const o = new (s.constructor as new (n: number) => T)(n * w);
@@ -666,16 +773,31 @@ export function coarse(m: MeshData, area: number, scale = 1, skip: [number, numb
       return o;
     };
   return {
-    pos: pick(pos, 4),
+    pos: pick(m.pos, 4),
     nrm: pick(m.nrm, 4),
     uv: pick(m.uv, 2),
     ids: pick(m.ids, 4),
-    idx: n < 65536 ? new Uint16Array(keep) : new Uint32Array(keep),
+    idx: n < 65536 ? new Uint16Array(keep) : keep,
     count: n,
     tris: keep.length / 3,
     y: m.y,
     rad: m.rad,
   };
+}
+/**
+ * A sorted mesh in two, to be drawn together: what has a surface of `m2` square metres and more, and the small things that go with it. They
+ * only have to be there when they can be seen.
+ */
+export function halve(m: MeshData, m2: number): [MeshData, MeshData | null] {
+  const { idx, top } = m,
+    cuts = m.cuts!,
+    at = cuts[degree(m2)],
+    part = (a: number, b: number): MeshData => ({
+      ...some(m, idx.subarray(a, b)),
+      top,
+      cuts: cuts.map((c) => clamp(c, a, b) - a),
+    });
+  return [part(0, at), at < idx.length ? part(at, idx.length) : null];
 }
 /** Two meshes of the same base height in one. */
 export function join(a: MeshData, b: MeshData): MeshData {
@@ -701,7 +823,10 @@ export function join(a: MeshData, b: MeshData): MeshData {
     rad: Math.max(a.rad, b.rad),
   };
 }
-/** Meshes from several places in a single one around (cx, cz), to be drawn with `scale`: far away one draw call has to do for all of them. */
+/**
+ * Meshes from several places in a single one around (cx, cz), to be drawn with `scale`: far away one draw call has to do for all of them.
+ * If they are sorted, so is the result.
+ */
 export function gather(
   list: readonly { x: number; z: number; m: MeshData }[],
   cx: number,
@@ -722,32 +847,145 @@ export function gather(
     // the result shares no memory with its parts: a worker hands both over, and a buffer can only be handed over once
     all = all ? join(all, q) : { ...q, nrm: m.nrm.slice(), uv: m.uv.slice(), ids: m.ids.slice(), idx: m.idx.slice() };
   }
-  return all;
+  if (!all || !list.every((p) => p.m.cuts)) return all;
+  const idx = all.idx.slice(),
+    cuts = new Uint32Array(STEPS);
+  for (let d = 0, n = 0; d < STEPS; d++) {
+    let from = 0;
+    for (const { m } of list) {
+      const part = all.idx.subarray(from + (d ? m.cuts![d - 1] : 0), from + m.cuts![d]);
+      idx.set(part, n);
+      n += part.length;
+      from += m.idx.length;
+    }
+    cuts[d] = n;
+  }
+  return { ...all, idx, cuts, top: Math.max(...list.map((p) => p.m.top!)) };
 }
 /**
- * Everything about a vertex side by side. three.js would widen single bytes to 32 bits each on their way to the graphics processor, which
- * made a vertex 32 bytes long; packed like this it has 20, and a mesh is two buffers instead of five.
+ * A direction on two bytes: the point where it meets an octahedron, whose lower half is folded out into the corners of a square. Of the four
+ * places next to it the best is taken; it is off by two thirds of a degree at most, by a third on average and not at all along the axes.
+ */
+export function folded(x: number, y: number, z: number): number {
+  const s = Math.abs(x) + Math.abs(y) + Math.abs(z) || 1;
+  let a = x / s,
+    b = z / s;
+  if (y < 0) {
+    const t = a;
+    a = (1 - Math.abs(b)) * (t < 0 ? -1 : 1);
+    b = (1 - Math.abs(t)) * (b < 0 ? -1 : 1);
+  }
+  const p = Math.floor(a * 127),
+    q = Math.floor(b * 127);
+  let best = -2,
+    to = 0;
+  for (let k = 0; k < 4; k++) {
+    const i = Math.min(127, p + (k & 1)),
+      j = Math.min(127, q + (k >> 1)),
+      v = 1 - Math.abs(i / 127) - Math.abs(j / 127),
+      t = Math.max(-v, 0),
+      u = i / 127 + (i < 0 ? t : -t),
+      w = j / 127 + (j < 0 ? t : -t),
+      d = (u * x + v * y + w * z) / Math.sqrt(u * u + v * v + w * w);
+    if (d > best + 1e-9) {
+      best = d;
+      to = (i & 255) | ((j & 255) << 8);
+    }
+  }
+  return to;
+}
+/** So many quads can be drawn with the list of indices that all large meshes share. */
+export const QUADS = 65536;
+/** Meshes with fewer corners have indices of their own, 16 bits each. */
+const LARGE = 65536;
+/**
+ * A mesh of more corners would need indices of 32 bits. They would take a quarter of its memory to say the same over and over: two triangles
+ * between four corners. So it is laid out in quads, one after the other, and shares one list of indices with all others of its kind. A triangle
+ * without a partner becomes a quad of which one half has no surface. Every triangle keeps its place in the order, so everything that says how
+ * many indices to draw still holds, counted anew. Returns which corner goes where; null for smaller meshes, and for one that is too large.
+ */
+export function quads({
+  idx,
+  count,
+  cuts,
+  rough = 0,
+}: MeshData): (Pick<Packed, 'cuts' | 'rough' | 'total'> & { from: Uint32Array }) | null {
+  if (count < LARGE) return null;
+  const end = idx.length,
+    from = new Uint32Array((end / 3) * 4),
+    // no quad may have its halves on two sides of a place where a draw can begin or end
+    stops = [...new Set([...(cuts ?? []), end - rough, end])].sort((a, b) => a - b),
+    at = new Map([[0, 0]]);
+  let n = 0,
+    i = 0;
+  for (const stop of stops) {
+    while (i < stop) {
+      let d = -1,
+        r = 0;
+      if (i + 3 < stop)
+        // the other one runs along one of the three sides the other way round
+        for (; r < 3; r++) {
+          const a = idx[i + r],
+            c = idx[i + ((r + 2) % 3)];
+          for (let k = 0; k < 3; k++)
+            if (idx[i + 3 + k] === a && idx[i + 3 + ((k + 1) % 3)] === c) d = idx[i + 3 + ((k + 2) % 3)];
+          if (d >= 0) break;
+        }
+      if (d < 0) r = 0;
+      const c = idx[i + ((r + 2) % 3)];
+      from[n++] = idx[i + r];
+      from[n++] = idx[i + ((r + 1) % 3)];
+      from[n++] = c;
+      from[n++] = d < 0 ? c : d;
+      i += d < 0 ? 3 : 6;
+    }
+    at.set(stop, (n / 4) * 6);
+  }
+  const total = (n / 4) * 6;
+  if (n > QUADS * 4) return null;
+  return {
+    from: from.subarray(0, n),
+    total,
+    ...(cuts && { cuts: cuts.map((c) => at.get(c)!) }),
+    ...(rough && { rough: total - at.get(end - rough)! }),
+  };
+}
+/**
+ * Everything about a vertex side by side in 16 bytes: x and y; z and the normal; uv; and in the last number six bits each for the kind of
+ * surface and its colour, eight for the seed and for the extra parameter and four for the light that reaches it. three.js would widen single
+ * bytes to 32 bits each on their way to the graphics processor, which made a vertex twice as large.
  */
 export function pack(m: MeshData): Packed {
   const { pos, nrm, uv, ids, ...rest } = m,
-    n = m.count,
-    words = (a: Int16Array | Int8Array | Uint16Array | Uint8Array, k: number) =>
-      new Uint32Array(a.buffer, a.byteOffset, n * k),
-    p = words(pos, 2),
-    q = words(nrm, 1),
-    t = words(uv, 1),
-    d = words(ids, 1),
+    { from, ...laid } = quads(m) ?? { from: null, total: m.idx.length },
+    n = from ? from.length : m.count,
+    p = new Uint16Array(pos.buffer, pos.byteOffset, m.count * 4),
+    t = new Uint32Array(uv.buffer, uv.byteOffset, m.count),
     v = new Uint32Array(n * WORDS);
-  for (let i = 0, o = 0; i < n; i++) {
-    v[o++] = p[i * 2];
-    v[o++] = p[i * 2 + 1];
-    v[o++] = q[i];
+  for (let j = 0, o = 0, last = NaN, dir = 0; j < n; j++) {
+    const i = from ? from[j] : j,
+      k = i * 4;
+    // the corners of a flat piece all have the same normal
+    const now = (nrm[k] * 256 + nrm[k + 1]) * 256 + nrm[k + 2];
+    if (now !== last) {
+      last = now;
+      dir = folded(nrm[k], nrm[k + 1], nrm[k + 2]) << 16;
+    }
+    v[o++] = p[k] | (p[k + 1] << 16);
+    v[o++] = p[k + 2] | dir;
     v[o++] = t[i];
-    v[o++] = d[i];
+    v[o++] =
+      ids[k] |
+      (ids[k + 1] << 6) |
+      (ids[k + 2] << 12) |
+      (ids[k + 3] << 20) |
+      (Math.round((Math.max(0, nrm[k + 3]) / 127) * 15) << 28);
   }
-  return { ...rest, v };
+  return { ...rest, ...laid, count: n, idx: from ? null : m.idx, v };
 }
-export const transfer = (m: Packed): Transferable[] => [m.v.buffer, m.idx.buffer];
+/** Bytes it takes on the graphics processor. */
+export const weight = (m: Packed) => m.v.byteLength + (m.idx?.byteLength ?? 0);
+export const transfer = (m: Packed): Transferable[] => (m.idx ? [m.v.buffer, m.idx.buffer] : [m.v.buffer]);
 /** What arrives from a worker: the same, with its meshes packed. */
 export type Sent<T> = T extends MeshData
   ? Packed

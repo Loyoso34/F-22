@@ -19,6 +19,8 @@ export type Ctx = {
   oz: number;
   y: number;
 };
+/** Collects what `make` builds around a point. */
+export type Cluster = (x: number, z: number, make: (c: Ctx) => void) => void;
 /** Vehicles one can taxi up to. */
 export const vehicle = (
   b: MeshBuf,

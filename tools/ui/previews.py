@@ -1,4 +1,4 @@
-"""Turn the pictures of the 13 flights into the two sizes the menu uses.
+"""Turn the pictures of the 15 flights into the two sizes the menu uses.
 
 Take them at the phone's own resolution, with the shadow sizes of the application:
   npm run dev

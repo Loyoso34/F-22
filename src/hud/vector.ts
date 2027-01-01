@@ -19,7 +19,7 @@ import {
   step,
   texture,
   uniform,
-  uniformArray,
+  table,
   varying,
   varyingProperty,
   vec2,
@@ -297,11 +297,11 @@ export function panelMaterial(
     vK = varyingProperty('vec2', 'xK'),
     vP = varyingProperty('vec3', 'xP'),
     vC = varying(attribute('v2', 'vec4'), 'xC');
-  const R = uniformArray(
+  const R = table(
       regions.map((r) => new THREE.Vector4(r.x, r.y, r.w, r.h)),
       'vec4',
     ),
-    A = uniformArray(
+    A = table(
       regions.map((r) => new THREE.Vector4(r.aspect, 2 / (r.h * atlasH), 0, 0)),
       'vec4',
     );

@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import { CELL, MESH_K, buildChunk } from '../src/city/chunk';
 import { useRoads } from '../src/city/corridor';
 import { BlockMap } from '../src/city/lattice';
-import { MAT, MeshBuf, POS_K, STEPS, degree, rungs } from '../src/city/mesh';
+import { HOUSES, MAT, MeshBuf, POS_K, STEPS, degree, rungs } from '../src/city/mesh';
 import type { MeshData, Order } from '../src/city/mesh';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import { WorldShape } from '../src/world/shape';
@@ -46,10 +46,11 @@ describe('order of the details', () => {
     m = make('size'),
     cuts = m.cuts!,
     lots = make('chance'),
+    town = make('town'),
     far = make('far');
   it('has every triangle exactly once', () => {
     expect(plain.cuts).toBeUndefined();
-    for (const { idx, cuts, ...q } of [m, lots, far]) {
+    for (const { idx, cuts, ...q } of [m, lots, town, far]) {
       expect(triangles({ idx, ...q }).sort()).toEqual(triangles(plain).sort());
       expect(cuts!.length).toBe(STEPS);
       expect(cuts![STEPS - 1]).toBe(idx.length);
@@ -60,7 +61,7 @@ describe('order of the details', () => {
     }
   });
   it('starts with the main shapes and with what must never have gaps', () => {
-    for (const q of [m, lots]) expect([...seen(q, q.cuts![0])].sort()).toEqual([1, 6, 9]);
+    for (const q of [m, lots, town]) expect([...seen(q, q.cuts![0])].sort()).toEqual([1, 6, 9]);
   });
   it('sorts whole buildings by size where they are far away', () => {
     const from = (s: number) => far.cuts!.findIndex((n) => seen(far, n).has(s));
@@ -84,7 +85,7 @@ describe('order of the details', () => {
   it('is drawn in a few lengths only, never in one that is too short', () => {
     const steep = Uint32Array.from({ length: STEPS }, (_, i) => Math.round(3000 * 1.05 ** i) * 3),
       flat = new Uint32Array(STEPS).fill(900);
-    for (const c of [cuts, lots.cuts!, far.cuts!, steep, flat, new Uint32Array(STEPS)]) {
+    for (const c of [cuts, lots.cuts!, town.cuts!, far.cuts!, steep, flat, new Uint32Array(STEPS)]) {
       const r = rungs(c);
       expect(r[0]).toBe(0);
       expect(r[STEPS - 1]).toBe(STEPS - 1);
@@ -119,11 +120,11 @@ describe('the city', () => {
   });
   const Q = 4;
   /** Height of the highest triangle over each square of Q metres. */
-  const heights = (m: MeshData, n: number, k: number, size: number) => {
+  const heights = (m: MeshData, n: number, k: number, size: number, from = 0) => {
     const N = size / Q,
       h = new Float32Array(N * N).fill(-1e3),
       at = (v: number) => [0, 1, 2].map((i) => (m.pos[v * 4 + i] * k) / POS_K + (i === 1 ? m.y : size / 2));
-    for (let t = 0; t < n; t += 3) {
+    for (let t = from; t < n; t += 3) {
       const [a, b, c] = [at(m.idx[t]), at(m.idx[t + 1]), at(m.idx[t + 2])],
         D = (b[2] - c[2]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[2] - c[2]);
       if (Math.abs(D) < 1e-6) continue;
@@ -142,6 +143,7 @@ describe('the city', () => {
     return h;
   };
   it('keeps its shape where the plain mesh takes over from the detailed one', () => {
+    let rough = 0;
     // downtown, the beach, the port, estates with docks and boats, a breakwater, a marina
     for (const [x, z] of [
       [0, 0],
@@ -157,7 +159,8 @@ describe('the city', () => {
         [cx, cz] = [x, z].map((v) => (Math.floor(v / s) + 0.5) * s),
         a = buildChunk(S, map, 0, cx, cz).m!,
         b = buildChunk(S, map, 1, cx, cz).m!,
-        fine = heights(a, a.idx.length, MESH_K[0], s),
+        all = a.cuts![STEPS - 1],
+        fine = heights(a, all, MESH_K[0], s),
         left = heights(a, a.cuts![0], MESH_K[0], s),
         plain = heights(b, b.idx.length, MESH_K[1], s);
       let n = 0,
@@ -170,7 +173,74 @@ describe('the city', () => {
       expect(n, `${x} ${z}`).toBeGreaterThan(500);
       expect(lost / n, `${x} ${z}`).toBeLessThan(0.004);
       // and the details are worth leaving out
-      expect(a.cuts![0]).toBeLessThanOrEqual(a.idx.length);
+      expect(a.cuts![0]).toBeLessThanOrEqual(all);
+      expect(a.idx.length - (a.rough ?? 0)).toBe(all);
+      if (a.rough) {
+        // the simple shapes for the mirror have the towers and houses where they are, for far fewer triangles
+        const simple = heights(a, a.idx.length, MESH_K[0], s, all);
+        let tall = 0,
+          off = 0;
+        for (let i = 0; i < fine.length; i++) {
+          if (fine[i] < 14) continue;
+          tall++;
+          if (Math.abs(simple[i] - fine[i]) > 5) off++;
+        }
+        rough++;
+        expect(a.rough * 2).toBeLessThanOrEqual(a.cuts![0]);
+        expect(off, `${x} ${z}`).toBeLessThanOrEqual(tall * 0.05);
+      }
+    }
+    expect(rough).toBeGreaterThan(2);
+  });
+  it('begins with the towers that are seen from afar, and adds the low buildings one by one', () => {
+    // downtown and the south of it, midtown with the suburbs in the west, the beach
+    for (const [i, j] of [
+      [0, -1],
+      [0, 0],
+      [-1, -1],
+      [1, -1],
+    ]) {
+      const [s, c] = [CELL[3], CELL[2]],
+        [cx, cz] = [i, j].map((v) => (v + 0.5) * s),
+        // blocks reach over the edges of their cells
+        EDGE = 32,
+        [N, M] = [s / Q, c / Q + 2 * EDGE],
+        o = buildChunk(S, map, 3, cx, cz).m!,
+        far = heights(o, o.idx.length, MESH_K[3], s),
+        first = new Float32Array(N * N).fill(-1e3),
+        all = first.slice();
+      for (let b = 0; b < 4; b++)
+        for (let a = 0; a < 4; a++) {
+          const m = buildChunk(S, map, 2, cx + (a - 1.5) * c, cz + (b - 1.5) * c).m;
+          if (!m) continue;
+          const cuts = m.cuts!;
+          for (const [to, n] of [
+            [first, cuts[0]],
+            [all, m.idx.length],
+          ] as const) {
+            const h = heights(m, n, MESH_K[2], M * Q);
+            for (let k = 0; k < h.length; k++) {
+              const x = (a * c) / Q - EDGE + (k % M),
+                z = (b * c) / Q - EDGE + Math.floor(k / M);
+              if (x >= 0 && z >= 0 && x < N && z < N) to[z * N + x] = Math.max(to[z * N + x], h[k]);
+            }
+          }
+          const more = cuts[HOUSES] - cuts[0];
+          if (more > 9000)
+            for (let d = 1; d <= HOUSES; d++)
+              expect(cuts[d] - cuts[d - 1], `${i} ${j} ${a} ${b}`).toBeLessThan(more * 0.2);
+        }
+      let n = 0,
+        off = 0,
+        low = 0;
+      for (let k = 0; k < all.length; k++) {
+        if (all[k] > first[k] + 3) low++;
+        if (Math.max(far[k], first[k]) < -900) continue;
+        n++;
+        if (Math.abs(far[k] - first[k]) > 6) off++;
+      }
+      expect(off / n, `${i} ${j}`).toBeLessThan(0.03);
+      expect(low, `${i} ${j}`).toBeGreaterThan(5000);
     }
   });
 });

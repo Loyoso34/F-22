@@ -17,6 +17,7 @@ import {
   textureLoad,
   twoOutputs,
   uniform,
+  table,
   uniformArray,
   vec2,
   vec4,
@@ -113,7 +114,7 @@ export class Waves {
     this.setState(this.state);
   }
   private build() {
-    const L = uniformArray(PATCH, 'float');
+    const L = table(PATCH, 'float');
     const px = () => floor(screenCoordinate.xy),
       cas = (p: N) => floor(p.x.div(S)),
       loc = (p: N) => vec2(mod(p.x, S), p.y);

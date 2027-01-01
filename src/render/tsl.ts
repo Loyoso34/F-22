@@ -112,6 +112,9 @@ export const {
  */
 export const uniform = (...a: unknown[]): N => t.uniform(...a).setGroup(t.renderGroup);
 export const uniformArray = (...a: unknown[]): N => t.uniformArray(...a).setGroup(t.renderGroup);
+/** A list of values that never change: other than those above it is not copied and compared again for every pass. */
+export const table = (values: unknown[], type: string): N =>
+  Object.assign(uniformArray(values, type), { updateType: 'none' });
 /** So do textures. Otherwise each of the hundreds of cells of a view would have a list of its own of all the textures of its material. */
 const ofPass =
   (make: N) =>

@@ -22,13 +22,16 @@ import {
   toGrid,
   toWorld,
 } from '../src/city/lattice';
-import { MeshBuf, PALETTE, pack, transfer } from '../src/city/mesh';
+import { MeshBuf, PALETTE, POS_K, degree, pack, transfer, weight } from '../src/city/mesh';
+import { unwrap, wrap } from '../src/city/parcel';
 import { LAYER } from '../src/render/shadows';
 import { AIRFIELDS, GATE, PIERS, PITS } from '../src/world/design';
+import { HUB } from '../src/world/hub';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import type { WorldData } from '../src/world/shape';
 import { WorldShape } from '../src/world/shape';
 
+const hub = (a: { id: string }) => a.id === HUB.id;
 let D: WorldData, S: WorldShape, map: BlockMap, golf: Course[];
 beforeAll(async () => {
   const f: Record<string, Uint8Array> = {};
@@ -235,13 +238,41 @@ describe('buildings', () => {
       expect(count[1], g.name).toBeGreaterThan(0);
     }
   });
+  it('of an airfield wait in small parcels and come out as they were', async () => {
+    let raw = 0,
+      small = 0;
+    for (const a of AIRFIELDS)
+      for (const { m } of buildField(a, S).parts) {
+        const p = pack(m),
+          { z, bits, bytes, ...rest } = await wrap(p),
+          { v, idx, ...was } = p,
+          out = await unwrap({ z, bits, count: p.count, total: p.total });
+        expect(rest).toEqual(was);
+        expect(bytes).toBe(weight(p));
+        // compared as bytes: thousands of numbers one by one take the test tool seconds
+        for (const [x, y] of [
+          [v, out.v],
+          [idx, out.idx],
+        ])
+          // prettier-ignore
+          expect(x && Buffer.compare(Buffer.from(x.buffer, x.byteOffset, x.byteLength), Buffer.from(y!.buffer, y!.byteOffset, y!.byteLength))).toBe(x && 0);
+        expect(out.idx?.constructor).toBe(idx?.constructor);
+        raw += bytes;
+        small += z.byteLength;
+      }
+    expect(raw).toBeGreaterThan(4e7);
+    expect(small / raw).toBeLessThan(0.17);
+  });
   it('of an airfield have a version for every distance up to 45 km', () => {
     for (const a of AIRFIELDS) {
       const { parts, lx, lz } = buildField(a, S),
-        near = parts.filter((p) => !p.r0 && parts.some((q) => q.x === p.x && q.z === p.z && q.r === 14000)),
-        whole = parts.find((p) => p.scale)!;
+        // of the large airport some small things belong to no group: nobody can see them from so far away
+        near = parts.filter((p) =>
+          hub(a) ? p.group! >= 0 && !p.least : !p.r0 && parts.some((q) => q.x === p.x && q.z === p.z && q.r === 14000),
+        ),
+        far = parts.filter((p) => p.scale);
       expect(near.length).toBeGreaterThan(0);
-      expect([whole.x, whole.z]).toEqual([lx, lz]);
+      if (!hub(a)) expect(far.map((p) => [p.x, p.z])).toEqual([[lx, lz]]);
       const memory = parts.flatMap((p) => transfer(pack(p.m)));
       expect(new Set(memory).size, 'buffers handed over twice').toBe(memory.length);
       for (const p of near)
@@ -250,11 +281,48 @@ describe('buildings', () => {
             const eye = [p.x + Math.sin(bearing) * d, p.z - Math.cos(bearing) * d],
               shown = parts.filter((q) => {
                 const e = Math.hypot(eye[0] - q.x, eye[1] - q.z);
-                return e < q.r && e >= (q.r0 ?? 0) && (q.scale || (q.x === p.x && q.z === p.z));
+                return e < q.r && e >= (q.r0 ?? 0) && (q.scale ? q.group === p.group : q.x === p.x && q.z === p.z);
               });
             expect(shown.length, `${a.id} ${p.x},${p.z} from ${d.toFixed()} m`).toBeGreaterThan(0);
           }
     }
+  });
+  it('of the large airport show the same one by one as in the large pieces that stand for them', () => {
+    const { parts } = buildField(AIRFIELDS.find(hub)!, S),
+      /** surface and middle of what is drawn at a degree of fullness */
+      sum = (list: typeof parts, d: number) => {
+        const o = [0, 0, 0, 0];
+        for (const { x, z, m, scale = 1 } of list) {
+          const k = scale / POS_K,
+            at = (i: number) => [m.pos[i * 4] * k + x, m.pos[i * 4 + 1] * k, m.pos[i * 4 + 2] * k + z];
+          for (let t = 0; t < m.cuts![d]; t += 3) {
+            const [a, b, c] = [at(m.idx[t]), at(m.idx[t + 1]), at(m.idx[t + 2])],
+              [p, q] = [b, c].map((v) => v.map((w, i) => w - a[i])),
+              s = Math.hypot(p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]) / 2;
+            o[0] += s;
+            for (let i = 0; i < 3; i++) o[i + 1] += ((a[i] + b[i] + c[i]) / 3) * s;
+          }
+        }
+        return o.map((v, i) => (i ? v / o[0] : v));
+      };
+    const large = parts.filter((p) => p.least);
+    expect(large.length).toBeLessThan(9);
+    expect(new Set(large.map((p) => p.group)).size).toBe(large.length);
+    for (const g of large) {
+      const of = parts.filter((p) => p.group === g.group && p !== g);
+      expect(of.length).toBeGreaterThan(0);
+      for (const m2 of [1024, 400, g.least!]) {
+        const d = degree(m2),
+          [one, many] = [sum([g], d), sum(of, d)];
+        expect(g.m.cuts![d]).toBe(of.reduce((s, p) => s + p.m.cuts![d], 0));
+        if (!many[0]) continue;
+        expect(one[0] / many[0]).toBeCloseTo(1, 2);
+        for (let i = 1; i < 4; i++) expect(Math.abs(one[i] - many[i])).toBeLessThan(0.1);
+      }
+      // everything that is large enough is in one of them
+      expect(g.m.tris * 3).toBe(of.reduce((s, p) => s + p.m.cuts![degree(g.least!)], 0));
+    }
+    for (const p of parts) if (p.r === 14000 && !(p.group! >= 0)) expect(p.m.cuts![degree(large[0].least!)]).toBe(0);
   });
   it('get materials and colours that exist, in the whole city and at the golf clubs', () => {
     const use = MeshBuf.prototype.use,

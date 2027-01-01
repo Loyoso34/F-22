@@ -1,5 +1,6 @@
 import type * as THREE from 'three/webgpu';
 import { smaller } from './mips';
+import type { Placed } from './graph';
 import type { N } from './tsl';
 
 /**
@@ -14,8 +15,8 @@ const NOTHING = 0,
   ALL = 2,
   OWN = 4; // the parameters of the object
 interface Drawn {
-  seen?: { m: Float64Array; stamp: number; edits: number; shape?: object };
-  object: THREE.Object3D;
+  seen?: { m: Float64Array; at?: number; stamp: number; edits: number; shape?: object };
+  object: Placed;
   geometry: object;
   getVertexBuffers(): { version: number }[];
   getNodeBuilderState(): {
@@ -78,13 +79,16 @@ export class Observer {
         }
       }
     }
-    const s = (o.seen ??= { m: new Float64Array(16), stamp: -1, edits: -1 }),
-      e = o.object.matrixWorld.elements;
+    const s = (o.seen ??= { m: new Float64Array(16), at: undefined, stamp: -1, edits: -1 }),
+      { at } = o.object;
     if (s.stamp !== this.stamp) {
       s.stamp = this.stamp;
       kind = ALL;
     }
     if (this.restless) return kind | OWN;
+    if (at !== undefined && at === s.at) return kind;
+    s.at = at;
+    const e = o.object.matrixWorld.elements;
     for (let i = 0; i < 16; i++)
       if (e[i] !== s.m[i]) {
         s.m.set(e);

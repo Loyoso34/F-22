@@ -70,8 +70,12 @@ export class RenderEngine {
   /** hooks run after shadows, right before the main pass */
   readonly beforeMain: ((r: THREE.WebGPURenderer) => void)[] = [];
   /** Says what kind of picture the country is drawn into next, see `Sight`. */
-  readonly view = (width: number, angle: number, stretch = 1) => {
-    Object.assign(this.seen.sight, { width, angle, stretch });
+  readonly view = (width: number, angle: number, stretch = 1, shore = false) => {
+    const { sight } = this.seen;
+    sight.width = width;
+    sight.angle = angle;
+    sight.stretch = stretch;
+    sight.shore = shore;
   };
   readonly onOrigin: ((o: V3) => void)[] = [];
   moonLight = 0;
@@ -375,6 +379,7 @@ export class RenderEngine {
       ground: this.ground,
       world: this.worldShadows,
       turn: this.frameNo,
+      mirror: this.mirror.drew,
       force: cut,
       send: this.send,
       view: this.view,

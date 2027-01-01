@@ -8,11 +8,15 @@ import { makeDetail } from '../world/detail';
 import { makeChart } from '../world/chart';
 import { AIRFIELDS } from '../world/design';
 import { buildField } from '../airfield/build';
+import type { FieldSent } from '../airfield/build';
 import { pack, transfer } from '../city/mesh';
+import { unwrap, wrap } from '../city/parcel';
+import type { Parcel } from '../city/parcel';
 import { BlockMap } from '../city/lattice';
 import { useRoads } from '../city/corridor';
 import { CityPainter } from '../city/paint';
-import { buildChunk } from '../city/chunk';
+import { buildChunk, buildTown } from '../city/chunk';
+import { floor } from '../city/towers/town';
 import { makeLeaves } from '../nature/leaves';
 import { plantCell } from '../nature/place';
 import { buildBridge, buildRoad } from '../city/roadmesh';
@@ -39,7 +43,7 @@ self.onmessage = async (e: MessageEvent<InitMsg | Job>) => {
   if (waiting) waiting.push(m);
   else run(m);
 };
-function run(j: Job) {
+async function run(j: Job) {
   const t0 = performance.now();
   try {
     if (j.kind === 'tile') {
@@ -65,6 +69,10 @@ function run(j: Job) {
     } else if (j.kind === 'skyline') {
       const t = skyline(S, j.x as number, j.y as number, j.z as number);
       post({ id: j.id, t, ms: performance.now() - t0 }, [t.buffer]);
+    } else if (j.kind === 'town') {
+      const map = buildTown(S, blocks),
+        ground = floor(S, painter);
+      post({ id: j.id, map, ground, ms: performance.now() - t0 }, [map.buffer, ground.buffer]);
     } else if (j.kind === 'detail') {
       const d = makeDetail();
       post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.a.buffer, d.b.buffer, d.c.buffer]);
@@ -85,7 +93,8 @@ function run(j: Job) {
       const d = plantCell(S, blocks, j.cx as number, j.cz as number);
       post({ id: j.id, ...d, ms: performance.now() - t0 }, [d.pos.buffer, d.aux.buffer]);
     } else if (j.kind === 'road' || j.kind === 'bridge') {
-      const d = (j.kind === 'road' ? buildRoad : buildBridge)(S, j.path as number, j.n as number, j.lod as number),
+      const [path, n, lod] = [j.path, j.n, j.lod] as number[],
+        d = j.kind === 'road' ? buildRoad(S, path, n, lod, j.count as number) : buildBridge(S, path, n, lod),
         m = d.m && pack(d.m);
       post({ id: j.id, ...d, m, ms: performance.now() - t0 }, [
         d.lights.buffer,
@@ -109,15 +118,25 @@ function run(j: Job) {
           AIRFIELDS.find((a) => a.id === j.field)!,
           S,
         ),
-        parts = d.parts.map((p) => ({ ...p, m: pack(p.m) })),
-        decals = d.decals.map((p) => ({ ...p, m: pack(p.m) }));
+        decals = d.decals.map((p) => ({ ...p, m: pack(p.m) })),
+        parts: FieldSent['parts'] = [];
+      // one after the other: each is let go before the next one takes its room
+      for (const p of d.parts.splice(0)) parts.push({ ...p, m: await wrap(pack(p.m)) });
       post({ id: j.id, ...d, parts, decals, ms: performance.now() - t0 }, [
         d.sdf.buffer,
         d.glow.buffer,
         d.lights.buffer,
+        d.signals.buffer,
         ...d.wires.map((w) => w.w.buffer),
-        ...[...parts, ...decals].flatMap((p) => transfer(p.m)),
+        ...parts.map((p) => p.m.z.buffer),
+        ...decals.flatMap((p) => transfer(p.m)),
       ]);
+    } else if (j.kind === 'open') {
+      const m = await unwrap(j.m as Parcel);
+      post(
+        { id: j.id, ...m, ms: performance.now() - t0 },
+        [m.v, m.idx].flatMap((a) => (a ? [a.buffer] : [])),
+      );
     }
   } catch (x) {
     post({ id: j.id, error: String((x as Error)?.stack ?? x) });

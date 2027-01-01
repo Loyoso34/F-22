@@ -54,7 +54,7 @@ function patchFetch(binary) {
 
 const about =
   'PROJECT RAPTOR: a flight simulator of the F-22A Raptor for a phone held sideways, played with both thumbs: throttle on ' +
-  'the left, stick on the right. Thirteen flights over one large fictional world with a coastal city, islands, mountains, ' +
+  'the left, stick on the right. Fifteen flights over one large fictional world with a coastal city, islands, mountains, ' +
   'canyons and desert; nine cameras, a full cockpit, day and night, weather, replay. English and Turkish. A flight sim game.';
 const title = '<title>PROJECT RAPTOR</title>',
   page = readFileSync(join(out, 'index.html'), 'utf8');

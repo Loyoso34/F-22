@@ -9,6 +9,34 @@ import type { PatchList } from './quadtree';
 
 /** Quads per patch side. Rugged ground and coasts use four patches per tile instead of one: tiny triangles are what multisampling pays for. */
 export const GRID = 16;
+/**
+ * Triangles for a mirror image, which is drawn small: half as many quads each way and no skirt. Along the rim all vertices stay in use, so
+ * that patches of different sizes still meet.
+ */
+function coarser(I: number[]) {
+  const n = GRID + 1,
+    m = GRID / 2 - 1,
+    at = (i: number, j: number) => j * n + i;
+  for (let j = 0; j <= m; j++)
+    for (let i = 0; i <= m; i++) {
+      const x = i * 2,
+        z = j * 2,
+        loop = [
+          at(x, z),
+          i ? -1 : at(x, z + 1),
+          at(x, z + 2),
+          j < m ? -1 : at(x + 1, z + 2),
+          at(x + 2, z + 2),
+          i < m ? -1 : at(x + 2, z + 1),
+          at(x + 2, z),
+          j ? -1 : at(x + 1, z),
+        ],
+        // a fan around a corner that has no vertex of the rim next to it
+        from = ((i + j) & 1 ? [2, 6, 0, 4] : [0, 4, 2, 6]).find((k) => loop[(k + 7) % 8] < 0 && loop[(k + 1) % 8] < 0)!,
+        p = [...loop.slice(from), ...loop.slice(0, from)].filter((q) => q >= 0);
+      for (let k = 1; k < p.length - 1; k++) I.push(p[0], p[k], p[k + 1]);
+    }
+}
 /** Grid of GRID x GRID quads on 0..1 with an optional skirt (third component 1 marks skirt vertices). */
 function gridGeometry(skirt: boolean): THREE.InstancedBufferGeometry {
   const g = new THREE.InstancedBufferGeometry(),
@@ -46,15 +74,19 @@ function gridGeometry(skirt: boolean): THREE.InstancedBufferGeometry {
     edge((k) => k * n, true);
     edge((k) => k * n + n - 1, false);
   }
+  const fine = I.length;
+  if (skirt) coarser(I);
   g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(P), 3));
   g.setIndex(new THREE.BufferAttribute(new Uint16Array(I), 1));
   g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity);
+  g.setDrawRange(0, fine);
   return g;
 }
 /** Instanced patches: geometry plus the shader functions that place their vertices. */
 export class PatchMesh {
   readonly geometry: THREE.InstancedBufferGeometry;
   private readonly buf: THREE.InstancedInterleavedBuffer;
+  private readonly fine: number;
   constructor(
     readonly list: PatchList,
     skirt: boolean,
@@ -63,6 +95,13 @@ export class PatchMesh {
     const b = (this.buf = new THREE.InstancedInterleavedBuffer(list.data, STRIDE, 1));
     for (let i = 0; i < 4; i++) g.setAttribute('i' + i, new THREE.InterleavedBufferAttribute(b, 4, i * 4));
     g.instanceCount = 0;
+    this.fine = g.drawRange.count;
+  }
+  /** Takes the triangles for a mirror image from now on, or those for the picture itself. */
+  view(mirror: boolean) {
+    const { fine, geometry: g } = this;
+    if (mirror) g.setDrawRange(fine, g.index!.count - fine);
+    else g.setDrawRange(0, fine);
   }
   sync() {
     this.geometry.instanceCount = this.list.count;

@@ -193,6 +193,8 @@ export class LightSprites {
         .mul(2.0e-4)
         .mul(exp(d.mul(this.haze).negate()))
         .mul(this.gain)
+        // approach path lights burn at full power by day; a pixel covers more than the eye resolves, which makes up for the rest
+        .mul(select(m.equal(LM.PAPI), mix(float(8), float(1), F.night), float(1)))
         .toVar(); // illuminance at the eye, in radiance units
       // the lamp itself, never smaller than about a pixel, and the light it scatters in the eye: a veil that falls with the square of the angle (CIE disability glare, 10 E / angle^2)
       const px = F.pixel,

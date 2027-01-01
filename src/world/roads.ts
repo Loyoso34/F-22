@@ -5,7 +5,7 @@
 import { clamp, lerp, sat, smooth, hyp } from '../core/math';
 import { AIRFIELDS, ROADS } from './design';
 
-export type PathKind = 'freeway' | 'causeway' | 'rural' | 'ramp';
+export type PathKind = 'freeway' | 'causeway' | 'rural' | 'ramp' | 'loop';
 export interface Bridge {
   i0: number;
   i1: number;
@@ -41,6 +41,8 @@ export interface Path {
   gaps: [number, number, number][];
   /** share of the usual traffic */
   flow: number;
+  /** samples between which it runs level on columns, and its altitude there */
+  deck?: { i0: number; i1: number; h: number };
 }
 export const STEP = 20;
 /** How far a cutting reaches into the mouth of a tunnel, in metres. The portal covers what lies open. */
@@ -171,6 +173,9 @@ export class RoadNet {
       p.flow = r.flow ?? 1;
       if (main) joins.push({ p, main });
       if (r.open) crossings.push({ p, at: r.open });
+      const spot = (q: readonly number[]) => foot(p, q[0] * 1000, q[1] * 1000);
+      if (r.deck) p.deck = { i0: spot(r.deck.from).i, i1: spot(r.deck.to).i + 1, h: r.deck.h };
+      if (r.kerb) for (const side of r.deck ? [1] : [1, -1]) p.gaps.push([spot(r.kerb[0]).s, spot(r.kerb[1]).s, side]);
       if (r.gate) gates.push(p);
       for (const b of r.bridges ?? [])
         p.bridges.push({
@@ -294,7 +299,7 @@ export class RoadNet {
   private trim() {
     const out: { b: Path; end: 0 | 1; a: Path; ia: number }[] = [];
     for (const b of this.paths) {
-      if (b.kind === 'rural') continue;
+      if (b.kind === 'rural' || b.kind === 'loop') continue;
       for (const end of [0, 1] as const) {
         const i = end ? b.n - 1 : 0;
         for (const a of this.paths) {
@@ -359,6 +364,7 @@ export class RoadNet {
                 : Math.pow(Math.sin(Math.PI * t), 0.6);
           need[i] = Math.max(need[i], lerp(p.wet[i] ? 5 : 1.5, b.h, k));
         }
+      if (p.deck) need.fill(p.deck.h, p.deck.i0, p.deck.i1 + 1);
       // follow the ground, then rise where something must be cleared, within the permitted gradient
       const blur = (a: Float64Array, r: number) => {
         const o = a.slice();

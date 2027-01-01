@@ -80,10 +80,10 @@ export function hangar(
     b.box(px, hd + 0.35 + (k % 3) * 0.32, lw * 0.99, 0.26, 0.1, eave * 0.95, true);
     b.use(MAT.GLASS, 23, 3, 40);
     b.quad(
-      [px - lw * 0.36, eave * 0.7, hd + 0.5 + (k % 3) * 0.32],
-      [px + lw * 0.36, eave * 0.7, hd + 0.5 + (k % 3) * 0.32],
-      [px + lw * 0.36, eave * 0.86, hd + 0.5 + (k % 3) * 0.32],
-      [px - lw * 0.36, eave * 0.86, hd + 0.5 + (k % 3) * 0.32],
+      [px - lw * 0.36, eave * 0.7, hd + 0.53 + (k % 3) * 0.32],
+      [px + lw * 0.36, eave * 0.7, hd + 0.53 + (k % 3) * 0.32],
+      [px + lw * 0.36, eave * 0.86, hd + 0.53 + (k % 3) * 0.32],
+      [px - lw * 0.36, eave * 0.86, hd + 0.53 + (k % 3) * 0.32],
     );
   }
   dark(lit, 42, MAT.SLAB);

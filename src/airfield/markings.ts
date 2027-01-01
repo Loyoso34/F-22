@@ -2,9 +2,64 @@
 import { DEG, hyp } from '../core/math';
 import { MeshBuf } from '../city/mesh';
 import { HEAVIES, LAKE_RUNWAY, LINE, ROSE, SPOTS } from '../world/design';
+import { HUB } from '../world/hub';
 import { supportLines } from './support';
 import type { Airfield } from '../world/design';
 import type { FieldBuild } from './build';
+
+/** How far from the middle line of a runway a taxi line runs along it, in metres. */
+const BESIDE = 0.9;
+/**
+ * Middle line of a fast exit as it is painted and lit: first beside the middle line of the runway, away from it in one long bend, and at the
+ * other end into the taxiway in a second one.
+ */
+export function exitLine(a: Airfield, t: Airfield['taxiways'][number]): number[][] {
+  const P = t.pts.map((p) => [p[0] * 1000, p[1] * 1000]),
+    n = P.length - 1,
+    [e, o] = [P[n], P[n - 1]],
+    l = hyp(e[0] - o[0], e[1] - o[1]),
+    u = [(e[0] - o[0]) / l, (e[1] - o[1]) / l],
+    // direction of the taxiway in which it ends
+    v =
+      a.taxiways
+        .flatMap((w) => w.pts.slice(1).map((q, i) => [w.pts[i][0], w.pts[i][1], q[0], q[1]].map((m) => m * 1000)))
+        .filter((q) => {
+          const m = hyp(q[2] - q[0], q[3] - q[1]);
+          return Math.abs((e[0] - q[0]) * (q[3] - q[1]) - (e[1] - q[1]) * (q[2] - q[0])) / m < 1;
+        })
+        .map((q) => {
+          const m = hyp(q[2] - q[0], q[3] - q[1]) * Math.sign((q[2] - q[0]) * u[0] + (q[3] - q[1]) * u[1] || 1);
+          return [(q[2] - q[0]) / m, (q[3] - q[1]) / m];
+        })
+        .find((q) => q[0] * u[0] + q[1] * u[1] < 0.99) ?? u,
+    out: number[][] = [],
+    /** from the direction `f` into the direction `g`, around the corner `c`, which lies `R` metres from both ends */
+    bend = (c: number[], f: number[], g: number[], R: number, k: number) => {
+      for (let i = 0; i <= k; i++) {
+        const m = i / k,
+          [x, y] = [R * (1 - m) ** 2, R * m * m];
+        out.push([c[0] - f[0] * x + g[0] * y, c[1] - f[1] * x + g[1] * y]);
+      }
+    };
+  // along the runway in the direction in which one leaves it, and to the side of the exit
+  const r = a.runways.find((q) => {
+      const h = q.hdg * DEG;
+      return Math.abs((P[0][0] - q.x * 1000) * Math.cos(h) + (P[0][1] - q.z * 1000) * Math.sin(h)) < 1;
+    })!,
+    h = r.hdg * DEG,
+    k = Math.sign(u[0] * Math.sin(h) - u[1] * Math.cos(h)),
+    d = [Math.sin(h) * k, -Math.cos(h) * k],
+    c = u[0] * d[0] + u[1] * d[1],
+    s = Math.sqrt(1 - c * c),
+    q = [(u[0] - d[0] * c) / s, (u[1] - d[1] * c) / s],
+    m = ((e[0] - P[0][0]) * q[0] + (e[1] - P[0][1]) * q[1] - BESIDE) / s,
+    corner = [e[0] - u[0] * m, e[1] - u[1] * m],
+    R = 100;
+  out.push([corner[0] - d[0] * (R + 60), corner[1] - d[1] * (R + 60)]);
+  bend(corner, d, u, R, 16);
+  bend(e, u, v, 62, 12);
+  return out;
+}
 
 /** Yellow taxi lines, hold-short bars and service-road edges as line decals. */
 export function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: number) => number) {
@@ -22,24 +77,52 @@ export function lines(a: Airfield, out: FieldBuild['decals'], D: (x: number, z: 
         );
       });
   const line = (p: number[], q: number[], w: number, col: number, dash = 0) =>
-    decalLine(b, [p[0] - ox, p[1] - oz], [q[0] - ox, q[1] - oz], w, col, dash);
+      longLine(b, [p[0] - ox, p[1] - oz], [q[0] - ox, q[1] - oz], w, col, dash),
+    /** on the blast pad behind the end of a runway */
+    behind = (x: number, z: number) =>
+      a.runways.some((r) => {
+        const t = r.hdg * DEG,
+          dx = x - r.x * 1000,
+          dz = z - r.z * 1000;
+        return (
+          Math.abs(dx * Math.sin(t) - dz * Math.cos(t)) > r.len / 2 - 1 &&
+          Math.abs(dx * Math.cos(t) + dz * Math.sin(t)) < r.wid / 2
+        );
+      });
+  /** on the middle line of a runway */
+  const middle = (x: number, z: number) =>
+    a.runways.some((r) => {
+      const t = r.hdg * DEG;
+      return Math.abs((x - r.x * 1000) * Math.cos(t) + (z - r.z * 1000) * Math.sin(t)) < 1 && onRunway(x, z, 0);
+    });
   for (const t of a.taxiways) {
     const P = t.pts.map((p) => [p[0] * 1000, p[1] * 1000]);
-    for (let i = 1; i < P.length; i++) line(P[i - 1], P[i], 0.22, 28);
+    if (t.rapid) {
+      const q = exitLine(a, t);
+      for (let i = 1; i < q.length; i++) line(q[i - 1], q[i], 0.22, 28);
+    } else for (let i = 1; i < P.length; i++) line(P[i - 1], P[i], 0.22, 28);
     // curved leads where a stub meets a crossing line
-    for (const [e, o] of [
-      [P[0], P[1]],
-      [P[P.length - 1], P[P.length - 2]],
-    ]) {
+    for (const [e, o] of t.rapid
+      ? []
+      : [
+          [P[0], P[1]],
+          [P[P.length - 1], P[P.length - 2]],
+        ]) {
       const l = hyp(o[0] - e[0], o[1] - e[1]),
         u = [(o[0] - e[0]) / l, (o[1] - e[1]) / l],
-        R = Math.min(34, l * 0.45);
+        R = Math.min(34, l * 0.45),
+        // on a runway the line ends beside the middle line and runs on along it
+        off = a.id === HUB.id && middle(e[0], e[1]) ? BESIDE : 0,
+        n = a.id === HUB.id ? 14 : 8;
       for (const s of [-1, 1]) {
         let last: number[] | null = null;
-        for (let k = 0; k <= 8; k++) {
-          const th = (k / 8) * Math.PI * 0.5,
-            x = e[0] + u[0] * R * (1 - Math.sin(th)) - u[1] * s * R * (1 - Math.cos(th)),
-            z = e[1] + u[1] * R * (1 - Math.sin(th)) + u[0] * s * R * (1 - Math.cos(th));
+        if (behind(e[0] - u[1] * s * R, e[1] + u[0] * s * R)) continue;
+        for (let k = 0; k <= (off ? n + 1 : n); k++) {
+          const th = (Math.min(k, n) / n) * Math.PI * 0.5,
+            f = off + (R - off) * (1 - Math.sin(th)),
+            r = R * (1 - Math.cos(th)) + (k > n ? 60 : 0),
+            x = e[0] + u[0] * f - u[1] * s * r,
+            z = e[1] + u[1] * f + u[0] * s * r;
           if (last && D(x, z) > 2) line(last, [x, z], 0.22, 28);
           last = [x, z];
         }
@@ -194,8 +277,18 @@ function lakeBed(out: FieldBuild['decals']) {
   });
 }
 
-/** A painted line of constant width; the material widens it to at least a pixel. Coordinates relative to the buffer origin. */
-export function decalLine(b: MeshBuf, p: number[], q: number[], w: number, col: number, dash = 0, y = 0) {
+/** `decalLine` in pieces short enough to follow the curve of the earth: in the middle of a long one the paint would lie below the ground. */
+export function longLine(b: MeshBuf, p: number[], q: number[], w: number, col: number, dash = 0) {
+  const l = hyp(q[0] - p[0], q[1] - p[1]),
+    per = dash / 10 || 1,
+    s = Math.floor(360 / per) * per;
+  for (let a = 0; a < l - 1e-3; a += s) {
+    const at = (t: number) => [p[0] + ((q[0] - p[0]) * t) / l, p[1] + ((q[1] - p[1]) * t) / l];
+    decalLine(b, at(a), at(Math.min(l, a + s)), w, col, dash);
+  }
+}
+/** A painted line, `w` wide where it begins and `e` where it ends; the material widens it to at least a pixel. Coordinates relative to the buffer origin. */
+export function decalLine(b: MeshBuf, p: number[], q: number[], w: number, col: number, dash = 0, y = 0, e = w) {
   const l = hyp(q[0] - p[0], q[1] - p[1]) || 1,
     nx = -(q[1] - p[1]) / l,
     nz = (q[0] - p[0]) / l;
@@ -203,8 +296,8 @@ export function decalLine(b: MeshBuf, p: number[], q: number[], w: number, col: 
   b.use(0, col, 0, dash);
   const k = b.nv;
   b.v(p[0], y, p[1], nx, 0, nz, w * 10, 0);
-  b.v(q[0], y, q[1], nx, 0, nz, w * 10, l);
-  b.v(q[0], y, q[1], -nx, 0, -nz, w * 10, l);
+  b.v(q[0], y, q[1], nx, 0, nz, e * 10, l);
+  b.v(q[0], y, q[1], -nx, 0, -nz, e * 10, l);
   b.v(p[0], y, p[1], -nx, 0, -nz, w * 10, 0);
   b.tri(k, k + 1, k + 2);
   b.tri(k, k + 2, k + 3);

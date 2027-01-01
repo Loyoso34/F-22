@@ -260,6 +260,7 @@ export class Session {
     e.camAbs[2] = z;
     env.hours = o.time ?? p.time;
     env.set(o.weather ?? p.weather, 0);
+    if (p.air) env.tune(p.air);
     sim.ac.tempOffset = env.now.dT;
     sim.ap.off(sim.ac);
     sim.ac.init({
@@ -300,7 +301,12 @@ export class Session {
   /** Streaming state around the camera, 0..1. */
   get ready() {
     const { w, e } = this,
-      n = (this.city?.loading ?? 0) + (this.roads?.loading ?? 0) + (this.forest?.loading ?? 0);
+      n =
+        (this.city?.loading ?? 0) +
+        (this.roads?.loading ?? 0) +
+        (this.forest?.loading ?? 0) +
+        this.fields.loading +
+        this.kit.town.loading;
     if (w.tree.loading) return w.tree.progress;
     return n || w.shade.pending(e.camAbs, e.light.dir.value) ? 0.99 : 1;
   }
@@ -309,7 +315,7 @@ export class Session {
   get stage(): 'terrain' | 'city' | 'woods' | 'shade' | null {
     return this.w.tree.loading
       ? 'terrain'
-      : (this.city?.loading ?? 0) + (this.roads?.loading ?? 0)
+      : (this.city?.loading ?? 0) + (this.roads?.loading ?? 0) + this.fields.loading + this.kit.town.loading
         ? 'city'
         : this.forest?.loading
           ? 'woods'
@@ -400,7 +406,8 @@ export class Session {
       });
     for (const f of this.followers) f.update(v, this, fdt, live);
     w.update(dt, this.time);
-    e.mirror.seen = w.watery || (e.frame.wet.value as number) > 0.02;
+    e.mirror.shore = (e.frame.wet.value as number) <= 0.02;
+    e.mirror.seen = w.watery || !e.mirror.shore;
     if (draw) e.render(dt, this.time);
   }
   /** Height of the water around the camera, looked up now and then. */

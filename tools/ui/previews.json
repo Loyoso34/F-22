@@ -9,7 +9,9 @@
   {"name": "airshow", "args": {"preset": "airshow", "run": 9.4, "script": [{"t": 0, "thrL": 0.8, "thrR": 0.8}, {"t": 7.0, "thrL": 1, "thrR": 1, "roll": 1}, {"t": 7.5, "roll": 0, "pitch": 0.2}, {"t": 7.95, "pitch": 1}], "body": [-9.0, 6.5, -13.5, 0, 0.2, -1.0, 46]}},
   {"name": "sunset", "args": {"preset": "sunset", "run": 2, "body": [-6.5, 2.2, 15.5, 0.4, 0.4, 0, 46]}},
   {"name": "night", "args": {"preset": "night", "run": 4, "script": [{"t": 0, "thrL": 1, "thrR": 1}], "body": [-7.5, 2.6, 16.0, 0.4, 0.2, -3.0, 46]}},
-  {"name": "skyline", "args": {"preset": "skyline", "run": 3, "body": [7.5, 1.6, 15.0, -0.8, 0.6, -3.0, 44]}},
+  {"name": "skyline", "args": {"preset": "skyline", "run": 18, "body": [-9.5, 3.0, 12.0, 2.0, 0.2, -6.0, 48]}},
   {"name": "islands", "args": {"preset": "islands", "run": 2.0, "script": [{"t": 0, "roll": -0.5}, {"t": 0.35, "roll": 0, "pitch": 0.15}], "body": [6.5, 5.5, 15.0, 0, -0.2, -2.0, 48]}},
-  {"name": "coastal", "args": {"preset": "coastal", "run": 3, "body": [-10.6, 1.9, -13.4, 0, 0.3, -2.6, 46]}}
+  {"name": "coastal", "args": {"preset": "coastal", "run": 3, "body": [-10.6, 1.9, -13.4, 0, 0.3, -2.6, 46]}},
+  {"name": "arrival", "args": {"preset": "arrival", "run": 60, "body": [10.0, 3.2, -17.0, -1.0, 0.4, 2.0, 44]}},
+  {"name": "departure", "args": {"preset": "departure", "run": 17, "script": [{"t": 0, "thrL": 1, "thrR": 1}, {"t": 6.2, "pitch": 0.5}, {"t": 9, "pitch": 0.1}, {"t": 9.4, "gearDown": false}], "sw": {"pbrake": false}, "body": [9.0, 4.4, 12.5, -3.0, -1.2, -4.0, 50]}}
 ]

@@ -45,6 +45,8 @@ class ShadowMap {
   readonly radius = uniform(1);
   readonly range = uniform(1);
   valid = uniform(0);
+  /** triangles in it */
+  drew = 0;
   /** where the grid of texels lies, in metres along `right` and `up` */
   private gx = 0;
   private gy = 0;
@@ -119,14 +121,29 @@ class ShadowMap {
 }
 const _v = new THREE.Vector3();
 
+/**
+ * Is map number `i` of the country drawn in this picture? The first always, the second every n-th and the third every 2n-th time, none of
+ * them together with another or with the water mirror, which is drawn in the pictures 0, n, 2n, ... So no picture takes much longer than
+ * the next. With n = 2 there is one place too few: the third map goes with the mirror as long as that is `idle`, otherwise it takes every
+ * other turn of the second.
+ */
+export function due(i: number, turn: number, n: number, idle: boolean): boolean {
+  const at = turn % (2 * n);
+  if (i === 0) return true;
+  if (i === 1) return at % n === 1 % n && (n !== 2 || idle || at === 1);
+  return at === (n > 2 || (n === 2 && idle) ? 2 : 2 * n - 1);
+}
+
 /** Aircraft map plus three world cascades. */
 export class Shadows {
   readonly air: ShadowMap;
   readonly cascades: ShadowMap[];
   private readonly radii = [55, 330, 2400];
   private readonly at = [0, 0];
-  /** the two wider maps are redrawn every n-th and 2n-th frame, and not in the same as the water mirror, so that all take about as long */
+  /** the rhythm of the two wider maps, see `due` */
   every = 2;
+  /** the mirror has next to nothing to draw */
+  private idle = false;
   readonly strength = uniform(1);
   /** silhouette of the aircraft seen from the light, with mips */
   private readonly mask = makeTarget(MASK, MASK, {
@@ -313,6 +330,8 @@ export class Shadows {
       world: boolean;
       /** number of the picture */
       turn: number;
+      /** triangles in the last water mirror, 0 as long as none is drawn */
+      mirror: number;
       force?: boolean;
       send: () => void;
       /** see `RenderEngine.view` */
@@ -335,8 +354,10 @@ export class Shadows {
       for (const c of this.cascades) c.valid.value = 0;
       return;
     }
-    this.cascades.forEach((c, i) => {
-      if (!o.force && i > 0 && o.turn % (i * this.every) !== Math.min(i, this.every - 1)) return;
+    const { every, cascades } = this;
+    if (o.turn % (2 * every) === 0) this.idle = o.mirror * 4 < cascades[1].drew;
+    cascades.forEach((c, i) => {
+      if (!o.force && !due(i, o.turn, every, this.idle)) return;
       const R = this.radii[i],
         ctr = _c.copy(o.cam).addScaledVector(_h.set(o.fwd.x, 0, o.fwd.z).normalize(), R * 0.62);
       // where the things are that cast shadows: near the ground there, however high the camera or the country is
@@ -344,7 +365,9 @@ export class Shadows {
       c.fit(ctr, R, R * 2.6 + 700, o.light, true);
       o.send();
       o.view((2 * R) / c.size, 0);
+      const n = r.info.render.triangles;
       draw(r, c.rt, scene, c.cam);
+      c.drew = r.info.render.triangles - n;
       c.valid.value = 1; // all maps are drawn with the same materials and buffers
     });
   }

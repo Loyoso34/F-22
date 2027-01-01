@@ -1,8 +1,9 @@
 import { DEG } from '../core/math';
 import type { CamMode } from '../camera/rig';
 import type { Waypoint } from '../hud/data';
-import type { WeatherId } from '../weather/environment';
+import type { Weather, WeatherId } from '../weather/environment';
 import { LINE } from '../world/design';
+import { HUB } from '../world/hub';
 
 export type PresetId =
   | 'cold'
@@ -17,7 +18,9 @@ export type PresetId =
   | 'night'
   | 'skyline'
   | 'islands'
-  | 'coastal';
+  | 'coastal'
+  | 'arrival'
+  | 'departure';
 export interface Preset {
   id: PresetId;
   /** position in km, height in m (above ground when agl), heading in degrees */
@@ -35,6 +38,8 @@ export interface Preset {
   fuel: number;
   time: number;
   weather: WeatherId;
+  /** where this flight differs from that weather: its wind may have to come from another side */
+  air?: Partial<Weather>;
   /** only for a flight that goes on where it was left, see `cameraOf` */
   camera?: CamMode;
   route: Waypoint[];
@@ -259,12 +264,50 @@ export const PRESETS: Preset[] = [
     weather: 'fair',
     route: [W('Meridian South', 8.0, 3.5), W('Key Solano', 6.6, 12), W('Land\u2019s End', 9.6, 63.5)],
   },
+  {
+    id: 'arrival',
+    x: 0,
+    z: 0,
+    alt: 0,
+    hdg: 270,
+    speed: 162,
+    gamma: -3,
+    gear: true,
+    fuel: 0.35,
+    time: 9.6,
+    weather: 'fair',
+    air: { from: 280, swell: 0.6 },
+    sunlit: true,
+    route: [W('Runway 27L', -2.7, -5.0)],
+  },
+  {
+    id: 'departure',
+    x: -6.15,
+    z: -5.0,
+    alt: 0,
+    agl: true,
+    hdg: 90,
+    speed: 0,
+    gear: true,
+    fuel: 0.6,
+    time: 16.8,
+    weather: 'fair',
+    sunlit: true,
+    route: [
+      W('Downtown', 0.8, -0.4),
+      W('Meridian Beach', 8.6, -4.5),
+      W('Halcyon Gate', 8.2, -9.9),
+      W('Meridian Intl', -4.35, -5.0),
+    ],
+  },
 ];
-{
-  // a stabilised three degree approach, 7.4 km from the threshold of runway 09R
-  const p = PRESETS.find((q) => q.id === 'landing')!,
-    d = 7.4;
-  p.x = 12.3 - d;
-  p.z = -14.6;
-  p.alt = 3.4 + 1.8 + (d * 1000 + 300) * Math.tan(3 * DEG);
+// stabilised three degree approaches: 7.4 km from the threshold of runway 09R of the air base, 6.4 km from that of 27L beside the city
+for (const [id, x, z, dir, elev, d] of [
+  ['landing', 12.3, -14.6, 1, 3.4, 7.4],
+  ['arrival', -2.7, -5.0, -1, HUB.elev, 6.4],
+] as const) {
+  const p = PRESETS.find((q) => q.id === id)!;
+  p.x = x - dir * d;
+  p.z = z;
+  p.alt = elev + 1.8 + (d * 1000 + 300) * Math.tan(3 * DEG);
 }

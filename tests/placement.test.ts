@@ -3,7 +3,7 @@
 import { readFileSync } from 'node:fs';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { buildField } from '../src/airfield/build';
-import { SDF_CELL, fieldFrame } from '../src/airfield/surface';
+import { SDF_CELL, fieldFrame, fieldSdf } from '../src/airfield/surface';
 import { CELL, MESH_K, SOLID_N, buildChunk } from '../src/city/chunk';
 import { corridor, roadside, useRoads } from '../src/city/corridor';
 import { SITES } from '../src/city/harbour';
@@ -28,7 +28,9 @@ import { DEG } from '../src/core/math';
 import { plantCell } from '../src/nature/place';
 import { SIZE } from '../src/nature/species';
 import { LIGHT_STRIDE, LM } from '../src/render/lights';
+import { SURF } from '../src/sim/gear';
 import { AIRFIELDS, obstacleLimit } from '../src/world/design';
+import { simWorld } from '../src/world/ground';
 import { WORLD_FILES, decodeWorld } from '../src/world/protocol';
 import { SEC } from '../src/world/roads';
 import { WorldShape } from '../src/world/shape';
@@ -112,7 +114,9 @@ describe('trees', () => {
           if (
             Math.abs(dx * q + dz * r) < s[i + 3] &&
             Math.abs(-dx * r + dz * q) < s[i + 4] &&
-            s[i + 5] < t[j + 1] + 2
+            s[i + 5] < t[j + 1] + 2 &&
+            // those of a roof garden stand on the building, behind its parapet
+            s[i + 6] > t[j + 1] + 1.3
           ) {
             bad.building++;
             break;
@@ -282,9 +286,14 @@ describe('the city', () => {
               [r.x * 1000 + ux * (r.len / 2 + s) - uz * q, r.z * 1000 + uz * (r.len / 2 + s) + ux * q] as const;
           zones++;
           expect(obstacleLimit(...at(300, 0))).toBe(-Infinity);
-          expect(obstacleLimit(...at(2060, 0))).toBeCloseTo(a.elev + 40, 6);
-          expect(obstacleLimit(...at(300, 900))).toBe(Infinity);
-          expect(obstacleLimit(...at(-300, 0))).toBe(Infinity);
+          if (a.id === 'meridian' || a.id === 'solana') {
+            // the approaches to the two large airports and to their parallel runways lie side by side: the lowest surface counts
+            expect(obstacleLimit(...at(2060, 0))).toBeLessThanOrEqual(a.elev + 40 + 1e-6);
+          } else {
+            expect(obstacleLimit(...at(2060, 0))).toBeCloseTo(a.elev + 40, 6);
+            expect(obstacleLimit(...at(300, 900))).toBe(Infinity);
+            expect(obstacleLimit(...at(-300, 0))).toBe(Infinity);
+          }
           for (let s = 0; s < 2200; s += 200)
             for (let q = -400; q <= 400; q += 200) {
               const [x, z] = at(s, q);
@@ -309,9 +318,34 @@ describe('the city', () => {
             }
           }
         }
-    expect(zones).toBe(10);
+    expect(zones).toBe(16);
     expect(things).toBeGreaterThan(20000);
     expect(bad).toEqual([]);
+  });
+});
+
+describe('pavement', () => {
+  it('carries wheels exactly where it is drawn, shoulders and rounded corners included', () => {
+    const world = simWorld(S, []),
+      hit = { h: 0, nx: 0, ny: 1, nz: 0, surf: 0 };
+    for (const a of AIRFIELDS) {
+      const fr = fieldFrame(a),
+        sdf = fieldSdf(a);
+      let on = 0;
+      for (let i = 3; i < fr.nx * fr.nz; i += 7) {
+        const d = (sdf[i * 2] - 127.5) / 127.5;
+        if (Math.abs(d) < 0.02) continue;
+        const x = fr.x0 + ((i % fr.nx) + 0.5) * SDF_CELL,
+          z = fr.z0 + (Math.floor(i / fr.nx) + 0.5) * SDF_CELL;
+        // most of a field is grass far from any pavement
+        if (d < -0.99 && i % 5) continue;
+        world.ground(x, z, hit);
+        const hard = hit.surf === SURF.CONCRETE || hit.surf === SURF.ASPHALT;
+        if (hard !== d > 0) throw new Error(`${a.id}: ${x}, ${z} is ${hit.surf}, drawn at ${d}`);
+        if (d > 0) on++;
+      }
+      expect(on).toBeGreaterThan(a.id === 'mirage' ? 1500 : 9000);
+    }
   });
 });
 
@@ -320,7 +354,7 @@ describe('approach path indicators', () => {
     for (const a of AIRFIELDS) {
       const f = buildField(a, S),
         fr = fieldFrame(a),
-        l = f.lights,
+        l = [...f.lights, ...f.signals],
         papi: number[][] = [];
       for (let i = 0; i < l.length; i += LIGHT_STRIDE)
         if (Math.floor(l[i + 7]) === LM.PAPI)
@@ -338,7 +372,7 @@ describe('approach path indicators', () => {
                 return { al: dx * ux + dz * uz, ac: dx * -uz + dz * ux, p };
               })
               .filter((q) => {
-                const s = r.len / 2 - q.al * e;
+                const s = r.len / 2 - (r.shift?.[e < 0 ? 0 : 1] ?? 0) - q.al * e;
                 return s > 309 && s < 361 && Math.abs(q.ac) < 100;
               })
               .sort((x, y) => Math.abs(x.ac) - Math.abs(y.ac));

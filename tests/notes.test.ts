@@ -9,6 +9,7 @@ import {
   modelViewMatrix,
   modelWorldMatrix,
   objectUniform,
+  table,
   texture,
   uniform,
   uniformArray,
@@ -32,20 +33,30 @@ async function film(way: 'plain' | 'notes' | 'held', pictures: number) {
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647,
     time = uniform(0),
     tint = uniform(new THREE.Color()),
-    table = uniformArray([new THREE.Vector4(), new THREE.Vector4(1, 2, 3, 4)], 'vec4'),
+    list4 = uniformArray([new THREE.Vector4(), new THREE.Vector4(1, 2, 3, 4)], 'vec4'),
+    // sent only once from notes, for every pass by three.js: the graphics processor must have the same in both cases
+    fixed = (plain ? uniformArray : table)([new THREE.Vector3(5, 6, 7), new THREE.Vector3(8, 9, 1)], 'vec3'),
     maps = [1, 2].map((v) => dataTexture(new Uint8Array([v, v, v, v]), 1, 1, THREE.RGBAFormat, THREE.UnsignedByteType)),
     map = texture(maps[0], uv()),
     place = cameraProjectionMatrix.mul(cameraViewMatrix).mul(modelWorldMatrix),
     p = attribute('position', 'vec3'),
     own = objectUniform(0).onObjectUpdate(({ object }: { object: THREE.Object3D }) => object.userData.own);
-  const solid = rawMaterial('solid', place.mul(vec4(p, 1)), map.mul(time).add(table.element(0))),
-    lit = rawMaterial('lit', cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(p, 1)), vec4(tint, own), {
-      side: THREE.DoubleSide,
-    }),
+  const solid = rawMaterial('solid', place.mul(vec4(p, 1)), map.mul(time).add(list4.element(0))),
+    lit = rawMaterial(
+      'lit',
+      cameraProjectionMatrix.mul(modelViewMatrix).mul(vec4(p, 1)),
+      vec4(tint.add(fixed.element(1)), own),
+      {
+        side: THREE.DoubleSide,
+      },
+    ),
     many = rawMaterial('many', place.mul(vec4(p.add(attribute('at', 'vec4').xyz), 1)), vec4(time), {
       transparent: true,
     }),
-    glass = rawMaterial('glass', place.mul(vec4(p, 1)), vec4(tint, 0.5), { transparent: true, twoPass: true });
+    glass = rawMaterial('glass', place.mul(vec4(p, 1)), vec4(tint.mul(fixed.element(0)), 0.5), {
+      transparent: true,
+      twoPass: true,
+    });
   if (plain)
     for (const m of [solid, lit, many, glass])
       (m as unknown as { setupObserver: unknown }).setupObserver = THREE.NodeMaterial.prototype.setupObserver;
@@ -73,7 +84,7 @@ async function film(way: 'plain' | 'notes' | 'held', pictures: number) {
     record.length = 0;
     time.value = i;
     if (rnd() < 0.3) tint.value.setRGB(rnd(), rnd(), rnd());
-    if (rnd() < 0.3) table.array[0].set(rnd(), rnd(), rnd(), rnd());
+    if (rnd() < 0.3) list4.array[0].set(rnd(), rnd(), rnd(), rnd());
     if (rnd() < 0.2) map.value = maps[Math.floor(rnd() * 2)];
     for (const m of [...meshes, ...crowd, flat]) {
       if (rnd() < 0.3) m.position.set(rnd(), rnd(), rnd());

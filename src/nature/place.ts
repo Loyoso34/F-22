@@ -8,25 +8,30 @@ import { TURN, hoods } from '../city/hoods';
 import type { VLot } from '../city/hoods';
 import { LANDMARKS, onPlaza } from '../city/landmarks';
 import { BAY, MARGIN, ROWS } from '../city/parking';
-import { FLAG, GRIDS, K, gridAt, inStreet, toGrid, toWorld } from '../city/lattice';
+import { GRIDS, K, gridAt, inStreet, toGrid, toWorld } from '../city/lattice';
 import type { BlockMap } from '../city/lattice';
-import { LOTS, blockAt, grove, house, isHouses, lotHash, onLand, place, street } from '../city/lots';
+import { LOTS, blockAt, grove, house, isHouses, lotHash, place, street } from '../city/lots';
 import type { Block, House } from '../city/lots';
 import { portTrees } from '../city/port';
+import { vacant } from '../city/vacant';
 import { DISTRICTS, PALMS, SUPPORT_TREES, obstacleLimit } from '../world/design';
+import { HUB_TREES } from '../world/hub';
 import { fbm2, hash01, noise2 } from '../world/noise';
 import { Poly } from '../world/shape';
 import type { WorldShape } from '../world/shape';
 import { woodland } from '../world/tilegen';
 import { CROWD, CROWN, SIZE, SP } from './species';
 
-const PLANTED = [...portTrees(), ...SUPPORT_TREES];
+const PLANTED = [...portTrees(), ...SUPPORT_TREES],
+  KINDS = [SP.OAK, SP.TALL, SP.COCONUT, SP.ROYAL];
 
 export const TREE_CELL = 512;
 /** pos: x, y, z relative to the cell centre (height absolute) and size factor; aux: species (3 bits) and crowding (5 bits), heading, hue, rank. Random order, so any prefix is an even thinning. */
 export interface TreeCell {
   pos: Float32Array;
   aux: Uint8Array;
+  /** see `WorldShape.inlandOnly` */
+  dry?: boolean;
 }
 const W = [0, 0],
   H0: House = { h: 0, w: 0, d: 0, setback: 0, side: 0, roof: 0, pool: false, px: 0 },
@@ -236,7 +241,8 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
     for (let i = 0; i < 5; i++)
       at((q.next() * 2 - 1) * (w - 2), l.d * (0.2 + 0.05 * q.next()), SP.SHRUB, 0.4 + 0.3 * q.next());
   }
-  for (const [x, z, s, k] of PLANTED) add(x, z, [SP.OAK, SP.TALL, SP.COCONUT, SP.ROYAL][k], s);
+  for (const [x, z, s, k] of PLANTED) add(x, z, KINDS[k], s);
+  for (const [x, z, h, k] of HUB_TREES) add(x, z, KINDS[k], h / SIZE[KINDS[k]][0]);
   for (const [x, z, s, royal] of PALMS) add(x, z, royal ? SP.ROYAL : SP.COCONUT, s);
   T.sort((a, b) => a[0] - b[0]);
   const near = crowding(T),
@@ -253,7 +259,7 @@ export function plantCell(S: WorldShape, map: BlockMap, cx: number, cz: number):
     aux[k * 4 + 2] = t[7];
     aux[k * 4 + 3] = Math.floor((k / N) * 256);
   });
-  return { pos, aux };
+  return { pos, aux, dry: S.inlandOnly(x0, z0, x0 + TREE_CELL, z0 + TREE_CELL, 20) };
 }
 
 /** How closely a tree is surrounded, 0..31: crown widths of its neighbours within 21 m, each with the share of the crown that stands above the middle of this one. */
@@ -272,7 +278,8 @@ function crowding(T: number[][]): (t: number[]) => number {
     for (let q = Math.max(0, j - 1); q <= Math.min(n - 1, j + 1); q++)
       for (let p = Math.max(0, i - 1); p <= Math.min(n - 1, i + 1); p++)
         for (const o of bins[q * n + p])
-          if (o !== t && Math.abs(o[1] - t[1]) < a && Math.abs(o[3] - t[3]) < a) {
+          // those on a roof do not stand in the way of others down in the street
+          if (o !== t && Math.abs(o[1] - t[1]) < a && Math.abs(o[3] - t[3]) < a && Math.abs(o[2] - t[2]) < 16) {
             const [w, mid, half] = CROWN[o[5]],
               h = SIZE[o[5]][0] * o[4];
             s += 1.6 * w * o[4] * Math.min(1, Math.max(0, (o[2] + (mid + half) * h - y) / (2 * half * h)));
@@ -300,6 +307,11 @@ function garden(S: WorldShape, b: Block, r: Rng, add: Add, cx: number, cz: numbe
     artQ = [b.q0 > 10, b.q1 > 10],
     artP = [b.p0 > 10, b.p1 > 10];
   if (!spec && k !== K.LOT) return;
+  if (built) {
+    const t = built.trees;
+    for (let i = 0; i < t.length; i += 5)
+      add(cx + t[i], cz + t[i + 2], t[i + 3], t[i + 4] / SIZE[t[i + 3]][0], t[i + 1] + 0.1);
+  }
   const [n, rows] = spec ?? [1, 1],
     LW = L / n,
     D = Q / rows,
@@ -382,19 +394,22 @@ function garden(S: WorldShape, b: Block, r: Rng, add: Add, cx: number, cz: numbe
       at(b.p0 + p, b.q0 + q, tree(), 0.5 + 0.35 * r.next());
     }
   }
-  // open lots at the water are small parks
-  if (dense && b.flags & FLAG.WATER)
+  // lots without a building are small parks: groups of trees between the walks that the ground shader draws from corner to corner
+  if (dense)
     for (let i = 0; i < n * rows; i++) {
+      const row = Math.floor(i / n);
+      if (!vacant(S, b, i % n, row)) continue;
       const pc = b.p0 + ((i % n) + 0.5) * LW,
-        qc = b.q0 + (Math.floor(i / n) + 0.5) * D;
-      if (onLand(S, b, pc, qc, LW, D)) continue;
-      for (let j = 0; j < 16; j++)
-        at(
-          pc + (r.next() - 0.5) * (LW - 6),
-          qc + (r.next() - 0.5) * (D - 6),
-          j < 10 ? tree() : palm(),
-          0.6 + 0.4 * r.next(),
-        );
+        qc = b.q0 + (row + 0.5) * D;
+      if (LANDMARKS.some((l) => (place(b, pc, qc, W), hyp(l.x - W[0], l.z - W[1]) < l.r))) continue;
+      for (let j = 0; j < 22; j++) {
+        const p = (r.next() - 0.5) * (LW - 6),
+          q = (r.next() - 0.5) * (D - 6),
+          t = j < 15 ? tree() : palm(),
+          s = 0.6 + 0.45 * r.next();
+        if (hyp(p, q) < 11 || Math.abs(Math.abs(p / LW) - Math.abs(q / D)) * Math.min(LW, D) < 4) continue;
+        at(pc + p, qc + q, t, s);
+      }
     }
   if (k === K.BEACH)
     for (let t = 6; t < b.P; t += 7) if (r.next() < 0.75) at(t, -4 - 14 * r.next(), SP.COCONUT, 0.7 + 0.4 * r.next());

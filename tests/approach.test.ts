@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { approachTo } from '../src/hud/data';
-import { AIRFIELDS } from '../src/world/design';
+import { AIRFIELDS, threshold } from '../src/world/design';
 import type { V3 } from '../src/core/math';
 
 describe('instrument landing guidance', () => {
@@ -8,10 +8,10 @@ describe('instrument landing guidance', () => {
     f.runways.flatMap((r) => [0, 1].map((e) => ({ f, r, e, h: ((r.hdg + e * 180) * Math.PI) / 180 }))),
   );
   /** `d` metres before the threshold, `side` metres right of the centreline, on a glide path of `deg` degrees */
-  const at = ({ f, r, h }: (typeof ends)[number], d: number, side: number, deg: number): V3 => {
+  const at = ({ f, r, e, h }: (typeof ends)[number], d: number, side: number, deg: number): V3 => {
     const ux = Math.sin(h),
       uz = -Math.cos(h),
-      s = r.len / 2 + d;
+      s = r.len / 2 - (r.shift?.[e] ?? 0) + d;
     return [
       r.x * 1000 - ux * s - uz * side,
       f.elev + 1.8 + (d + 300) * Math.tan((deg * Math.PI) / 180),
@@ -37,6 +37,23 @@ describe('instrument landing guidance', () => {
       expect(r.gs).toBeCloseTo(1, 2);
       expect(l.gs).toBeCloseTo(-1, 2);
     }
+  });
+  it('begins where a displaced threshold lies, not at the end of the pavement', () => {
+    const q = ends.find((q) => q.r.shift?.[q.e])!,
+      thr = threshold(q.r, q.e as 0 | 1);
+    expect(q.r.shift![q.e]).toBeGreaterThan(100);
+    expect(Math.hypot(thr[0] - q.r.x * 1000, thr[1] - q.r.z * 1000)).toBeCloseTo(q.r.len / 2 - q.r.shift![q.e], 6);
+    const a = approachTo(at(q, 4000, 0, 3), q.h)!;
+    expect([a.thr[0], a.thr[2]]).toEqual(thr);
+  });
+  it('stays with the field whose runway fits the heading where two approaches cross', () => {
+    const [far, near] = ['26L', '27L'].map((n) => ends.find((q) => q.r.names[q.e] === n && q.f.id !== 'halcyon')!);
+    expect([far.f.id, near.f.id]).toEqual(['solana', 'meridian']);
+    for (let d = 1000; d <= 20000; d += 250)
+      for (const crab of [-3, 0, 3]) {
+        expect(approachTo(at(far, d, 0, 3), far.h + (crab * Math.PI) / 180)!.name, `${d} m`).toBe('26L');
+        expect(approachTo(at(near, d, 0, 3), near.h + (crab * Math.PI) / 180)!.name, `${d} m`).toBe('27L');
+      }
   });
   it('stays silent away from any approach', () => {
     expect(approachTo([60000, 3000, 60000], 0)).toBeNull();

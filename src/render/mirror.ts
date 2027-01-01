@@ -68,12 +68,16 @@ export class Mirror {
   ceiling = 2600;
   /** something in view may show this picture: water, or wet pavement */
   seen = true;
+  /** no ground is wet enough to show it, only water */
+  shore = false;
   /** height of the reflecting surface, set by `follow` */
   plane = 0;
   private fade = 1;
   readonly cam = new MirrorCamera();
   /** has been drawn since it came into view */
   private drawn = false;
+  /** triangles in it, 0 as long as it is not drawn */
+  drew = 0;
   private readonly size = uniform(new THREE.Vector2(4, 4));
   /** reads the shared atlas: (screen uv, 2 colour | 3 distances) */
   read?: (suv: N, panel: 2 | 3) => N;
@@ -111,6 +115,7 @@ export class Mirror {
     // drawn once in any case: drivers finish part of their work on a shader only when it is first used
     if ((k <= 0 || !this.seen) && this.target.width > 4) {
       this.drawn = false;
+      this.drew = 0;
       return;
     }
     if (this.drawn && turn % this.every && this.target.width > 4) return;
@@ -139,8 +144,10 @@ export class Mirror {
     toneWeight.value = 0;
     toneCap.value = 5;
     r.setClearColor(0x000000, 0);
-    e.view(0, e.frame.pixel.value as number, 1.4);
+    e.view(0, e.frame.pixel.value as number, 1.4, this.shore);
+    const n = r.info.render.triangles;
     draw(r, this.target, e.scene, cam);
+    this.drew = r.info.render.triangles - n;
     mirrored.value = 0;
     toneWeight.value = tw;
     toneCap.value = tc;

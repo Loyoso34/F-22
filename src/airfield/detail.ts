@@ -2,30 +2,37 @@ import { DEG, hyp } from '../core/math';
 import { MAT, MeshBuf } from '../city/mesh';
 import { buildWall, seawalls } from '../city/seawall';
 import { GATE } from '../world/design';
-import type { Airfield } from '../world/design';
+import type { Airfield, Runway } from '../world/design';
 import type { WorldShape } from '../world/shape';
 
 /** Small things around an airfield: signs, light fixtures, perimeter road and fence, bulkheads. Collected per 400 m square. */
 export class Clutter {
   private readonly m = new Map<number, { x: number; z: number; b: MeshBuf }>();
   readonly wires: number[] = [];
+  /** `plain`: light fixtures in their simplest shape */
+  constructor(readonly plain = false) {}
   /** buffer covering a point, with its frame set there */
   at(x: number, z: number, hdg = 0, y = 0): MeshBuf {
-    const i = Math.round(x / 400),
-      j = Math.round(z / 400),
+    const s = this.plain ? 640 : 400,
+      i = Math.round(x / s),
+      j = Math.round(z / s),
       k = i * 4096 + j;
     let c = this.m.get(k);
-    if (!c) this.m.set(k, (c = { x: i * 400, z: j * 400, b: new MeshBuf(1) }));
+    if (!c) this.m.set(k, (c = { x: i * s, z: j * s, b: new MeshBuf(1) }));
     c.b.frame(x - c.x, y, z - c.z, hdg);
     return c.b;
   }
-  done() {
-    return [...this.m.values()].filter((c) => !c.b.empty).map((c) => ({ x: c.x, z: c.z, m: c.b.done(), r: 2400 }));
+  /** `sized`: the pieces in order of their size, see `MeshBuf.done` */
+  done(sized = false) {
+    return [...this.m.values()]
+      .filter((c) => !c.b.empty)
+      .map((c) => ({ x: c.x, z: c.z, m: c.b.done(sized ? 'far' : undefined), r: 2400 }));
   }
 }
 type S2 = [number, number][];
 /** Characters for signs, 10 x 16 units, y up. */
-const G: Record<string, S2[]> = {
+// prettier-ignore
+export const G: Record<string, S2[]> = {
   '0': [
     [
       [3, 0],
@@ -284,6 +291,28 @@ const G: Record<string, S2[]> = {
       [8, 8],
     ],
   ],
+  I: [[[5, 0], [5, 16]]],
+  J: [[[8, 16], [8, 3], [6, 0], [3, 0], [1, 3]]],
+  K: [[[1.5, 0], [1.5, 16]], [[9, 16], [1.5, 7], [9, 0]]],
+  M: [[[1, 0], [1, 16], [5, 7], [9, 16], [9, 0]]],
+  N: [[[1.5, 0], [1.5, 16], [8.5, 0], [8.5, 16]]],
+  O: [[[3, 0], [7, 0], [9, 3], [9, 13], [7, 16], [3, 16], [1, 13], [1, 3], [3, 0]]],
+  P: [[[1.5, 0], [1.5, 16], [6.5, 16], [9, 13.5], [9, 10], [6.5, 7.5], [1.5, 7.5]]],
+  Q: [[[3, 0], [7, 0], [9, 3], [9, 13], [7, 16], [3, 16], [1, 13], [1, 3], [3, 0]], [[6, 4], [9.5, -0.5]]],
+  S: [[[1, 2.5], [3, 0], [7, 0], [9, 2.5], [9, 5.5], [7, 8], [3, 8.5], [1, 10.5], [1, 13.5], [3, 16], [7, 16], [9, 13.5]]],
+  T: [[[5, 0], [5, 16]], [[0.5, 16], [9.5, 16]]],
+  U: [[[1.5, 16], [1.5, 3], [3.5, 0], [6.5, 0], [8.5, 3], [8.5, 16]]],
+  V: [[[0.5, 16], [5, 0], [9.5, 16]]],
+  W: [[[0, 16], [2.5, 0], [5, 11], [7.5, 0], [10, 16]]],
+  X: [[[1, 0], [9, 16]], [[1, 16], [9, 0]]],
+  Y: [[[0.5, 16], [5, 8], [9.5, 16]], [[5, 8], [5, 0]]],
+  Z: [[[1, 16], [9, 16], [1, 0], [9, 0]]],
+  // arrows: left, right, ahead, half left and half right
+  '<': [[[9.5, 8], [0.5, 8]], [[4.5, 12.5], [0.5, 8], [4.5, 3.5]]],
+  '>': [[[0.5, 8], [9.5, 8]], [[5.5, 12.5], [9.5, 8], [5.5, 3.5]]],
+  '^': [[[5, 0], [5, 16]], [[1, 11], [5, 16], [9, 11]]],
+  '\\': [[[8.5, 3], [1, 13]], [[1.3, 6.5], [1, 13], [7, 12]]],
+  '/': [[[1.5, 3], [9, 13]], [[3, 12], [9, 13], [8.7, 6.5]]],
 };
 /** Lettering made of flat strokes on the plane z = z0, readable from +z, centred on x. */
 export function lettering(b: MeshBuf, s: string, x: number, y: number, h: number, z0: number, turn = false) {
@@ -314,6 +343,11 @@ export function lettering(b: MeshBuf, s: string, x: number, y: number, h: number
     ox += adv;
   }
 }
+/** Where the panel of a sign and its letters lie in front of the middle: vertices are rounded to 1/64 m, so with less than two of these steps one would sink into the other. */
+export const FACE = 0.17,
+  LETTERS = 0.21;
+/** Light of a panel or of letters at night by colour: white has ten times that of red and black none, otherwise the eye sees one pink field. */
+export const shine = (col: number) => ({ 24: 20, 28: 44, 30: 0 })[col] ?? 110;
 /** Lit guidance sign on short legs. `col`: panel, `txt`: lettering (palette). Faces local +z; `back` puts other text on the rear. */
 export function sign(
   c: Clutter,
@@ -334,12 +368,12 @@ export function sign(
   b.box(0, 0, w + 0.12, 0.26, y0 - 0.05, y1 + 0.05, true, true);
   for (const s2 of [-1, 1]) b.box(s2 * w * 0.36, 0, 0.08, 0.08, 0, y0, false);
   const face = (t: string, turn: boolean) => {
-    const z1 = 0.135;
-    b.use(MAT.METAL, panel, 1, 150);
+    const z1 = FACE;
+    b.use(MAT.METAL, panel, 1, c.plain ? shine(panel) : 150);
     if (turn) b.quad([w / 2, y0, -z1], [-w / 2, y0, -z1], [-w / 2, y1, -z1], [w / 2, y1, -z1]);
     else b.quad([-w / 2, y0, z1], [w / 2, y0, z1], [w / 2, y1, z1], [-w / 2, y1, z1]);
-    b.use(MAT.METAL, txt, 1, 220);
-    lettering(b, t, 0, y0 + h * 0.275, h, z1 + 0.012, turn);
+    b.use(MAT.METAL, txt, 1, c.plain ? shine(txt) : 220);
+    lettering(b, t, 0, y0 + h * 0.275, h, LETTERS, turn);
   };
   face(s, false);
   if (back !== undefined) face(back, true);
@@ -347,6 +381,17 @@ export function sign(
 /** Elevated runway or taxiway light on its frangible stem. */
 export function fixture(c: Clutter, x: number, z: number, h: number, cap: 'white' | 'blue' | 'bar') {
   const b = c.at(x, z);
+  if (c.plain) {
+    // thousands of them: with four sides instead of six and without the foot nobody can see from a cockpit
+    b.use(MAT.STEEL, cap === 'bar' ? 29 : 28, 1);
+    b.cyl(0, 0, 0.05, 0.04, 0, h - 0.06, 4, false);
+    if (cap === 'bar') b.box(0, 0, 0.2, 0.16, h - 0.1, h + 0.08, true, true);
+    else {
+      b.use(MAT.GLASS, cap === 'blue' ? 20 : 23, 1, 0);
+      b.cyl(0, 0, 0.07, 0.05, h - 0.06, h + 0.1, 4);
+    }
+    return;
+  }
   b.use(MAT.STEEL, 28, 1);
   b.cyl(0, 0, 0.11, 0.045, 0, 0.09, 6, false);
   b.cyl(0, 0, 0.03, 0.03, 0.05, h - 0.08, 5, false);
@@ -415,26 +460,53 @@ export function signs(a: Airfield, c: Clutter, D: (x: number, z: number) => numb
           }
         }
   });
-  if (a.id !== 'halcyon') return;
-  for (const r of a.runways) {
-    const h = r.hdg * DEG,
-      u = [Math.sin(h), -Math.cos(h)],
-      n = Math.floor((r.len - 60) / 304.8);
-    for (let k = 1; k <= n; k++)
-      for (const sd of [-1, 1]) {
-        const s = -r.len / 2 + k * 304.8,
-          w = (r.wid / 2 + 17) * sd,
-          x = r.x * 1000 + u[0] * s - u[1] * w,
-          z = r.z * 1000 + u[1] * s + u[0] * w;
-        if (D(x, z) > 1) continue;
-        const left = Math.round((r.len - k * 304.8) / 304.8);
-        sign(c, x, z, h, String(left), 30, 0, 1.0, String(k));
-      }
+  if (a.id === 'halcyon') for (const r of a.runways) remaining(r, c, D);
+}
+/** What is left of a runway in thousands of feet, on both sides of it or, with `rows` 1, on the first side that has room. */
+export function remaining(r: Runway, c: Clutter, D: (x: number, z: number) => number, rows = 2) {
+  const h = r.hdg * DEG,
+    u = [Math.sin(h), -Math.cos(h)],
+    n = Math.floor((r.len - 60) / 304.8);
+  for (let k = 1; k <= n; k++) {
+    let left = rows;
+    for (const sd of [-1, 1]) {
+      const s = -r.len / 2 + k * 304.8,
+        w = (r.wid / 2 + 17) * sd,
+        x = r.x * 1000 + u[0] * s - u[1] * w,
+        z = r.z * 1000 + u[1] * s + u[0] * w;
+      if (D(x, z) > 1 || !left) continue;
+      left--;
+      sign(c, x, z, h, String(Math.round((r.len - k * 304.8) / 304.8)), 30, 0, 1.0, String(k));
+    }
   }
 }
-/** Road just inside the boundary with the fence beyond it; open where the field meets the water. */
+/** The parts of the way from p to q that `free` says yes to, looked at every two metres. */
+function parts(
+  p: number[],
+  q: number[],
+  free: (x: number, z: number) => boolean,
+  f: (p: number[], q: number[]) => void,
+) {
+  const n = Math.max(1, Math.ceil(hyp(q[0] - p[0], q[1] - p[1]) / 2)),
+    at = (t: number) => [p[0] + (q[0] - p[0]) * t, p[1] + (q[1] - p[1]) * t];
+  let a = -1;
+  for (let i = 0; i <= n; i++) {
+    const m = at((i + 0.5) / n),
+      on = i < n && free(m[0], m[1]);
+    if (on && a < 0) a = i;
+    if (!on && a >= 0) {
+      f(at(a / n), at(i / n));
+      a = -1;
+    }
+  }
+}
+/**
+ * Road just inside the boundary with the fence beyond it; open where the field meets the water. An open fence leaves the gates free to which
+ * paved ways lead, and its road joins them.
+ */
 export function perimeter(a: Airfield, c: Clutter, S: WorldShape, D: (x: number, z: number) => number) {
-  const P = a.ground.map((p) => [p[0] * 1000, p[1] * 1000]),
+  const open = !!a.fence,
+    P = (a.fence ?? a.ground).map((p) => [p[0] * 1000, p[1] * 1000]),
     n = P.length;
   let area = 0;
   for (let i = 0; i < n; i++) {
@@ -442,8 +514,9 @@ export function perimeter(a: Airfield, c: Clutter, S: WorldShape, D: (x: number,
     area += P[i][0] * q[1] - q[0] * P[i][1];
   }
   const sg = area > 0 ? 1 : -1;
-  const nor = (i: number) => {
-      const p = P[(i + n) % n],
+  const nor = (j: number) => {
+      const i = open ? Math.max(0, Math.min(n - 2, j)) : j,
+        p = P[(i + n) % n],
         q = P[(i + 1 + n) % n],
         l = hyp(q[0] - p[0], q[1] - p[1]);
       return [(-(q[1] - p[1]) / l) * sg, ((q[0] - p[0]) / l) * sg];
@@ -456,7 +529,7 @@ export function perimeter(a: Airfield, c: Clutter, S: WorldShape, D: (x: number,
     };
   const y = a.elev,
     W = c.wires;
-  for (let i = 0; i < n; i++) {
+  for (let i = 0; i < (open ? n - 1 : n); i++) {
     const A = mit(i, 7),
       B = mit(i + 1, 7),
       l = hyp(B[0] - A[0], B[1] - A[1]),
@@ -498,15 +571,19 @@ export function perimeter(a: Airfield, c: Clutter, S: WorldShape, D: (x: number,
         const w = 16.3 / hyp(q[0] - p[0], q[1] - p[1]);
         fence(p, f(0.5 - w, p, q));
         fence(f(0.5 + w, p, q), q);
-      } else fence(p, q);
+      } else if (open && D(m[0], m[1]) > -28) parts(p, q, (x, z) => D(x, z) < -0.2, fence);
+      else fence(p, q);
       const r = f(s / k, R0, R1),
         v = f((s + 1) / k, R0, R1),
         rm = f((s + 0.5) / k, R0, R1);
-      if (D(rm[0], rm[1]) > -6) continue;
-      const L = hyp(v[0] - r[0], v[1] - r[1]),
-        b = c.at(r[0], r[1], Math.atan2(v[0] - r[0], -(v[1] - r[1])));
-      b.use(MAT.ROAD, 41, 5, 64 + 32 + 1);
-      b.flat(-3, -L - 0.4, 3, 0.4, 0.07, 0, (s * L) % 1000);
+      const strip = (r: number[], v: number[]) => {
+        const L = hyp(v[0] - r[0], v[1] - r[1]),
+          b = c.at(r[0], r[1], Math.atan2(v[0] - r[0], -(v[1] - r[1])));
+        b.use(MAT.ROAD, 41, 5, 64 + 32 + 1);
+        b.flat(-3, -L - 0.4, 3, 0.4, 0.07, 0, (s * L) % 1000);
+      };
+      if (open && D(rm[0], rm[1]) > -28) parts(r, v, (x, z) => D(x, z) < 0.5, strip);
+      else if (D(rm[0], rm[1]) <= -6) strip(r, v);
     }
   }
 }

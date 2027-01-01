@@ -1,31 +1,36 @@
-import { smooth, hyp } from '../core/math';
+import { hyp } from '../core/math';
 import { LC, LM, LightList } from '../render/lights';
-import { hash01, fbm2 } from '../world/noise';
+import { hash01 } from '../world/noise';
 import type { WorldShape } from '../world/shape';
-import { construction, midrise, shops, storage, tankFarm, tower, warehouse } from './buildings';
+import { midrise, shops, storage, tankFarm, warehouse } from './buildings';
 import type { Build } from './buildings';
 import { corridor } from './corridor';
 import { Dice, dock, dwelling, villa } from './houses';
 import { hoods } from './hoods';
 import { estateLights, lanes } from './lanes';
 import { LANDMARKS, landmark, onPlaza } from './landmarks';
-import { SITES, harbour } from './harbour';
+import { SITES, SMALL, harbour } from './harbour';
 import { GRIDS, K, isArt, toGrid, toWorld } from './lattice';
 import type { BlockMap } from './lattice';
-import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, lotHash, place } from './lots';
+import { LOTS, ROOFS, ROOFS_DESERT, angle, blockAt, house, isHouses, isTall, lotHash, place } from './lots';
 import { vacant } from './vacant';
 import type { Block, House } from './lots';
-import { MAT, MeshBuf, baseFor } from './mesh';
+import { MAT, MeshBuf, baseFor, coarse, join } from './mesh';
 import { parkedCars } from './parking';
 import { buildWall, rubble, seawalls } from './seawall';
 import { cart, clubhouse, pin } from './clubhouse';
 import { courses } from './golf';
 import { CLS, CYCLE, Slots } from './slots';
+import { Site, park, skyscraper, works } from './towers';
+import { arcade, boutique } from './towers/low';
+import { towerLot } from './towers/plan';
+import { TOWN, survey } from './towers/town';
 import type { MeshData } from './mesh';
 
-/** Detail levels: 0 everything, 1 plain houses, 2 larger buildings as simple volumes, 3 skyline only. */
-export const CELL = [512, 512, 1024, 4096] as const,
-  MESH_K = [1, 1, 2, 8] as const;
+/** Detail levels: 0 everything, 1 plain houses, 2 larger buildings as simple volumes, 3 skyline only; BALCONIES has nothing but their parts. */
+export const BALCONIES = 4,
+  CELL = [512, 512, 1024, 4096, 256] as const,
+  MESH_K = [1, 1, 2, 8, 1] as const;
 /** x, z, heading, half width, half depth, bottom, top; relative to the chunk centre horizontally */
 export const SOLID_N = 7;
 export interface ChunkOut {
@@ -34,6 +39,10 @@ export interface ChunkOut {
   lights: Float32Array;
   cars: Float32Array;
   parked: Float32Array;
+  /** a breakwater or the like, whose stones cost far more than what stands for them in the next coarser mesh */
+  heavy?: boolean;
+  /** see `WorldShape.inlandOnly` */
+  dry?: boolean;
 }
 const W: number[] = [0, 0],
   A: number[] = [0, 0],
@@ -47,6 +56,8 @@ class Out implements Build {
   readonly parked: number[] = [];
   /** x, z, heading, half width, half depth of what stands on the block at hand */
   readonly taken: number[] = [];
+  /** x, y, z, species, height of the trees on roofs, terraces and forecourts */
+  readonly trees: number[] = [];
   constructor(
     readonly lod: number,
     k: number,
@@ -69,6 +80,10 @@ class Out implements Build {
     this.at(x, z);
     this.taken.push(A[0], A[1], this.b.heading, hw, hd);
   }
+  tree(x: number, y: number, z: number, species: number, h: number) {
+    this.at(x, z);
+    this.trees.push(A[0], this.b.oy + y, A[1], species, h);
+  }
   /** Is this spot, relative to the chunk centre, within `m` metres of something built on the current block? */
   occupied(x: number, z: number, m: number) {
     const t = this.taken;
@@ -84,13 +99,21 @@ class Out implements Build {
   /** Remember what has been built so far, to be able to take back what follows. */
   mark() {
     const { b } = this;
-    return { nv: b.nv, ni: b.ni, s: this.solids.length, t: this.taken.length, l: this.lights.d.length };
+    return {
+      nv: b.nv,
+      ni: b.ni,
+      s: this.solids.length,
+      t: this.taken.length,
+      l: this.lights.d.length,
+      w: this.trees.length,
+    };
   }
   undo(m: ReturnType<Out['mark']>) {
     this.b.back(m.nv, m.ni);
     this.solids.length = m.s;
     this.taken.length = m.t;
     this.lights.d.length = m.l;
+    this.trees.length = m.w;
   }
   /** Does anything built since `m` reach over the edge of a main road, or into the deck of an elevated one? */
   onRoad(S: WorldShape, m: ReturnType<Out['mark']>, cx: number, cz: number) {
@@ -136,16 +159,63 @@ class Out implements Build {
     );
   }
 }
+const HEAVY = 30000;
 const seedOf = (b: Block, n: number) => (b.i * 7919 + b.j * 104729 + n * 1299709 + b.g.id * 31) & 0x3fffffff;
 
 /** Everything standing in one cell of the world. */
 export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: number, cz: number): ChunkOut {
+  const near = level === BALCONIES,
+    q = new Out(near ? 0 : level, MESH_K[level]),
+    { b } = q;
+  b.base = baseFor(S.at(cx, cz));
+  if (near) b.only();
+  const heavy = fill(q, S, map, level, cx, cz),
+    order = (['size', 'chance', 'town', 'far', undefined] as const)[level];
+  let m = b.empty ? null : b.done(order);
+  if (near) {
+    const none = () => new Float32Array(0);
+    return { m, solids: none(), lights: none(), cars: none(), parked: none() };
+  }
+  if (m && !level) m = withRough(m, S, map, cx, cz);
+  const half = CELL[level] / 2;
+  return {
+    m,
+    solids: new Float32Array(q.solids),
+    lights: q.lights.done(),
+    cars: q.cars.done(),
+    parked: new Float32Array(q.parked),
+    heavy,
+    dry: !!m && S.inlandOnly(cx - half, cz - half, cx + half, cz + half, (m.top ?? 1e9) - Math.max(0, S.base(cx, cz))),
+  };
+}
+/** Pieces of fewer square metres are missing in the rough shapes. */
+const PLAIN = 30;
+/**
+ * The finest mesh with a second one at its end, for pictures as coarse as the mirror of the water: towers as the level after the next has them,
+ * houses and shores as the next has them. Left out where that would save less than half of the triangles.
+ */
+function withRough(m: MeshData, S: WorldShape, map: BlockMap, cx: number, cz: number): MeshData {
+  const q = new Out(2, 1),
+    low = new Out(1, 1);
+  q.b.base = low.b.base = m.y;
+  fill(q, S, map, 0, cx, cz, low);
+  const [a, c] = [q, low].map((o) => (o.b.empty ? null : coarse(o.b.done(), PLAIN))),
+    r = a && c ? join(a, c) : (a ?? c);
+  if (!r || !r.idx.length || r.idx.length * 2 > m.cuts![0]) return m;
+  const { cuts, top, tris } = m;
+  return { ...join(m, r), cuts, top, tris, rough: r.idx.length };
+}
+/**
+ * Puts everything into `q` that stands in a cell, and says whether there is a breakwater of very many stones. With `low` this holds the towers
+ * alone, and that one the single houses and shores.
+ */
+function fill(q: Out, S: WorldShape, map: BlockMap, level: number, cx: number, cz: number, low?: Out): boolean {
   const size = CELL[level],
     x0 = cx - size / 2,
     z0 = cz - size / 2,
-    q = new Out(level, MESH_K[level]),
+    near = level === BALCONIES,
     { b } = q;
-  b.base = baseFor(S.at(cx, cz));
+  let heavy = false;
   for (const g of GRIDS) {
     const R = Math.max(g.ni * g.cu, g.nj * g.cv);
     if (
@@ -173,27 +243,35 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
         toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, W);
         if (W[0] < x0 || W[0] >= x0 + size || W[1] < z0 || W[1] >= z0 + size) continue;
         const k = blockAt(g, map, i, j);
-        if (!k) continue;
+        if (!k || (near && !isTall(k.k))) continue;
         q.taken.length = 0;
+        if (low) {
+          lots(isHouses(k.k) ? low : q, S, k, cx, cz);
+          continue;
+        }
         block(q, S, k, cx, cz);
         if (level < 2)
           parkedCars(S, k, cx, cz, (x, z) => q.occupied(x - cx, z - cz, 1.1) || onPlaza(x, z, 1.1), q.parked);
       }
   }
+  if (near) return false;
   if (level < 2)
     for (const h of hoods(S))
       for (const l of h.lots)
-        if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(q, S, l, cx, cz);
+        if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) villaLot(low ?? q, S, l, cx, cz);
   if (level < 2) {
     // the next coarser mesh has none of this
     const shores = () => {
-      lanes(q, S, x0, z0, size, cx, cz);
-      b.always(() => rubble(b, cx, cz, size, level === 0));
+      if (!low) lanes(q, S, x0, z0, size, cx, cz);
+      const to = (low ?? q).b,
+        full = !level && !low,
+        n = to.ni;
+      to.always(() => rubble(to, cx, cz, size, full));
+      heavy = to.ni - n > HEAVY;
       for (const w of seawalls(S)) {
         const x = (w.ax + w.bx) / 2,
           z = (w.az + w.bz) / 2;
-        if (x >= x0 && x < x0 + size && z >= z0 && z < z0 + size && w.name !== 'ramp')
-          buildWall(b, w, cx, cz, level === 0);
+        if (x >= x0 && x < x0 + size && z >= z0 && z < z0 + size && w.name !== 'ramp') buildWall(to, w, cx, cz, full);
       }
     };
     if (level) b.more(shores);
@@ -206,10 +284,12 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
       const { holes, club } = c.route;
       if (club && here(club.x, club.z)) {
         b.frame(club.x - cx, S.at(club.x, club.z), club.z - cz, club.a);
-        clubhouse(q, Math.round(Math.abs(club.x)));
-        if (!level) for (let i = 0; i < 7; i++) cart(q, 25 + i * 1.9, -14.4, i);
+        const house = () => clubhouse(q, Math.round(Math.abs(club.x)));
+        if (level > 1) extra(b, house);
+        else house();
+        if (!level && !low) for (let i = 0; i < 7; i++) cart(q, 25 + i * 1.9, -14.4, i);
       }
-      if (level) continue;
+      if (level || low) continue;
       holes.forEach((h, i) => {
         const n = h.line.length,
           x = h.line[n - 2],
@@ -234,37 +314,45 @@ export function buildChunk(S: WorldShape, map: BlockMap, level: number, cx: numb
   for (const l of SITES)
     if (l.x >= x0 && l.x < x0 + size && l.z >= z0 && l.z < z0 + size) {
       b.frame(l.x - cx, l.h, l.z - cz, l.a);
-      harbour(q, l);
+      if (level < 2 || !SMALL.has(l.kind)) harbour(q, l);
+      else if (level === 2) b.more(() => harbour(q, l));
     }
-  return {
-    m: b.empty ? null : b.done((['size', 'chance', 'far', 'far'] as const)[level]),
-    solids: new Float32Array(q.solids),
-    lights: q.lights.done(),
-    cars: q.cars.done(),
-    parked: new Float32Array(q.parked),
-  };
+  return heavy;
 }
 
-/** What stands on one block, for trees that have to keep clear of it. Positions are asked relative to (cx, cz). */
+/** What stands on one block, for trees that have to keep clear of it, and those that belong to its buildings. Positions are relative to (cx, cz). */
 export function footprints(
   S: WorldShape,
   k: Block,
   cx: number,
   cz: number,
-): { occupied(x: number, z: number, m: number): boolean } {
-  const q = new Out(2, 2);
-  block(q, S, k, cx, cz);
+): { occupied(x: number, z: number, m: number): boolean; readonly trees: readonly number[] } {
+  const towers = isTall(k.k),
+    q = new Out(towers ? 0 : 2, towers ? 1 : 2);
+  q.b.mute = true;
+  lots(q, S, k, cx, cz);
   return q;
 }
 
 function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
-  const { b, lod } = q,
-    spec = LOTS[k.k],
-    big = !isHouses(k.k);
-  if (lod < 2) {
+  if (q.lod < 2 && !q.b.mute) {
     streetLamps(q, S, k, cx, cz);
     traffic(q, S, k, cx, cz);
   }
+  lots(q, S, k, cx, cz);
+}
+/** `each` is called after every larger building, with the state before it. */
+function lots(
+  q: Out,
+  S: WorldShape,
+  k: Block,
+  cx: number,
+  cz: number,
+  each?: (before: ReturnType<Out['mark']>) => void,
+) {
+  const { b, lod } = q,
+    spec = LOTS[k.k],
+    big = !isHouses(k.k);
   if (!spec || (lod >= 2 && !big)) return;
   const [n, rows] = spec,
     L = k.P - k.p0 - k.p1,
@@ -309,8 +397,43 @@ function block(q: Out, S: WorldShape, k: Block, cx: number, cz: number) {
       const back = q.mark();
       lot(q, k, i, row, s, LW, D, x, z, frame);
       if (q.onRoad(S, back, cx, cz)) q.undo(back);
+      else each?.(back);
     }
 }
+/** Which towers stand where downtown and along the ocean, for the glass that mirrors them; see towers/town.ts. */
+export function buildTown(S: WorldShape, map: BlockMap): Uint8Array {
+  const to = new Uint8Array(TOWN.nx * TOWN.nz * 8),
+    q = new Out(3, 1),
+    x1 = TOWN.x + TOWN.nx * TOWN.cell,
+    z1 = TOWN.z + TOWN.nz * TOWN.cell,
+    inside = (x: number, z: number) => x > TOWN.x && x < x1 && z > TOWN.z && z < z1,
+    measure = (x: number, z: number, make: (done: (m: { ni: number }) => void) => void) => {
+      const start = q.mark();
+      make((m) => survey(q.b, m.ni, x, z, q.b.oy, to));
+      q.undo(start);
+    };
+  for (const g of GRIDS.slice(0, 2))
+    for (let j = g.j0; j < g.j0 + g.nj; j++)
+      for (let i = g.i0; i < g.i0 + g.ni; i++) {
+        if (!isTall(map.kind(g, i, j))) continue;
+        toWorld(g, (i + 0.5) * g.cu, (j + 0.5) * g.cv, W);
+        const [x, z] = W;
+        if (inside(x, z)) measure(x, z, (done) => lots(q, S, blockAt(g, map, i, j)!, x, z, done));
+      }
+  for (const l of LANDMARKS)
+    if (inside(l.x, l.z))
+      measure(l.x, l.z, (done) => {
+        const m = q.mark();
+        q.b.frame(0, S.at(l.x, l.z), 0, l.a);
+        landmark(q, l.kind, 77 + l.x);
+        q.b.frame(0, S.at(l.x, l.z), 0);
+        done(m);
+      });
+  return to;
+}
+type Frame = (p: number, r: number, turn?: number) => void;
+/** What the mesh of larger buildings has and the coarsest one lacks: it comes and goes as a whole. */
+const extra = (b: MeshBuf, make: () => void) => b.more(() => b.whole(make));
 function lot(
   q: Out,
   k: Block,
@@ -321,59 +444,32 @@ function lot(
   d: number,
   x: number,
   z: number,
-  frame: (p: number, r: number, turn?: number) => void,
+  frame: Frame,
 ) {
-  const { lod } = q,
-    // seen from afar the city consists of its towers, but a small town would be gone without its hotels and shops
-    sparse = lod === 3 && k.g.id < 2,
-    r = new Dice(s, 12),
+  const { b, lod } = q,
+    t = isTall(k.k) ? towerLot(k, i, w, d, x, z) : null,
+    make = () => (t ? tall(q, k, s, d, z, t, frame) : flat(q, k, i, row, s, w, d, frame));
+  // seen from afar the city consists of its towers, but a small town would be gone without its hotels and shops
+  if (lod < 2 || k.g.id > 1 || ((t?.kind === 'tower' || t?.kind === 'site') && t.H >= 25)) make();
+  else if (lod === 2) extra(b, make);
+}
+function tall(q: Out, k: Block, s: number, d: number, z: number, t: ReturnType<typeof towerLot>, frame: Frame) {
+  const r = new Dice(s, 12),
+    beach = k.k === K.BEACH;
+  frame(t.p, t.r);
+  if (t.kind === 'park') park(new Site(q, s), t.W, t.D);
+  else if (t.kind === 'site') works(new Site(q, s), t.W, t.D, t.H * 0.8);
+  else if (t.kind === 'shops') arcade(new Site(q, s), { w: t.W, d: t.D });
+  else if (t.kind === 'mid')
+    // the old hotels at the south end of the beach stay
+    if (beach && z > 0 && r.chance(0.6)) midrise(q, s, t.W * 0.86, d * 0.62, 3 + r.int(6), { deco: true });
+    else boutique(new Site(q, s), { w: t.W, d: t.D }, t.H);
+  else skyscraper(q, s, t.W, t.D, t);
+}
+function flat(q: Out, k: Block, i: number, row: number, s: number, w: number, d: number, frame: Frame) {
+  const r = new Dice(s, 12),
     kd = k.k,
     sg = row ? -1 : 1;
-  if (kd === K.CORE || kd === K.FINANCE || kd === K.MIDTOWN) {
-    const W2 = w - 8.5 - 2,
-      bay = smooth(-600, 1300, x),
-      cl = 0.5 + 0.5 * fbm2(x / 520, z / 520, 2, 301),
-      e = hash01(k.i * 2 + i, k.j, 302),
-      pk = kd === K.CORE ? 1 : kd === K.FINANCE ? 0.95 : 0.62;
-    let H = pk * (38 + 150 * e * e + 95 * cl * (0.35 + 0.65 * bay)) * (kd === K.MIDTOWN ? 0.55 + 0.75 * bay : 1);
-    H = Math.min(H, 252);
-    frame((i ? 1 : -1) * 4.25, 0);
-    if (kd === K.MIDTOWN && e < 0.3) {
-      if (r.chance(0.55)) midrise(q, s, W2 * 0.86, d * 0.7, 3 + r.int(6), { office: r.chance(0.4) });
-      else shops(q, s, W2 * 0.8, d * 0.5, false);
-      return;
-    }
-    if (e < 0.035) return;
-    if (r.chance(0.045)) {
-      construction(q, s, W2, d - 3, H * 0.8);
-      return;
-    }
-    if (sparse && H < 25) return;
-    tower(q, s, W2, d - 3, H, r.chance(kd === K.CORE ? 0.62 : kd === K.FINANCE ? 0.4 : 0.28));
-    return;
-  }
-  if (kd === K.BEACH) {
-    const e = hash01(k.i, k.j * 2 + i, 303),
-      H = 28 + 95 * e * e + 26 * smooth(-1500, -5200, z);
-    if (e < 0.06) return;
-    frame(0, 2);
-    if (e < 0.22) {
-      midrise(q, s, w * 0.7, d * 0.55, 4 + r.int(6), { deco: z > 0 && r.chance(0.6) });
-      return;
-    }
-    tower(q, s, w - 9, d - 6, H, false, { podium: 1 + r.int(3), col: r.pick([0, 0, 6, 0, 1]) });
-    return;
-  }
-  if (kd === K.BAYSIDE) {
-    const e = hash01(k.i, k.j * 3 + i, 304);
-    if (e < 0.35) {
-      if (!sparse) midrise(q, s, w * 0.72, d * 0.4, 4 + r.int(5));
-      return;
-    }
-    tower(q, s, w - 6, Math.min(d, 74) - 6, 34 + 86 * e * e, false, { podium: r.int(4) });
-    return;
-  }
-  if (sparse) return;
   if (kd === K.DECO) {
     if (r.chance(0.06)) return;
     frame(0, -sg * (d * 0.5 - 3 - d * 0.33));

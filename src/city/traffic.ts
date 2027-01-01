@@ -24,6 +24,7 @@ import {
   step,
   uint,
   uniform,
+  table,
   uniformArray,
   varyingProperty,
   vec2,
@@ -114,11 +115,11 @@ export class Traffic {
   private prev: SlotPart[] = [];
   private dirty = true;
   private wait = 0;
-  private readonly colours = uniformArray(
+  private readonly colours = table(
     COLOURS.map((c) => new THREE.Vector3(...c)),
     'vec3',
   );
-  private readonly sizes = uniformArray(
+  private readonly sizes = table(
     SIZE.map((s) => new THREE.Vector4(...s)),
     'vec4',
   );
