@@ -485,7 +485,7 @@ def fin():
         B.grid(np.stack([a, m, b]), M_DOME if f < 0 else M_DARK, flip=f > 0)
     te = np.stack([fin_point(fin_te(H), H, 1), fin_point(fin_te(H), H, -1)]); B.grid(te, M_SKIN)
     # foot with the bearing
-    a0 = fin_point(np.array(FIN_AXIS_S), np.array(-.03)); cyl(B, a0, a0 + FIN_E * .062, .135, None, M_HINGE, 20)
+    a0 = fin_point(np.array(FIN_AXIS_S), np.array(-.03)); cyl(B, a0, a0 + FIN_E * .062, .135, None, M_DARK, 20)
     return B, a0, a0 + FIN_E
 
 

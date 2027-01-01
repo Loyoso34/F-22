@@ -1,5 +1,5 @@
 // Packs tools/aircraft/out into public/assets/aircraft: Meshopt-compressed GLB with LOD index sets,
-// plus the runtime manifest.  usage: node tools/aircraft/pack.mjs
+// plus the runtime manifest.  usage: node tools/aircraft/pack.mjs [name, default f22] [destination]
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -7,8 +7,9 @@ import { MeshoptEncoder, MeshoptSimplifier } from 'meshoptimizer';
 import { stitch } from './stitch.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
-const src = path.join(here, 'out');
-const dst = path.join(here, '../../public/assets/aircraft');
+const plane = process.argv[2] ?? 'f22';
+const src = path.join(here, plane === 'f22' ? 'out' : `out/${plane}`);
+const dst = process.argv[3] ?? path.join(here, '../../public/assets/aircraft');
 fs.mkdirSync(dst, { recursive: true });
 await MeshoptEncoder.ready;
 await MeshoptSimplifier.ready;
@@ -111,11 +112,11 @@ for (const [name, g] of Object.entries(man.groups)) {
     ids: take(Uint8Array, g.verts * 4),
     idx: take(Uint32Array, g.tris * 3),
   };
-  const { pos, nor, uv, uv2, ids, idx, stats } = stitch(raw, { step: POS_SCALE / 32767 }),
+  const { pos, nor, uv, uv2, ids, idx, stats } = stitch(raw, { step: POS_SCALE / 32767, inherit: plane !== 'f22' }),
     n = pos.length / 3;
   console.log(name, JSON.stringify(stats));
   // --- LODs share the vertex buffer. Views from afar have flat webs in place of the noses and coves of the control surfaces
-  const kind = new Uint8Array(man.materials.map((m) => (m === 'nose' || m === 'cove' ? 0 : m === 'web' ? 2 : 1))),
+  const kind = new Uint8Array(man.materials.map((m) => (plane === 'f22' && (m === 'nose' || m === 'cove') ? 0 : m === 'web' ? 2 : 1))),
     only = (T, of, ks) => {
       const r = [];
       for (const k of ks)
@@ -258,10 +259,10 @@ const ch = (len, type) => {
   return b;
 };
 fs.writeFileSync(
-  path.join(dst, 'f22.glb'),
+  path.join(dst, `${plane}.glb`),
   Buffer.concat([head, ch(json.length, 0x4e4f534a), json, ch(body.length, 0x004e4942), body]),
 );
 man.groups = info;
 man.positionScale = POS_SCALE;
-fs.writeFileSync(path.join(dst, 'f22.json'), JSON.stringify(man));
-console.log(info, 'glb', (fs.statSync(path.join(dst, 'f22.glb')).size / 1024).toFixed(0) + ' KB');
+fs.writeFileSync(path.join(dst, `${plane}.json`), JSON.stringify(man));
+console.log(info, 'glb', (fs.statSync(path.join(dst, `${plane}.glb`)).size / 1024).toFixed(0) + ' KB');

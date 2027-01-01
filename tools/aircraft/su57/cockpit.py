@@ -35,7 +35,7 @@ MAIN = Surface('main', [3.579, 0, .764], [0, 1, 0], [-np.sin(TILT), 0, np.cos(TI
 LCON = Surface('lcon', [4.265, -.385, CON_Z], [0, 1, 0], [-1, 0, 0], .170, .900, None)
 RCON = Surface('rcon', [4.265, .385, CON_Z], [0, 1, 0], [-1, 0, 0], .170, .900, None)
 CON_AT = {'lcon': (4, 856), 'rcon': (4, 1208)}
-_t = np.radians(40); UFC = Surface('ufc', [3.560, 0, .972], [0, 1, 0], [-np.sin(_t), 0, np.cos(_t)], .200, .066, (1492, 4))
+_t = np.radians(20); UFC = Surface('ufc', [3.640, 0, .986], [0, 1, 0], [-np.sin(_t), 0, np.cos(_t)], .200, .066, (1492, 4))
 _t = np.radians(34); _g = np.array([-np.sin(_t), 0, np.cos(_t)])
 GEARP = Surface('gearp', [3.706, -.338, .534], [0, 1, 0], _g, .150, .128, (1492, 144))
 LOWR = Surface('lowr', [3.706, .338, .534], [0, 1, 0], _g, .150, .128, (1492, 408))
@@ -225,7 +225,6 @@ def tub():
         for s in ribs[1::2]: box(B, q(s, .70, .0155), [.0050, .0135, .0130], K['ck_black'], None, .0015)
         # grip on the sill and the locks of the sliding canopy
         for s in (4.12, 4.40, 4.70): y, zr = (float(v[0]) for v in aperture(s)); box(B, [s, sg * (y - .024), zr - .022], [.026, .006, .010], K['ck_black'], None, .002); box(B, [s, sg * (y - .0295), zr - .020], [.011, .0030, .0045], K['ck_metal'], None, .001)
-        tube(B, [[3.66, sg * (float(aperture(3.66)[0][0]) - .030), float(aperture(3.66)[1][0]) + .012], [3.70, sg * (float(aperture(3.70)[0][0]) - .040), float(aperture(3.70)[1][0]) + .045], [3.84, sg * (float(aperture(3.84)[0][0]) - .040), float(aperture(3.84)[1][0]) + .050], [3.89, sg * (float(aperture(3.89)[0][0]) - .030), float(aperture(3.89)[1][0]) + .014]], .0075, K['ck_black'], 10, 14)
     # consoles
     for sg in (-1, 1):
         x0, x1, zt, yi, yo = 3.815, 4.715, CON_Z, sg * .298, sg * .472
@@ -266,32 +265,37 @@ def tub():
 
 
 def glareshield():
+    """Anti-glare shield: its rear edge is flat and follows the cut corners of the panel, so that no instrument is hidden from the eye."""
     B = MeshBuf(); S = np.r_[2.815, 2.832, 2.855, 2.89, np.linspace(2.94, 3.44, 15), 3.49, 3.525, 3.546]; w, z = aperture(S)
-    zc = pch([2.815, 2.90, 3.10, 3.30, 3.45, 3.546], [.745, .775, .855, .930, .975, .990]); n = 23; rows = []
+    zc = pch([2.815, 2.90, 3.10, 3.30, 3.45, 3.546], [.745, .775, .860, .942, .982, .992]); n = 41; rows = []; t = np.sin(np.linspace(-1, 1, n) * np.pi / 2); t = np.sign(t) * np.abs(t) ** .9
+    edge = lambda y: np.interp(np.abs(y), [0, .300, .330, .350, .385], [.992, .988, .978, .955, .897])
     for s, y, zr in zip(S, w, z):
-        t = np.linspace(-1, 1, n); k = float(smoothstep(3.25, 3.54, s)); hump = 1 - np.abs(t) ** lerp(2.4, 3.6, k); yw = lerp(max(y - .008, .001), .362, k); ze = lerp(zr + .002, .872, k); rows.append(np.c_[np.full(n, s), t * yw, ze + (float(zc(s)) - ze) * hump])
+        k = float(smoothstep(3.15, 3.54, s)); yw = lerp(max(y - .008, .001), .385, k); hump = 1 - np.abs(t) ** 2.4; a = (zr + .002) + (float(zc(s)) - zr - .002) * hump; b = edge(t * .385) + (float(zc(s)) - .992); rows.append(np.c_[np.full(n, s), t * yw, a + (b - a) * k])
     P = np.array(rows); B.grid(P, K['ck_glare'])
-    lip = P[-1].copy(); r1, r2, r3 = lip + [.012, 0, -.006], lip + [.010, 0, -.018], lip + [-.05, 0, -.022]; B.grid(np.stack([lip, r1, r2, r3]), K['ck_glare'])
-    yy = np.linspace(-.350, .350, n); top = np.stack([np.interp(yy, lip[:, 1], r3[:, i]) if i != 1 else yy for i in range(3)], 1) + [0, 0, .004]
-    bot = np.array([MAIN.p(q, .21 - max(0, (abs(q) - .335) / .035) * .075, 0) for q in yy]); bot[:, 2] = np.minimum(bot[:, 2], top[:, 2]); B.grid(np.stack([top, bot]), K['ck_black'])
+    lip = P[-1].copy(); r1, r2, r3 = lip + [.012, 0, -.006], lip + [.010, 0, -.016], lip + [-.05, 0, -.020]; B.grid(np.stack([lip, r1, r2, r3]), K['ck_glare'])
+    # closing strip between the shield and the top of the panel
+    cut = lambda q: .21 - max(0, (abs(q) - .335) / .035) * .075; yy = np.linspace(-.368, .368, n); top = np.stack([np.interp(yy, lip[:, 1], r3[:, i]) if i != 1 else yy for i in range(3)], 1); bot = np.array([MAIN.p(q, cut(q), -.001) for q in yy]); B.grid(np.stack([top, bot]), K['ck_black'])
     for sg in (-1, 1):
         i = 0 if sg < 0 else n - 1; side = P[:, i]; low = side.copy(); low[:, 2] = np.minimum(low[:, 2], .70) - .14; d = np.array([0, sg * .004, 0])
         B.grid(np.stack([side, low]), K['ck_black'], flip=sg < 0); B.grid(np.stack([side + d, low + d]), K['ck_black'], flip=sg > 0); B.grid(np.array([[side[-1], side[-1] + d], [low[-1], low[-1] + d]]), K['ck_black'], flip=sg < 0)
-        e = P[12:, :5] if sg < 0 else P[12:, -5:]; B.grid(e - [0, 0, .004], K['ck_glare'], flip=True)
     return B
 
 
-HUD_B0, HUD_B1 = np.array([3.546, 0, 1.012]), np.array([3.694, 0, 1.224])
+HUD_B0, HUD_B1 = np.array([3.506, 0, 1.012]), np.array([3.672, 0, 1.222])
 
 
 def hud():
     """Wide head-up display: projector box with its lens, one large combiner held by two side arms."""
     B, G = MeshBuf(), MeshBuf(); k = K['ck_black']
-    box(B, [3.545, 0, .990], [.070, .112, .024], k, None, .010); box(B, [3.455, 0, .975], [.070, .092, .028], k, None, .012)
-    for sg in (-1, 1): box(B, [3.52, sg * .122, .984], [.060, .012, .018], K['ck_grey'], None, .004)
-    R = np.stack([[1.0, 0, 0], [0, 1.0, 0], [0, 0, 1.0]], 1)
-    bevel_frame(B, Surface('lens', [3.572, 0, 1.0145], [0, 1, 0], [-1, 0, 0], 1, 1), 0, 0, .168, .076, .010, -.006, .006, k)
-    n = 9; x = np.linspace(-1, 1, n); B.grid(np.array([[(3.572 + a * .038, b * .084, 1.0150 + .0055 * (1 - a * a) * (1 - b * b)) for a in x] for b in x]), K['ck_lens'])
+    # projector: its rear face carries the control unit, the lens looks up at the combiner from below and behind
+    side = [(3.400, .958), (3.400, .996), (3.455, 1.014), (3.612, 1.019), (3.6205, 1.014), (3.6455, .949), (3.639, .944), (3.55, .944)]
+    def prism(pts, y0, y1, m):
+        for y, f in ((y0, False), (y1, True)): B.poly(np.array([(s, y, z_) for s, z_ in pts])[::-1 if f else 1], m)
+        q = np.array(pts + pts[:1]); B.grid(np.stack([np.c_[q[:, 0], np.full(len(q), y), q[:, 1]] for y in (y0, y1)], 1), m)
+    prism(side, -.104, .104, k)
+    for sg in (-1, 1): prism([(3.42, .962), (3.42, .990), (3.47, 1.006), (3.585, 1.008), (3.600, .962)], sg * .1045, sg * .116, K['ck_grey']); box(B, [3.52, sg * .117, .985], [.020, .0022, .010], k, None, .001)
+    LS = Surface('lens', [3.545, 0, 1.0175], [0, 1, 0], [-1, 0, .03], 1, 1); bevel_frame(B, LS, 0, 0, .170, .096, .009, -.006, .0055, k)
+    n = 9; x = np.linspace(-1, 1, n); B.grid(np.array([[(3.545 + a * .048, b * .085, 1.0178 + .0045 * (1 - a * a) * (1 - b * b)) for a in x] for b in x]), K['ck_lens'])
     L = np.linalg.norm(HUD_B1 - HUD_B0); nrm = np.cross([0, 1.0, 0], (HUD_B1 - HUD_B0) / L); nrm = nrm * np.sign(nrm[0])
 
     def plate(u, v, off):
@@ -304,7 +308,7 @@ def hud():
     for sg in (-1, 1):                                   # arms along both edges, up to four fifths of the glass
         V = np.linspace(.03, .80, 9); rows = []
         for v in V: p = plate(sg, v, 0) + [0, sg * .003, 0]; hw = lerp(.014, .0065, v / .8); rows.append([p + [-hw, 0, .004], p + [-hw, sg * .005, .004], p + [hw, sg * .005, -.004], p + [hw, 0, -.004]])
-        rows = np.array(rows); B.grid(np.concatenate([rows, rows[:, :1]], 1), k); B.poly(rows[-1], k); beam_seg(B, [3.520, sg * .134, .985], plate(sg, .05, 0) + [-.004, sg * .006, -.002], .012, .016, k)
+        rows = np.array(rows); B.grid(np.concatenate([rows, rows[:, :1]], 1), k); B.poly(rows[-1], k); beam_seg(B, [3.500, sg * .112, .990], plate(sg, .05, 0) + [-.002, sg * .004, -.002], .011, .018, k)
     return B, G
 
 
@@ -424,7 +428,6 @@ def build():
     for S in (GEARP, LOWR, PED, UFC): box(st, S.c - S.n * .0080, [S.w / 2, S.h / 2, .0075], K['ck_black'], S.R, .002); panel_quad(st, S)
     for S, sg in ((GEARP, -1), (LOWR, 1)):                    # housings of the two lower units down to the consoles
         a = [S.p(x, y, -.014) for x, y in ((-S.w / 2, -S.h / 2), (S.w / 2, -S.h / 2), (S.w / 2, S.h / 2), (-S.w / 2, S.h / 2))]; b = [np.array([3.60 if i > 1 else 3.79, p[1], .36]) for i, p in enumerate(a)]; st.grid(np.array([a + a[:1], b + b[:1]]), K['ck_black'])
-    a = [UFC.p(x, y, -.014) for x, y in ((-.1, -.033), (.1, -.033), (.1, .033), (-.1, .033))]; b = [p + [-.07, 0, -.012] for p in a]; st.grid(np.array([a + a[:1], b + b[:1]]), K['ck_black'])
     displays(st, scr); console_units(st)
     for i in range(len(STATUS)): x, y = status_at(i); box(st, PED.p(x, y, .0012), [.0235, .0076, .0014], K['ck_black'], PED.R, .0008)
     moving = {}

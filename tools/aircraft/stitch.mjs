@@ -3,6 +3,8 @@
  * middle of a neighbour's edge; after rounding the two no longer meet exactly and the sky shines through. Corners closer than
  * `weld` metres become one point, and every edge that passes a foreign corner within `tol` metres is split there.
  * Only borders of patches of the same moving part are touched.
+ * With `inherit`, the pieces of a split edge look only for the corners found along the whole edge: where several borders run
+ * closer together than `tol`, they would otherwise hand an edge back and forth for ever.
  */
 const VEC = [
   ['pos', 3],
@@ -12,7 +14,7 @@ const VEC = [
   ['ids', 4],
 ];
 
-export function stitch(g, { step, weld = 0.0012, tol = 0.003 }) {
+export function stitch(g, { step, weld = 0.0012, tol = 0.003, inherit = false }) {
   const n0 = g.pos.length / 3,
     A = Object.fromEntries(VEC.map(([k]) => [k, Array.from(g[k])]));
   for (let i = 0; i < n0 * 3; i++) A.pos[i] = Math.round(A.pos[i] / step) * step; // the grid the file stores
@@ -154,6 +156,37 @@ export function stitch(g, { step, weld = 0.0012, tol = 0.003 }) {
   let split = 0;
   const out = [],
     todo = tris;
+  if (inherit) {
+    // every border edge belongs to one triangle, so the list of corners still to come can travel with it
+    while (todo.length) {
+      const q = todo.pop(),
+        L = q.left ?? [null, null, null];
+      let k = 0;
+      for (; k < 3; k++) {
+        const x = wq(q[k]),
+          y = wq(q[(k + 1) % 3]);
+        L[k] ??= E.get(ek(x, y)) === 1 ? on(x, y) : [];
+        L[k] = L[k].filter(([, v]) => v !== wq(q[(k + 2) % 3]));
+        if (L[k].length) break;
+      }
+      if (k === 3) {
+        out.push(q);
+        continue;
+      }
+      const a = q[k],
+        b = q[(k + 1) % 3],
+        c = q[(k + 2) % 3],
+        [u, v] = L[k][L[k].length >> 1],
+        s = add(a, b, u, v),
+        rest = L[k].filter(([, w]) => w !== v),
+        t1 = [a, s, c],
+        t2 = [s, b, c];
+      t1.left = [rest.filter(([w]) => w < u).map(([w, p]) => [w / u, p]), [], L[(k + 2) % 3]];
+      t2.left = [rest.filter(([w]) => w >= u).map(([w, p]) => [(w - u) / (1 - u), p]), L[(k + 1) % 3], []];
+      split++;
+      todo.push(t1, t2);
+    }
+  }
   while (todo.length) {
     const q = todo.pop();
     let done = true;

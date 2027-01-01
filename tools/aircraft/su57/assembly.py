@@ -30,18 +30,28 @@ def rot_about(buf, p0, axis, ang):
     o = MeshBuf(); o.v = [q * c + np.cross(k, q) * s + k * (q @ k)[:, None] * (1 - c) + p0]; o.n = len(v); o.f = f; o.m = m; return o
 
 
-def petals(master):
-    """All flaps of one nozzle around the jet axis."""
-    o = MeshBuf(); base = B.petal(master); v, f, m = base.arrays()
-    for k in range(B.N_PET):
-        a = 2 * np.pi * (k + (0 if master else .5)) / B.N_PET
-        o.merge(rot_about(base, B.NOZ_C, -B.NOZ_DIR, -a))
+def petals():
+    """The flaps of one nozzle, every one on its own hinge: a positive turn about p1 - p0 opens the nozzle."""
+    o = []; d, e1, e2 = B.noz_frame()
+    for k in range(2 * B.N_PET):
+        a = np.pi * k / B.N_PET; r = np.cos(a) * e1 + np.sin(a) * e2; h = B.NOZ_C + d * B.PETAL_HINGE[0] + r * B.PETAL_HINGE[1]
+        o.append(Part('petal%02d' % k, rot_about(B.petal(k % 2 == 0), B.NOZ_C, np.cross(e1, e2), a), 'R', h, h + np.cross(d, r), parent='nozzle'))
     return o
+
+
+METAL_EDGE = np.array([[14.23, .98], [14.39, .78], [14.39, 2.02], [14.23, 1.86]])      # the bare metal reaches further forward on the crown of the nacelle
+
+
+def skins_up():
+    """Upper skin with the cockpit opening and the slanted border of the bare metal."""
+    import cockpit
+    up = clip_outside_convex(B.body_upper(), cockpit.opening(), PLAN); o = clip_outside_convex(up, METAL_EDGE, PLAN); k = keep_inside_convex(up, METAL_EDGE, PLAN)
+    k.m = [B.ch(B.M_RIB, 'eng')] * len(k.m); o.merge(k); return o
 
 
 def exterior():
     P = []
-    up, low = B.body_upper(), GR.cut_belly(B.body_lower())
+    up, low = skins_up(), GR.cut_belly(B.body_lower())
     nac, lip = B.nacelle_skin(); nac0, strake0 = nac, B.strake_lower()
     P.append(Part('body', merge(up, low, GR.cut_nacelle(nac0), GR.cut_strake(strake0), B.side_bay(), B.boom(), B.deck_between(), B.tail_sting(), B.wing_fixed(), B.levcon_wall(), B.pylon()), 'S'))
     P.append(Part('bays', merge(GR.nose_bay()), 'C')); P.append(Part('bays_m', GR.main_bay(), 'S'))
@@ -58,7 +68,7 @@ def exterior():
     b, a, c = B.fin(); P.append(Part('fin', b, 'R', a, c))
     P.append(Part('stab', B.stab(), 'R', [STAB_S, 2.5, STAB_Z], [STAB_S, 3.5, STAB_Z]))
     P.append(Part('nozzle', merge(B.nozzle_body(), B.nozzle_inner()), 'R', B.NOZ_C, B.NOZ_C + B.NOZ_AXIS))
-    P.append(Part('petals', merge(petals(True), petals(False)), 'R', B.NOZ_C, B.NOZ_C + B.NOZ_AXIS))
+    P += petals()
     c = B.canopy()
     P.append(Part('screen_frame', merge(c['screen_frame'], c['tail']), 'S')); P.append(Part('screen', c['screen'], 'S', group='glass'))
     P.append(Part('hood_frame', c['hood_frame'], 'S', group='canopy')); P.append(Part('hood', c['hood'], 'S', group='canopyglass'))

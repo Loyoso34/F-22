@@ -22,7 +22,7 @@ MB_B = np.array([[11.95, 1.84], [11.95, 2.20], [12.95, 2.25], [13.0, 1.95], [13.
 # ------------------------------------------------------------------ hinge points
 NG_R, NG_W = .310 / SCALE, .180 / SCALE
 NG_P = np.array([6.36, 0, -.14]); NG_X = np.array([NG_S, 0, Z_GROUND + NG_R - .012])
-NG_STOW = np.array([4.74, 0, -.075])                       # axle with the gear up
+NG_STOW = np.array([4.81, 0, -.075])                       # axle with the gear up
 MG_R, MG_W = .515 / SCALE, .350 / SCALE
 MG_P = np.array([12.62, 2.00, .020]); MG_X = np.array([MG_S, MG_Y, Z_GROUND + MG_R - .030])
 MG_TILT = np.radians(25.7)
@@ -82,7 +82,7 @@ def nose_bay():
     B.grid(np.array([[(s, a, l), (s, .97 * a, k), (s, .93 * a, t), (s, 0, t + .01), (s, -.93 * a, t), (s, -.97 * a, k), (s, -a, l)] for s, a, l, k, t in zip(S, w, lo, m, top)]), M_BAY)
     for s in np.linspace(4.62, 6.15, 8):                   # frames
         a, l, t = (float(np.interp(s, S, q)) for q in (w, lo, top))
-        for sg in (-1, 1): box(B, [s, sg * (.95 * a - .010), .5 * (l + .04 + t)], [.014, .016, .5 * (t - l - .04)], M_BAY)
+        for sg in (-1, 1): box(B, [s, sg * (.93 * a - .020), .5 * (l + .05 + t)], [.014, .016, .5 * (t - l - .05)], M_BAY)
         box(B, [s, 0, t - .016], [.014, .88 * a, .016], M_BAY)
     for y, r in ((-.16, .010), (-.12, .008), (.13, .012), (.17, .007)): tube(B, [[4.52, y, .24], [5.2, y, .25], [5.8, y * .9, .12], [6.3, y * .8, .02]], r, M_DARK, 6)
     return B
