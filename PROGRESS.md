@@ -181,7 +181,7 @@ In the suburbs the ground shader also runs for 26 % fewer points, because terrai
 **Pictures before and after** differ by more than 2 of 255 steps in 0.02 to 1.4 % of the points in fifteen views of city, streets, suburbs, fields, port and marina, by day and by night, eight of them compared with both interfaces. Looked at one by one, these are cars and boats that have moved on and single points on edges. Resolution, view distances, density of buildings and trees, clouds, sea and shadows were not reduced.
 
 ## Skyline and Meridian International
-Asked for by the player: the high-rise districts rebuilt as luxury architecture, a new international airport beside the city, and neither speed nor stability given up for it. The work lies on a branch of its own; the public game stays as it was until the owner releases it.
+Asked for by the player: the high-rise districts rebuilt as luxury architecture, a new international airport beside the city, and neither speed nor stability given up for it. The work was done on a branch of its own and released into the public game with the owner's agreement.
 
 **References.** What could be read about towers in Brickell, Sunny Isles Beach and Dubai Marina, One World Trade Center and Miami International Airport is listed in docs/SOURCES.md, together with what could not be reached from the build machine (footage, most photographs, pictures of GTA VI). The designs are original.
 
@@ -250,6 +250,6 @@ With the camera whirled round at 240 degrees a second every other half second th
 
 ## How to continue
 - The owner asked (2026-12-30) that every finished and checked update go into the public game: pull request into `main`, merge, and the Pages workflow publishes it.
-- Exception, by the owner's word of the same evening: the skyline and Meridian International stay on their branch, without merge or deployment, until the owner has tried them and agrees.
+- The skyline and Meridian International waited on their branch until the owner agreed to the release (2027-01-01). The public version before them is commit `df99d77`.
 - `npm run dev`, then `node tools/dev/shoot.mjs <outDir> <list.json>` for pictures (`fly.html`), `node tools/dev/app.mjs <outDir> <script.mjs>` to drive the real application with touch events, `node tools/dev/cpu.mjs <preset>` for script time; `bench.mjs`, `life.mjs`, `strict.mjs`, `wgsl.mjs`, `fallback.mjs` and `soak.mjs` in the same folder are ready-made scripts for `app.mjs`, `wrap.mjs` compares pictures before and after the floating origin moves. All of them work on a machine without a GPU.
 - `npm test` covers simulation, world data, terrain joints, visibility and audio; `node tools/dev/run.mjs tools/dev/holes.ts` looks for holes and flipped triangles in generated buildings.
