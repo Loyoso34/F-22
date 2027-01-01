@@ -8,7 +8,7 @@ from parts_body import clip_outside_convex, PLAN, SIDE
 MAT_NAMES = ['skin', 'edge', 'duct', 'dark', 'rib', 'ti', 'ring', 'petal', 'petal_in', 'hot', 'bay', 'glass', 'frame', 'fan', 'dome', 'cove', 'hinge', 'lens', 'grille', 'flame', 'inner', 'lip']
 (M_SKIN, M_EDGE, M_DUCT, M_DARK, M_RIB, M_TI, M_RING, M_PETAL, M_PETIN, M_HOT, M_BAY, M_GLASS, M_FRAME, M_FAN, M_DOME, M_COVE, M_HINGE, M_LENS, M_GRILLE, M_FLAME, M_INNER, M_LIP) = range(len(MAT_NAMES))
 # charts of the line drawing; chart 0: no lines
-CH = dict(none=0, up=1, lo=2, nac=3, wu=4, wl=5, fo=6, fi=7, su=8, sl=9, eng=10, pyl=11, cf=12)
+CH = dict(none=0, up=1, lo=2, nac=3, wu=4, wl=5, fo=6, fi=7, su=8, sl=9, eng=10, pyl=11, fl=12)
 
 
 def ch(mat, chart):
@@ -76,7 +76,7 @@ def body_lower():
         yc = float(edge_y(s)) if s < 6 else float(fus_y(s))
         y = yc * v; P[i] = surf(L_fore, s, y)
     k = list(S).index(RADOME_S)
-    B.grid(P[:k + 1], ch(M_DOME, 'lo')); B.grid(P[k:], ch(M_SKIN, 'lo'))
+    B.grid(P[:k + 1], ch(M_DOME, 'fl')); B.grid(P[k:], ch(M_SKIN, 'fl'))
     return B
 
 

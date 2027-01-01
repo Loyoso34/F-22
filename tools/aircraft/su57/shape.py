@@ -8,7 +8,7 @@ Cross-sections that neither source shows are estimates.
 Station frame as in ../geom.py: s aft from the nose tip, y to starboard, z up, metres of the drawing. `SCALE` turns them into
 the published span of 14.1 m; the tail sting is lengthened to the published length of 20.1 m."""
 import os, sys
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))      # behind this folder: some modules carry the same name
 import numpy as np
 import geom
 from geom import *
